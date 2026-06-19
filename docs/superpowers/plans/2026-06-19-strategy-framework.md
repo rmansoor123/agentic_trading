@@ -436,8 +436,10 @@ def test_sell_when_two_sigma_above_mean():
 
 
 def test_hold_inside_band():
+    # window [9,11,9,11,10]: mean=10, latest=10 -> z=0.0 (a four-equal window
+    # like [10,10,10,10,X] always yields z=±2 exactly, so it must vary)
     s = MeanReversion(lookback=5, entry_z=2.0)
-    sig = s.signal_for("AAA", _hist([10, 10, 10, 10, 11]), "2020-01-05")
+    sig = s.signal_for("AAA", _hist([9, 11, 9, 11, 10]), "2020-01-05")
     assert sig.direction == "HOLD"
     assert sig.conviction == 0
 ```
