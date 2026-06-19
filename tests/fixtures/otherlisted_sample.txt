@@ -1,0 +1,4 @@
+ACT Symbol|Security Name|Exchange|CQS Symbol|ETF|Round Lot Size|Test Issue|NASDAQ Symbol
+SPY|SPDR S&P 500 ETF Trust|P|SPY|Y|100|N|SPY
+GE|General Electric Company|N|GE|N|100|N|GE
+File Creation Time: 0618202618:00|||||||

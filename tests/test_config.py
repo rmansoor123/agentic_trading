@@ -1,0 +1,27 @@
+import textwrap
+from barstore.config import load_config
+
+
+def test_load_config_reads_fields_and_env_token(tmp_path, monkeypatch):
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text(textwrap.dedent("""
+        vendor: eodhd
+        data_dir: ./data
+        history_years: 20
+        filters:
+          min_price: 5.0
+          min_dollar_volume: 1000000
+        validation:
+          max_daily_return: 0.5
+    """))
+    monkeypatch.setenv("EODHD_API_TOKEN", "secret-token")
+
+    cfg = load_config(str(cfg_file))
+
+    assert cfg.vendor == "eodhd"
+    assert cfg.data_dir == "./data"
+    assert cfg.history_years == 20
+    assert cfg.min_price == 5.0
+    assert cfg.min_dollar_volume == 1_000_000
+    assert cfg.api_token == "secret-token"
+    assert cfg.validation["max_daily_return"] == 0.5

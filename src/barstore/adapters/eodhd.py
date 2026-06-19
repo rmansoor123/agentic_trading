@@ -1,0 +1,60 @@
+import requests
+import pandas as pd
+
+from .base import DataSourceAdapter
+
+BASE = "https://eodhd.com/api"
+
+
+def _split_to_ratio(text: str) -> float:
+    # "4/1" -> 4.0 ; "1/10" -> 0.1
+    num, den = text.split("/")
+    return float(num) / float(den)
+
+
+def _norm_type(eodhd_type: str) -> str:
+    return "ETF" if "etf" in eodhd_type.lower() else "common"
+
+
+class EODHDAdapter(DataSourceAdapter):
+    def __init__(self, api_token: str, http_get=requests.get):
+        self.api_token = api_token
+        self._get = http_get
+
+    def _json(self, path: str, **params):
+        params.update({"api_token": self.api_token, "fmt": "json"})
+        resp = self._get(f"{BASE}/{path}", params=params, timeout=60)
+        resp.raise_for_status()
+        return resp.json()
+
+    def fetch_eod(self, symbol: str, start: str, end: str) -> pd.DataFrame:
+        rows = self._json(f"eod/{symbol}.US", period="d", **{"from": start, "to": end})
+        df = pd.DataFrame(rows)
+        if df.empty:
+            return pd.DataFrame(columns=["date", "open", "high", "low", "close", "volume"])
+        return df[["date", "open", "high", "low", "close", "volume"]].copy()
+
+    def fetch_corporate_actions(self, symbol: str) -> pd.DataFrame:
+        out = []
+        for d in self._json(f"div/{symbol}.US"):
+            out.append({"ex_date": d["date"], "type": "dividend", "value": float(d["value"])})
+        for s in self._json(f"splits/{symbol}.US"):
+            out.append({"ex_date": s["date"], "type": "split", "value": _split_to_ratio(s["split"])})
+        return pd.DataFrame(out, columns=["ex_date", "type", "value"])
+
+    def fetch_metadata(self, symbol: str) -> dict:
+        g = self._json(f"fundamentals/{symbol}.US").get("General", {})
+        return {
+            "name": g.get("Name", symbol),
+            "exchange": g.get("Exchange", ""),
+            "type": _norm_type(g.get("Type", "")),
+            "sector": g.get("Sector", ""),
+            "industry": g.get("Industry", ""),
+        }
+
+    def fetch_snapshot(self, symbols: list[str]) -> dict[str, float]:
+        out = {}
+        for s in symbols:
+            data = self._json(f"real-time/{s}.US")
+            out[s] = float(data["close"])
+        return out

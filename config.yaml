@@ -1,0 +1,10 @@
+# config.yaml — EODHD_API_TOKEN comes from the environment, never committed
+vendor: eodhd
+data_dir: ./data
+history_years: 20            # DATA-1.2: target 20yr (min 15)
+filters:
+  min_price: 5.0             # REQ-3.3 tradeability
+  min_dollar_volume: 1000000 # DATA-1.8
+validation:
+  max_daily_return: 0.5      # bad-tick threshold unless explained by a corp action
+  require_calendar: true     # DATA-1.11 calendar consistency

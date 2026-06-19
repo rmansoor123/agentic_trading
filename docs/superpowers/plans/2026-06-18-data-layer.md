@@ -896,15 +896,17 @@ def test_ohlc_inconsistency_quarantines():
 
 def test_extreme_return_quarantines_when_no_corp_action():
     bad = _good().copy()
-    bad.loc[1, "close"] = 100.0  # 10 -> 100 = +900% with no action
+    # OHLC-consistent elevated bar so the bad-tick check (not the OHLC check) fires
+    bad.loc[1, ["open", "high", "low", "close"]] = [100.0, 101.0, 99.0, 100.0]
     report = QualityValidator(max_daily_return=0.5).validate(bad, actions=pd.DataFrame(
         columns=["ticker", "ex_date", "type", "value"]))
     assert "AAA" in report.quarantined
+    assert "bad tick" in report.quarantined["AAA"]
 
 
 def test_extreme_return_allowed_when_explained_by_action():
     bad = _good().copy()
-    bad.loc[1, "close"] = 100.0
+    bad.loc[1, ["open", "high", "low", "close"]] = [100.0, 101.0, 99.0, 100.0]
     actions = pd.DataFrame([{"ticker": "AAA", "ex_date": "2020-01-03", "type": "split", "value": 0.1}])
     report = QualityValidator(max_daily_return=0.5).validate(bad, actions=actions)
     assert "AAA" not in report.quarantined
