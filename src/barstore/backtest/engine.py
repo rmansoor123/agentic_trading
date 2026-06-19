@@ -108,10 +108,11 @@ class BacktestEngine:
                 pending = None
 
             # 2) mark to market at this day's CLOSE (carry last close over gaps)
-            eq = cash + sum(
+            invested = sum(
                 sh * (cp(tk, d) if cp(tk, d) is not None else last_close.get(tk, 0.0))
                 for tk, sh in positions.items())
-            equity_curve.append({"date": d, "equity": eq})
+            eq = cash + invested
+            equity_curve.append({"date": d, "equity": eq, "invested": invested})
             for tk in positions:
                 c = cp(tk, d)
                 if c is not None:
@@ -125,7 +126,7 @@ class BacktestEngine:
         equities = [e["equity"] for e in equity_curve]
         net_return = equities[-1] / self.initial_cash - 1.0 if equities else 0.0
         return BacktestResult(
-            equity_curve=pd.DataFrame(equity_curve, columns=["date", "equity"]),
+            equity_curve=pd.DataFrame(equity_curve, columns=["date", "equity", "invested"]),
             trade_log=pd.DataFrame(trade_log,
                                    columns=["date", "ticker", "side", "shares", "price", "commission"]),
             net_return=net_return,
