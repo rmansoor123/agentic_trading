@@ -50,11 +50,13 @@ class BarStore:
         self._write_table("delistings", df[schema.DELISTINGS_COLUMNS])
 
     # ---- metadata ----------------------------------------------------------
-    def set_meta(self, universe_asof: str, history_range: str, vendor: str) -> None:
+    def set_meta(self, universe_asof: str, history_range: str, vendor: str,
+                 benchmark_symbol: str = "SPY") -> None:
         meta = {
             "universe_asof": universe_asof,
             "history_range": history_range,
             "vendor": vendor,
+            "benchmark_symbol": benchmark_symbol,
             "survivorship_biased": True,   # Phase 0, REQ-5.4
             "last_validated_at": None,
         }
@@ -114,6 +116,8 @@ class BarStore:
         self._require_validated()
         bars = self._read_table("bars")
         bars = bars[bars["date"] <= as_of]
+        # UPGRADE TOUCH-POINT (survivorship): when delisted names are added,
+        # also exclude any ticker whose delist_date <= as_of here.
         tickers = sorted(bars["ticker"].unique())
         out = []
         for t in tickers:
@@ -131,6 +135,7 @@ class BarStore:
         return ca[(ca["ticker"] == ticker) & (ca["ex_date"] <= as_of)].reset_index(drop=True)
 
     def metadata(self, ticker: str) -> dict:
+        self._require_validated()
         rows = self._read_table("securities")
         rows = rows[rows["ticker"] == ticker]
         return {} if rows.empty else rows.iloc[0].to_dict()
@@ -138,7 +143,18 @@ class BarStore:
     def benchmark(self, start: str, end: str, as_of: str) -> pd.DataFrame:
         self._require_validated()
         b = self._read_table("benchmark")
-        return b[(b["date"] >= start) & (b["date"] <= min(end, as_of))].reset_index(drop=True)
+        if b.empty:
+            return b
+        # Total-return (DATA-1.10): point-in-time adjust the benchmark using its
+        # own corporate actions (stored under the benchmark symbol), exactly like
+        # any security. adjust_bars already clamps to date <= as_of.
+        sym = self.store_meta().get("benchmark_symbol", "SPY")
+        actions = self._read_table("corporate_actions")
+        actions = actions[actions["ticker"] == sym]
+        adj = adjust_bars(b, actions, as_of)
+        return adj[(adj["date"] >= start) & (adj["date"] <= end)].reset_index(drop=True)
 
     def current_snapshot(self, tickers: list[str], adapter) -> dict[str, float]:
+        # Intentionally NOT gated by _require_validated(): this is the live-mode
+        # path (REQ-8.1) and reads the live adapter, not the validated store.
         return adapter.fetch_snapshot(tickers)

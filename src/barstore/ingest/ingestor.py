@@ -32,6 +32,14 @@ class Ingestor:
                 "first_date": eod["date"].min(), "last_date": eod["date"].max(), "is_active": True,
             })
 
+        # Benchmark: fetch bars AND its corporate actions so benchmark() can
+        # serve a point-in-time total-return series (DATA-1.10). Its actions are
+        # stored under the benchmark symbol in the shared corporate_actions table.
+        bench = self.adapter.fetch_eod(benchmark_symbol, self.start, self.end)
+        bench_ca = self.adapter.fetch_corporate_actions(benchmark_symbol)
+        if not bench_ca.empty:
+            all_actions.append(bench_ca.assign(ticker=benchmark_symbol))
+
         bars = pd.concat(all_bars, ignore_index=True) if all_bars else pd.DataFrame()
         actions = pd.concat(all_actions, ignore_index=True) if all_actions else \
             pd.DataFrame(columns=["ticker", "ex_date", "type", "value"])
@@ -40,9 +48,8 @@ class Ingestor:
         self.store.write_securities(pd.DataFrame(securities))
         self.store.write_delistings(pd.DataFrame(
             columns=["ticker", "delist_date", "reason", "final_value"]))  # empty, Phase 0
-
-        bench = self.adapter.fetch_eod(benchmark_symbol, self.start, self.end)
         self.store.write_benchmark(bench)
 
         hist_range = f"{bars['date'].min()}..{bars['date'].max()}" if not bars.empty else ""
-        self.store.set_meta(universe_asof=self.end, history_range=hist_range, vendor=self.source_name)
+        self.store.set_meta(universe_asof=self.end, history_range=hist_range,
+                            vendor=self.source_name, benchmark_symbol=benchmark_symbol)

@@ -45,3 +45,20 @@ def test_no_actions_returns_raw_prices():
     actions = pd.DataFrame(columns=["ticker", "ex_date", "type", "value"])
     out = adjust_bars(_bars(), actions, as_of="2020-01-07").set_index("date")
     assert out.loc["2020-01-02", "close"] == 10.0
+
+
+def test_combined_split_then_dividend_compound():
+    # split ex 01-03 (2:1 -> factor 0.5), dividend ex 01-06 ($1).
+    # Dividend ratio uses the RAW prior close (01-03 raw close = 11) -> 10/11.
+    actions = pd.DataFrame([
+        {"ticker": "AAA", "ex_date": "2020-01-03", "type": "split", "value": 2.0},
+        {"ticker": "AAA", "ex_date": "2020-01-06", "type": "dividend", "value": 1.0},
+    ])
+    out = adjust_bars(_bars(), actions, as_of="2020-01-07").set_index("date")
+    div_ratio = (11 - 1) / 11
+    # 01-02 is before both actions -> 10 * 0.5 * div_ratio
+    assert abs(out.loc["2020-01-02", "close"] - 10 * 0.5 * div_ratio) < 1e-9
+    # 01-03 is ON the split ex-date (not before) but before the dividend -> 11 * div_ratio
+    assert abs(out.loc["2020-01-03", "close"] - 11 * div_ratio) < 1e-9
+    # 01-06 is on the dividend ex-date -> unchanged
+    assert out.loc["2020-01-06", "close"] == 12.0

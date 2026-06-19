@@ -53,3 +53,39 @@ def test_metadata_and_benchmark_and_snapshot(tmp_path):
     store = _seed(tmp_path)
     store.mark_validated("t")
     assert store.metadata("AAA")["sector"] == "Tech"
+
+
+def test_metadata_refused_until_validated(tmp_path):
+    store = _seed(tmp_path)
+    with pytest.raises(StoreNotValidatedError):
+        store.metadata("AAA")
+
+
+def test_history_unknown_ticker_returns_empty(tmp_path):
+    store = _seed(tmp_path)
+    store.mark_validated("t")
+    h = store.history("ZZZ", "2020-01-01", "2020-01-06", as_of="2020-01-06")
+    assert h.empty
+
+
+def test_benchmark_is_point_in_time_total_return_adjusted(tmp_path):
+    store = BarStore(str(tmp_path))
+    store.write_benchmark(pd.DataFrame([
+        {"date": "2020-01-02", "open": 100, "high": 100, "low": 100, "close": 100, "volume": 1},
+        {"date": "2020-01-03", "open": 101, "high": 101, "low": 101, "close": 101, "volume": 1},
+        {"date": "2020-01-06", "open": 102, "high": 102, "low": 102, "close": 102, "volume": 1},
+    ]))
+    store.write_corporate_actions(pd.DataFrame([
+        {"ticker": "SPY", "ex_date": "2020-01-06", "type": "dividend", "value": 1.0},
+    ]))
+    store.set_meta(universe_asof="2020-01-06", history_range="2020-2020",
+                   vendor="eodhd", benchmark_symbol="SPY")
+    store.mark_validated("t")
+    # dividend known by as_of -> prior close (raw 101) adjusted by (101-1)/101
+    b = store.benchmark("2020-01-01", "2020-01-06", as_of="2020-01-06").set_index("date")
+    ratio = (101 - 1) / 101
+    assert abs(b.loc["2020-01-03", "close"] - 101 * ratio) < 1e-9
+    # dividend not yet known -> raw, and future bar excluded (point-in-time)
+    b2 = store.benchmark("2020-01-01", "2020-01-06", as_of="2020-01-03").set_index("date")
+    assert b2.loc["2020-01-03", "close"] == 101.0
+    assert "2020-01-06" not in b2.index
