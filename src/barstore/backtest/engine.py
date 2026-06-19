@@ -53,6 +53,7 @@ class BacktestEngine:
         equity_curve, trade_log = [], []
         total_costs = 0.0
         pending: dict[str, float] | None = None
+        last_close: dict[str, float] = {}   # carry-forward valuation across gaps
 
         def op(tk, d):
             return panel.get(tk, {}).get(d, (None, None))[0]
@@ -63,14 +64,17 @@ class BacktestEngine:
         for i, d in enumerate(dates):
             # 1) execute pending orders at this day's OPEN
             if pending is not None:
-                equity_open = cash + sum(sh * (op(tk, d) or 0.0) for tk, sh in positions.items())
+                equity_open = cash + sum(
+                    sh * (op(tk, d) if op(tk, d) is not None else last_close.get(tk, 0.0))
+                    for tk, sh in positions.items())
                 desired: dict[str, int] = {}
                 for tk, w in pending.items():
                     px = op(tk, d)
                     if px is None or px <= 0:
                         continue
-                    fill = cost_model.buy_fill(px)
-                    desired[tk] = int((equity_open * w) // fill) if fill > 0 else 0
+                    # size on the pre-cost price so gross & net take the identical
+                    # share path; costs then only affect cash (clean attribution)
+                    desired[tk] = int((equity_open * w) // px)
                 # sells / reductions first (free up cash)
                 for tk in list(positions.keys()):
                     px = op(tk, d)
@@ -103,9 +107,15 @@ class BacktestEngine:
                         positions[tk] = cur + sh
                 pending = None
 
-            # 2) mark to market at this day's CLOSE
-            eq = cash + sum(sh * (cp(tk, d) or 0.0) for tk, sh in positions.items())
+            # 2) mark to market at this day's CLOSE (carry last close over gaps)
+            eq = cash + sum(
+                sh * (cp(tk, d) if cp(tk, d) is not None else last_close.get(tk, 0.0))
+                for tk, sh in positions.items())
             equity_curve.append({"date": d, "equity": eq})
+            for tk in positions:
+                c = cp(tk, d)
+                if c is not None:
+                    last_close[tk] = c
 
             # 3) generate signals as_of d -> pending for next open (skip the last day)
             if i < len(dates) - 1:

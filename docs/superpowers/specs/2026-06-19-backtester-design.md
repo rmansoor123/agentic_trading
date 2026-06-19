@@ -37,6 +37,8 @@ Enforced in code, because this is the #1 source of fake backtest profit:
 
 A look-ahead guard test asserts a signal generated from `t`'s close cannot produce a fill at `t`'s price.
 
+**Known Phase-0 convention (accounting adjustment basis):** fill/mark prices come from one consistent adjusted series (`history(..., as_of=end)`). The *decision* side is strictly point-in-time (the runner adjusts `as_of=d`), so the strategy can never see the future — REQ-5.1 holds for decisions. Using a single consistent adjusted basis for *accounting* is the standard backtest approach and keeps the equity curve continuous across splits (verified by a split-in-window test); the alternative of re-adjusting per day with a fixed share count would inject fake split discontinuities. The fully point-in-time-correct accounting (raw prices + explicit share/cash corporate-action events in the portfolio) is a documented future refinement, relevant only once the survivorship-free, corporate-action-rich dataset is in use.
+
 ---
 
 ## 3. Components & data flow
@@ -60,7 +62,8 @@ BacktestEngine.run(strategy, constructor, cost_model, start, end, rebalance="dai
 - **`PortfolioConstructor`** (ABC): `target_weights(signals: list[Signal]) -> dict[str, float]`. Weights sum to ≤ 1.0 (remainder = cash).
   - **`EqualWeightTopN(n)`** default: keep BUY signals, rank by conviction desc, take top `n`, weight `1/n` each. SELL/HOLD → 0 (long-only Phase 0). Fewer than `n` BUYs → weight what exists, rest cash.
 - **`CostModel(commission_bps, slippage_bps)`**: buy fill = `price * (1 + slippage_bps/1e4)`, sell fill = `price * (1 - slippage_bps/1e4)`; commission = `abs(notional) * commission_bps/1e4`. A `CostModel.zero()` returns a no-cost model.
-- **Gross vs net (REQ-5.2):** run the identical simulation twice — once with the real `cost_model`, once with `CostModel.zero()` — and report both. Exact, not approximated. Net is the headline number.
+- **Gross vs net (REQ-5.2):** run the simulation twice — once with the real `cost_model`, once with `CostModel.zero()` — and report both; net is the headline. Share sizing uses the **pre-cost** price (`int(equity·w // open)`), so the gross and net runs take the *identical share path* and costs differ only in cash — making gross − net a clean cost attribution rather than two divergent simulations.
+- **Gap handling:** a held name missing a bar on a date is valued at its **carried-forward last known close**, never $0, so gaps/halts don't inject a fake drawdown.
 - **Trading calendar:** the sorted distinct `date`s present in `BarStore` bars within `[start, end]` (the data layer already validated calendar consistency). Execution at `t+1` uses the next date in this list.
 - **Portfolio accounting:** cash + share positions; equity = cash + Σ(shares × close). Marked at each close. Trades change cash by `∓(shares × fill) − commission`.
 
