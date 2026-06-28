@@ -1,0 +1,241 @@
+"""Backend service layer — a thin, JSON-friendly adapter over the engine.
+
+Holds no business logic of its own: it constructs engine objects (BarStore, Ranker,
+RiskManagedConstructor, ReportBuilder, BacktestEngine, Scorecard, paper modules),
+calls them, and returns plain JSON-serializable structures. Invalid input raises
+BadRequest, which the FastAPI layer maps to HTTP 422.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import asdict
+
+import numpy as np
+import pandas as pd
+
+from barstore.store.barstore import BarStore
+from barstore.strategy.runner import StrategyRunner
+from barstore.strategy.baselines.ma_crossover import MACrossover
+from barstore.strategy.baselines.mean_reversion import MeanReversion
+from barstore.strategy.baselines.momentum import Momentum
+from barstore.ranking.ranker import Ranker
+from barstore.ranking.combiner import WeightedEnsemble
+from barstore.risk.sizing import FixedFractional
+from barstore.risk.constructor import RiskManagedConstructor
+from barstore.report.builder import ReportBuilder
+from barstore.backtest.engine import BacktestEngine
+from barstore.backtest.portfolio import EqualWeightTopN
+from barstore.backtest.cost import CostModel
+from barstore.eval.scorecard import Scorecard
+from barstore.paper.journal import PaperJournal
+from barstore.paper.outcome import OutcomeEvaluator
+from barstore.paper.livescorecard import LiveScorecard
+
+
+class BadRequest(Exception):
+    """Invalid client input (unknown strategy, out-of-range date, bad params)."""
+
+
+# name -> (label, description, default params, class)
+STRATEGY_CATALOG = {
+    "ma_crossover": {
+        "label": "MA Crossover",
+        "description": "Fast moving average vs slow. BUY when fast > slow, SELL when fast < slow.",
+        "params": {"fast": 10, "slow": 30, "k": 10.0},
+        "cls": MACrossover,
+    },
+    "mean_reversion": {
+        "label": "Mean Reversion",
+        "description": "Z-score of latest close vs its lookback window. BUY oversold, SELL overbought.",
+        "params": {"lookback": 20, "entry_z": 2.0, "k": 25.0},
+        "cls": MeanReversion,
+    },
+    "momentum": {
+        "label": "Momentum",
+        "description": "Cross-sectional relative strength: rank names by lookback return.",
+        "params": {"lookback": 126, "top_pct": 0.2, "bottom_pct": 0.2},
+        "cls": Momentum,
+    },
+}
+
+
+def _jsonable(obj):
+    """Recursively coerce numpy/pandas scalars to native Python for JSON."""
+    if isinstance(obj, dict):
+        return {k: _jsonable(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_jsonable(v) for v in obj]
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    if isinstance(obj, (np.floating,)):
+        return float(obj)
+    if isinstance(obj, (np.bool_,)):
+        return bool(obj)
+    if isinstance(obj, float) and (np.isnan(obj) or np.isinf(obj)):
+        return None
+    return obj
+
+
+def _make_strategy(name: str, params: dict | None):
+    if name not in STRATEGY_CATALOG:
+        raise BadRequest(f"unknown strategy '{name}'. choices: {sorted(STRATEGY_CATALOG)}")
+    merged = dict(STRATEGY_CATALOG[name]["params"])
+    if params:
+        unknown = set(params) - set(merged)
+        if unknown:
+            raise BadRequest(f"unknown params for {name}: {sorted(unknown)}")
+        merged.update(params)
+    try:
+        return STRATEGY_CATALOG[name]["cls"](**merged)
+    except TypeError as e:
+        raise BadRequest(str(e))
+
+
+class EngineService:
+    def __init__(self, data_dir: str):
+        self.data_dir = data_dir
+        self.store = BarStore(data_dir)
+        self.journal_path = os.path.join(data_dir, "paper_journal.parquet")
+
+    # ---- metadata --------------------------------------------------------
+    def meta(self) -> dict:
+        return _jsonable(self.store.store_meta())
+
+    def trading_dates(self) -> list[str]:
+        """Dates with enough history for every strategy to be active (momentum
+        needs ~126 bars). Drives the Today date-picker."""
+        bars = self.store._read_table("bars")
+        all_dates = sorted(bars["date"].unique().tolist())
+        warmup = STRATEGY_CATALOG["momentum"]["params"]["lookback"] + 5
+        return all_dates[warmup:] if len(all_dates) > warmup else all_dates
+
+    def _check_date(self, as_of: str) -> None:
+        dates = sorted(self.store._read_table("bars")["date"].unique().tolist())
+        if not dates or as_of < dates[0] or as_of > dates[-1]:
+            raise BadRequest(
+                f"as_of '{as_of}' outside store range {dates[0] if dates else '?'}"
+                f"..{dates[-1] if dates else '?'}")
+
+    def strategies(self) -> list[dict]:
+        return [{"name": name, "label": meta["label"], "description": meta["description"],
+                 "params": meta["params"]} for name, meta in STRATEGY_CATALOG.items()]
+
+    # ---- today (ensemble of all three baselines) -------------------------
+    def _ensemble_builder(self, account_value: float) -> ReportBuilder:
+        strategies = [STRATEGY_CATALOG[n]["cls"]() for n in STRATEGY_CATALOG]
+        runner = StrategyRunner(self.store, lookback=252)
+        weights = {n: 1.0 for n in STRATEGY_CATALOG}
+        ranker = Ranker(runner, strategies, WeightedEnsemble(), weights)
+        risk = RiskManagedConstructor(self.store, FixedFractional(),
+                                      max_position=0.34, max_total=1.0)
+        return ReportBuilder(self.store, ranker, risk, account_value=account_value)
+
+    def today(self, as_of: str, account_value: float = 100000.0,
+              current_holdings=None) -> dict:
+        self._check_date(as_of)
+        report = self._ensemble_builder(account_value).build(
+            as_of=as_of, current_holdings=current_holdings or [])
+        out = report.to_dict()
+        # enrich each rec with sector for the detail panel
+        for rec in out["recommendations"]:
+            meta = self.store.metadata(rec["ticker"])
+            rec["sector"] = meta.get("sector", "")
+            rec["name"] = meta.get("name", rec["ticker"])
+        return _jsonable(out)
+
+    # ---- backtest / scorecard -------------------------------------------
+    def _run_backtest(self, strategy: str, params: dict | None, top_n: int,
+                      start: str, end: str, account_value: float,
+                      commission_bps: float):
+        if top_n < 1:
+            raise BadRequest("top_n must be >= 1")
+        if start >= end:
+            raise BadRequest("start must be before end")
+        self._check_date(start)
+        self._check_date(end)
+        strat = _make_strategy(strategy, params)
+        engine = BacktestEngine(StrategyRunner(self.store, lookback=252),
+                                initial_cash=account_value)
+        cost = CostModel(commission_bps=commission_bps, slippage_bps=0.0)
+        result = engine.run(strat, EqualWeightTopN(top_n), cost, start, end)
+        bench = self.store.benchmark(start, end, as_of=end)
+        scorecard = Scorecard.from_result(result, bench)
+        return result, scorecard, bench
+
+    def backtest(self, strategy: str, params: dict | None, top_n: int,
+                 start: str, end: str, account_value: float,
+                 commission_bps: float = 5.0) -> dict:
+        result, sc, bench = self._run_backtest(
+            strategy, params, top_n, start, end, account_value, commission_bps)
+
+        ec = result.equity_curve
+        equity_curve = [{"date": r["date"], "equity": float(r["equity"])}
+                        for _, r in ec.iterrows()]
+        drawdown_curve = [{"date": r["date"], "drawdown": float(r["drawdown"])}
+                          for _, r in sc.drawdown_series.iterrows()]
+
+        # rebase benchmark to the same starting capital for an apples-to-apples overlay
+        b = bench.sort_values("date")
+        benchmark_curve = []
+        if not b.empty:
+            base = float(b.iloc[0]["close"])
+            bmap = {row["date"]: float(row["close"]) for _, row in b.iterrows()}
+            last = base
+            for pt in equity_curve:
+                last = bmap.get(pt["date"], last)
+                benchmark_curve.append({"date": pt["date"],
+                                        "equity": account_value * (last / base)})
+
+        return _jsonable({
+            "strategy": strategy,
+            "equity_curve": equity_curve,
+            "drawdown_curve": drawdown_curve,
+            "benchmark_curve": benchmark_curve,
+            "scorecard": self._scorecard_dict(sc),
+            "costs": {"total_costs": result.total_costs, "num_trades": result.num_trades},
+            "trades": [{"date": r["date"], "ticker": r["ticker"], "side": r["side"],
+                        "shares": int(r["shares"]), "price": float(r["price"]),
+                        "commission": float(r["commission"])}
+                       for _, r in result.trade_log.head(200).iterrows()],
+        })
+
+    @staticmethod
+    def _scorecard_dict(sc: Scorecard) -> dict:
+        d = asdict(sc)
+        d.pop("equity_series", None)
+        d.pop("drawdown_series", None)
+        return d
+
+    def scorecard(self, strategy: str, params: dict | None, top_n: int,
+                  start: str, end: str, account_value: float = 100000.0,
+                  commission_bps: float = 5.0) -> dict:
+        _, sc, _ = self._run_backtest(
+            strategy, params, top_n, start, end, account_value, commission_bps)
+        return _jsonable(self._scorecard_dict(sc))
+
+    # ---- paper trade -----------------------------------------------------
+    def paper_record(self, as_of: str, account_value: float = 100000.0) -> dict:
+        self._check_date(as_of)
+        report = self._ensemble_builder(account_value).build(as_of=as_of)
+        PaperJournal(self.journal_path).record(report)
+        return {"recorded": as_of, "rows": int(len(PaperJournal(self.journal_path).load()))}
+
+    def paper_journal(self) -> list[dict]:
+        df = PaperJournal(self.journal_path).load()
+        return _jsonable(df.to_dict(orient="records"))
+
+    def paper_livescorecard(self, horizon: int = 5) -> dict:
+        journal = PaperJournal(self.journal_path).load()
+        outcomes = OutcomeEvaluator(self.store, horizon=horizon).evaluate(journal)
+        # reference backtest gives the expected (backtest) win-rate for divergence
+        ref = None
+        dates = self.trading_dates()
+        if dates:
+            try:
+                _, ref, _ = self._run_backtest(
+                    "ma_crossover", None, 3, dates[0], dates[-1], 100000.0, 5.0)
+            except BadRequest:
+                ref = None
+        live = LiveScorecard.from_outcomes(outcomes, backtest_scorecard=ref)
+        return _jsonable({**asdict(live),
+                          "outcomes": outcomes.to_dict(orient="records")})

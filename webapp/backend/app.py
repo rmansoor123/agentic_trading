@@ -1,0 +1,86 @@
+"""FastAPI app — thin routes over EngineService.
+
+Run:
+    BARSTORE_DATA_DIR=./data .venv/bin/uvicorn app:app --app-dir webapp/backend --reload
+"""
+from __future__ import annotations
+
+import os
+
+from fastapi import FastAPI, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from schemas import BacktestRequest
+from service import EngineService, BadRequest
+
+
+def create_app(data_dir: str | None = None) -> FastAPI:
+    data_dir = data_dir or os.environ.get("BARSTORE_DATA_DIR", "./data")
+    svc = EngineService(data_dir)
+    app = FastAPI(title="Agentic Trading — Web App", version="0.1.0")
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.exception_handler(BadRequest)
+    async def _bad_request(_: Request, exc: BadRequest):
+        return JSONResponse(status_code=422, content={"error": "bad_request", "detail": str(exc)})
+
+    @app.exception_handler(Exception)
+    async def _server_error(_: Request, exc: Exception):
+        return JSONResponse(status_code=500, content={"error": "engine_error", "detail": str(exc)})
+
+    @app.get("/api/health")
+    def health():
+        return {"status": "ok"}
+
+    @app.get("/api/meta")
+    def meta():
+        return svc.meta()
+
+    @app.get("/api/dates")
+    def dates():
+        return svc.trading_dates()
+
+    @app.get("/api/strategies")
+    def strategies():
+        return svc.strategies()
+
+    @app.get("/api/today")
+    def today(as_of: str = Query(...), account_value: float = 100000.0):
+        return svc.today(as_of=as_of, account_value=account_value)
+
+    @app.post("/api/backtest")
+    def backtest(req: BacktestRequest):
+        return svc.backtest(strategy=req.strategy, params=req.params, top_n=req.top_n,
+                            start=req.start, end=req.end, account_value=req.account_value,
+                            commission_bps=req.commission_bps)
+
+    @app.get("/api/scorecard")
+    def scorecard(strategy: str = Query(...), top_n: int = 3,
+                  start: str = Query(...), end: str = Query(...),
+                  account_value: float = 100000.0, commission_bps: float = 5.0):
+        return svc.scorecard(strategy=strategy, params=None, top_n=top_n, start=start,
+                             end=end, account_value=account_value, commission_bps=commission_bps)
+
+    @app.post("/api/paper/record")
+    def paper_record(as_of: str = Query(...), account_value: float = 100000.0):
+        return svc.paper_record(as_of=as_of, account_value=account_value)
+
+    @app.get("/api/paper/journal")
+    def paper_journal():
+        return svc.paper_journal()
+
+    @app.get("/api/paper/livescorecard")
+    def paper_livescorecard():
+        return svc.paper_livescorecard()
+
+    return app
+
+
+app = create_app()
