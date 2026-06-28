@@ -9,3 +9,8 @@ data/
 .DS_Store
 *.egg-info/
 .superpowers/
+
+# ingest run artifacts (logs/status are regenerated each run)
+scripts/ingest.log
+scripts/ingest.out
+scripts/ingest_status.json
