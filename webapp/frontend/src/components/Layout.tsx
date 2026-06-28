@@ -1,0 +1,60 @@
+import { NavLink, Outlet } from 'react-router-dom'
+import { useAsync } from '../lib/useAsync'
+import { api } from '../lib/api'
+
+const NAV = [
+  { to: '/', label: 'Today', end: true, icon: '◎' },
+  { to: '/backtest', label: 'Backtest', icon: '◔' },
+  { to: '/scorecard', label: 'Scorecard', icon: '▤' },
+  { to: '/paper', label: 'Paper', icon: '✎' },
+  { to: '/strategies', label: 'Strategies', icon: '⚙' },
+]
+
+export default function Layout() {
+  const { data: meta } = useAsync(() => api.meta(), [])
+
+  return (
+    <div className="flex min-h-screen">
+      <aside className="flex w-60 shrink-0 flex-col border-r border-gray-200 bg-white">
+        <div className="px-5 py-5">
+          <div className="text-[15px] font-bold text-gray-900">Agentic Trading</div>
+          <div className="mt-0.5 text-xs text-gray-400">Recommendation engine</div>
+        </div>
+        <nav className="flex-1 space-y-1 px-3">
+          {NAV.map((n) => (
+            <NavLink
+              key={n.to}
+              to={n.to}
+              end={n.end}
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                  isActive ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-50'
+                }`
+              }
+            >
+              <span className="w-4 text-center text-gray-400">{n.icon}</span>
+              {n.label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="border-t border-gray-100 px-5 py-4 text-[11px] leading-relaxed text-gray-400">
+          <div className="mb-1 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800">
+            Synthetic demo data
+          </div>
+          {meta && (
+            <div className="tnum mt-1">
+              {meta.history_range}
+              <br />vendor: {meta.vendor}
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <main className="flex-1 overflow-x-hidden px-8 py-8">
+        <div className="mx-auto max-w-6xl">
+          <Outlet />
+        </div>
+      </main>
+    </div>
+  )
+}
