@@ -26,10 +26,18 @@ class Ingestor:
                 all_actions.append(ca.assign(ticker=ticker))
 
             meta = self.adapter.fetch_metadata(ticker)
+            # Fall back to universe-row values when adapter metadata is empty
+            # (e.g. when fundamentals tier is unavailable — see EODHDAdapter.fetch_metadata).
             securities.append({
-                "ticker": ticker, "name": meta["name"], "exchange": meta["exchange"],
-                "type": meta["type"], "sector": meta["sector"], "industry": meta["industry"],
-                "first_date": eod["date"].min(), "last_date": eod["date"].max(), "is_active": True,
+                "ticker": ticker,
+                "name": meta["name"] or row.get("name", ""),
+                "exchange": meta["exchange"] or row.get("exchange", ""),
+                "type": meta["type"] or row.get("type", ""),
+                "sector": meta["sector"],
+                "industry": meta["industry"],
+                "first_date": eod["date"].min(),
+                "last_date": eod["date"].max(),
+                "is_active": True,
             })
 
         # Benchmark: fetch bars AND its corporate actions so benchmark() can

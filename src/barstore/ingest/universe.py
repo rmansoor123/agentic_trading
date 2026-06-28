@@ -15,7 +15,7 @@ def build_universe(nasdaqlisted_text: str, otherlisted_text: str) -> pd.DataFram
     rows = []
 
     nd = _read_pipe(nasdaqlisted_text)
-    nd = nd[nd["Test Issue"] == "N"]
+    nd = nd[nd["Test Issue"] == "N"].dropna(subset=["Symbol"])
     for _, r in nd.iterrows():
         rows.append({
             "ticker": r["Symbol"].strip(),
@@ -25,7 +25,7 @@ def build_universe(nasdaqlisted_text: str, otherlisted_text: str) -> pd.DataFram
         })
 
     ot = _read_pipe(otherlisted_text)
-    ot = ot[ot["Test Issue"] == "N"]
+    ot = ot[ot["Test Issue"] == "N"].dropna(subset=["ACT Symbol"])
     for _, r in ot.iterrows():
         rows.append({
             "ticker": r["ACT Symbol"].strip(),

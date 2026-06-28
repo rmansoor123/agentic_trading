@@ -1,7 +1,11 @@
+import logging
+
 import requests
 import pandas as pd
 
 from .base import DataSourceAdapter
+
+logger = logging.getLogger(__name__)
 
 BASE = "https://eodhd.com/api"
 
@@ -43,7 +47,22 @@ class EODHDAdapter(DataSourceAdapter):
         return pd.DataFrame(out, columns=["ex_date", "type", "value"])
 
     def fetch_metadata(self, symbol: str) -> dict:
-        g = self._json(f"fundamentals/{symbol}.US").get("General", {})
+        # Fundamentals is a paid tier on EODHD. If the token lacks access (403)
+        # or the symbol is missing/malformed (404), degrade to empty metadata
+        # so the ingest can complete using universe-supplied name/exchange/type.
+        # Caller (Ingestor) prefers non-empty values from this dict over its
+        # universe-row fallback.
+        try:
+            g = self._json(f"fundamentals/{symbol}.US").get("General", {})
+        except requests.exceptions.HTTPError as e:
+            status = e.response.status_code if e.response is not None else None
+            if status in (403, 404):
+                logger.warning(
+                    "EODHD fundamentals for %s returned %s; returning empty metadata",
+                    symbol, status,
+                )
+                return {"name": "", "exchange": "", "type": "", "sector": "", "industry": ""}
+            raise
         return {
             "name": g.get("Name", symbol),
             "exchange": g.get("Exchange", ""),
