@@ -28,5 +28,5 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src", "webapp/backend"]
+pythonpath = ["src", "webapp/backend", "scripts"]
 testpaths = ["tests", "webapp/backend/tests"]

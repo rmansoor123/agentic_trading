@@ -1,7 +1,7 @@
 # config.yaml — EODHD_API_TOKEN comes from the environment, never committed
 vendor: eodhd
 data_dir: ./data
-history_years: 20            # DATA-1.2: target 20yr (min 15)
+history_years: 66            # pull max available; EODHD US history reaches ~1962 for legacy names, each ticker returns from its own inception
 filters:
   min_price: 5.0             # REQ-3.3 tradeability
   min_dollar_volume: 1000000 # DATA-1.8
