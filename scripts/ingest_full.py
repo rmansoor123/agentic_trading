@@ -94,13 +94,19 @@ def fetch_ticker(adapter, rowdict, start, end, vendor, ingested_at, *,
 
 def run_ingest(adapter, universe, store, start, end, vendor, *, ingested_at,
                checkpoint_every=CHECKPOINT_EVERY, fetch_fundamentals=False,
-               per_call_sleep=PER_CALL_SLEEP_S, on_progress=None):
+               per_call_sleep=PER_CALL_SLEEP_S, on_progress=None,
+               seed_bars=None, seed_actions=None, seed_secs=None):
     """Loop the universe with per-ticker isolation and periodic disk checkpoints.
 
     Returns (all_bars, all_actions, securities, failures). A checkpoint flushes
     whatever has been collected so far so a crash never discards prior progress.
+    seed_* preload already-ingested data (resume) so checkpoints write the union,
+    never overwriting prior progress with only the new tickers.
     """
-    all_bars, all_actions, securities, failures = [], [], [], []
+    all_bars = list(seed_bars or [])
+    all_actions = list(seed_actions or [])
+    securities = list(seed_secs or [])
+    failures = []
     n = len(universe)
     for i, row in enumerate(universe.itertuples(index=False), start=1):
         rowdict = row._asdict()
@@ -225,6 +231,27 @@ def main() -> int:
     store = BarStore(data_dir)
     ingested_at = started_at.strftime("%Y-%m-%dT%H:%M:%S")
 
+    # Resume: skip tickers already in the target store and seed their data so the
+    # final/checkpoint writes emit the union (INGEST_RESUME=1). Safe to re-run after
+    # a network drop — it only fetches what's missing.
+    seed_bars, seed_actions, seed_secs, done = [], [], [], set()
+    if os.environ.get("INGEST_RESUME", "").lower() in ("1", "true", "yes"):
+        try:
+            prev_secs = store._read_table("securities")
+            prev_bars = store._read_table("bars")
+            prev_actions = store._read_table("corporate_actions")
+            done = set(prev_secs["ticker"].unique()) if not prev_secs.empty else set()
+            seed_bars = [prev_bars] if not prev_bars.empty else []
+            seed_actions = ([prev_actions[prev_actions["ticker"] != BENCHMARK]]
+                            if not prev_actions.empty else [])
+            seed_secs = prev_secs.to_dict("records") if not prev_secs.empty else []
+            before = len(universe)
+            universe = universe[~universe["ticker"].isin(done)].reset_index(drop=True)
+            log.info("RESUME: %d already ingested; %d of %d tickers remaining",
+                     len(done), len(universe), before)
+        except Exception as e:                       # noqa: BLE001
+            log.warning("resume: could not read existing store (%s); starting fresh", e)
+
     def on_progress(i, n, ok, fail):
         elapsed = (datetime.now(timezone.utc) - started_at).total_seconds()
         rate = i / elapsed if elapsed > 0 else 0
@@ -239,7 +266,8 @@ def main() -> int:
     all_bars, all_actions, securities, failures = run_ingest(
         adapter=EODHDAdapter(api_token=token), universe=universe, store=store,
         start=start, end=end, vendor=cfg.vendor, ingested_at=ingested_at,
-        on_progress=on_progress)
+        on_progress=on_progress,
+        seed_bars=seed_bars, seed_actions=seed_actions, seed_secs=seed_secs)
 
     log.info("loop done (%d ok, %d failed). fetching benchmark %s", len(securities),
              len(failures), BENCHMARK)

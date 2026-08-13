@@ -83,6 +83,26 @@ def test_checkpoint_persists_partial_progress(tmp_path):
     assert bars["ticker"].nunique() >= 4
 
 
+def test_resume_seeds_preserve_prior_progress(tmp_path):
+    """Resume with seeds must keep already-ingested tickers even when checkpoints
+    fire mid-run (the union is written, not just the new tickers)."""
+    store = BarStore(str(tmp_path))
+    # first pass: AAA, BBB
+    b1, a1, s1, _ = _run(StubAdapter(), ["AAA", "BBB"], store)
+    ingest_full.persist_store(store, b1, a1, s1, None, end="2020-01-06", vendor="eodhd", validate=False)
+
+    # resume: seed from the store, fetch only CCC, with a checkpoint at every ticker
+    seed_secs = store._read_table("securities").to_dict("records")
+    seed_bars = [store._read_table("bars")]
+    b2, a2, s2, _ = ingest_full.run_ingest(
+        StubAdapter(), _universe(["CCC"]), store, "2020-01-01", "2020-01-06", "eodhd",
+        ingested_at="t", checkpoint_every=1, per_call_sleep=0.0,
+        seed_bars=seed_bars, seed_secs=seed_secs)
+    ingest_full.persist_store(store, b2, a2, s2, None, end="2020-01-06", vendor="eodhd", validate=True)
+
+    assert set(store.universe("2020-01-06")) == {"AAA", "BBB", "CCC"}   # union preserved
+
+
 def test_per_ticker_failure_is_isolated(tmp_path):
     """One bad ticker is recorded as a failure; the rest still ingest."""
     class OneBad(StubAdapter):
