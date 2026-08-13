@@ -121,9 +121,16 @@ class EngineService:
                  "params": meta["params"]} for name, meta in STRATEGY_CATALOG.items()]
 
     # ---- today (ensemble of all three baselines) -------------------------
+    # tradeability filters (config REQ-3.3 / DATA-1.8): keeps the daily report to
+    # liquid, tradeable names instead of ranking thousands of illiquid tickers.
+    MIN_PRICE = 5.0
+    MIN_DOLLAR_VOLUME = 1_000_000
+
     def _ensemble_builder(self, account_value: float) -> ReportBuilder:
         strategies = [STRATEGY_CATALOG[n]["cls"]() for n in STRATEGY_CATALOG]
-        runner = StrategyRunner(self.store, lookback=252)
+        runner = StrategyRunner(self.store, lookback=252,
+                                min_price=self.MIN_PRICE,
+                                min_dollar_volume=self.MIN_DOLLAR_VOLUME)
         weights = {n: 1.0 for n in STRATEGY_CATALOG}
         ranker = Ranker(runner, strategies, WeightedEnsemble(), weights)
         risk = RiskManagedConstructor(self.store, FixedFractional(),

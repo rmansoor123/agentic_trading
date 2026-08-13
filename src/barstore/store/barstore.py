@@ -2,6 +2,7 @@ import json
 import os
 
 import duckdb
+import numpy as np
 import pandas as pd
 
 from . import schema
@@ -16,6 +17,14 @@ class BarStore:
     def __init__(self, data_dir: str):
         self.data_dir = data_dir
         os.makedirs(data_dir, exist_ok=True)
+        # In-memory read caches. The store is written rarely (ingest) and read
+        # heavily (queries), so tables are cached on first read and invalidated on
+        # write. `_bars_index` maps ticker -> (lo, hi) positional range into the
+        # date-sorted cached bars, so per-ticker access is a cheap slice instead of
+        # a full 22M-row scan.
+        self._cache: dict[str, pd.DataFrame] = {}
+        self._bars_index: dict[str, tuple[int, int]] | None = None
+        self._meta_cache: dict | None = None
 
     # ---- paths -------------------------------------------------------------
     def _table_path(self, table: str) -> str:
@@ -24,15 +33,23 @@ class BarStore:
     def _meta_path(self) -> str:
         return os.path.join(self.data_dir, schema.META_FILE)
 
-    # ---- write -------------------------------------------------------------
+    # ---- write (invalidate caches; next read reloads from disk) ------------
     def _write_table(self, table: str, df: pd.DataFrame) -> None:
         df.to_parquet(self._table_path(table), index=False)
+        self._cache.pop(table, None)
+        if table == "bars":
+            self._bars_index = None
 
     def _read_table(self, table: str) -> pd.DataFrame:
+        if table in self._cache:
+            return self._cache[table]
         path = self._table_path(table)
         if not os.path.exists(path):
-            return pd.DataFrame(columns=getattr(schema, table.upper() + "_COLUMNS"))
-        return pd.read_parquet(path)
+            df = pd.DataFrame(columns=getattr(schema, table.upper() + "_COLUMNS"))
+        else:
+            df = pd.read_parquet(path)
+        self._cache[table] = df
+        return df
 
     def write_bars(self, df: pd.DataFrame) -> None:
         self._write_table("bars", df[schema.BARS_COLUMNS])
@@ -49,7 +66,35 @@ class BarStore:
     def write_delistings(self, df: pd.DataFrame) -> None:
         self._write_table("delistings", df[schema.DELISTINGS_COLUMNS])
 
-    # ---- metadata ----------------------------------------------------------
+    # ---- per-ticker bars index (built once, cached) ------------------------
+    def _ensure_bars_index(self) -> dict[str, tuple[int, int]]:
+        if self._bars_index is not None:
+            return self._bars_index
+        bars = self._read_table("bars")
+        if bars.empty:
+            self._bars_index = {}
+            return self._bars_index
+        # Sort once by (ticker, date) and cache the sorted frame so each ticker's
+        # rows are a contiguous, date-ordered slice.
+        bars = bars.sort_values(["ticker", "date"], kind="stable").reset_index(drop=True)
+        self._cache["bars"] = bars
+        tickers = bars["ticker"].to_numpy()
+        changes = np.flatnonzero(tickers[1:] != tickers[:-1]) + 1
+        bounds = np.concatenate(([0], changes, [len(tickers)]))
+        self._bars_index = {tickers[bounds[i]]: (int(bounds[i]), int(bounds[i + 1]))
+                            for i in range(len(bounds) - 1)}
+        return self._bars_index
+
+    def _ticker_bars(self, ticker: str) -> pd.DataFrame:
+        """This ticker's bars, date-sorted (cheap slice of the cached frame)."""
+        idx = self._ensure_bars_index()
+        bars = self._read_table("bars")
+        rng = idx.get(ticker)
+        if rng is None:
+            return bars.iloc[0:0]
+        return bars.iloc[rng[0]:rng[1]]
+
+    # ---- metadata (cached; tiny file read on every query otherwise) --------
     def set_meta(self, universe_asof: str, history_range: str, vendor: str,
                  benchmark_symbol: str = "SPY") -> None:
         meta = {
@@ -62,16 +107,20 @@ class BarStore:
         }
         with open(self._meta_path(), "w") as f:
             json.dump(meta, f, indent=2)
+        self._meta_cache = None
 
     def store_meta(self) -> dict:
-        with open(self._meta_path()) as f:
-            return json.load(f)
+        if self._meta_cache is None:
+            with open(self._meta_path()) as f:
+                self._meta_cache = json.load(f)
+        return self._meta_cache
 
     def mark_validated(self, timestamp: str) -> None:
-        meta = self.store_meta()
+        meta = dict(self.store_meta())
         meta["last_validated_at"] = timestamp
         with open(self._meta_path(), "w") as f:
             json.dump(meta, f, indent=2)
+        self._meta_cache = None
 
     def is_survivorship_biased(self) -> bool:
         return bool(self.store_meta()["survivorship_biased"])
@@ -90,8 +139,8 @@ class BarStore:
     def history(self, ticker: str, start: str, end: str, as_of: str,
                 adjusted: bool = True) -> pd.DataFrame:
         self._require_validated()
-        bars = self._read_table("bars")
-        bars = bars[(bars["ticker"] == ticker) & (bars["date"] >= start) & (bars["date"] <= end)]
+        g = self._ticker_bars(ticker)
+        bars = g[(g["date"] >= start) & (g["date"] <= end)]
         if not adjusted:
             return bars[bars["date"] <= as_of].sort_values("date").reset_index(drop=True)
         actions = self._read_table("corporate_actions")
@@ -104,9 +153,8 @@ class BarStore:
 
     def dollar_volume(self, ticker: str, as_of: str, window: int = 20) -> float:
         self._require_validated()
-        bars = self._read_table("bars")
-        bars = bars[(bars["ticker"] == ticker) & (bars["date"] <= as_of)].sort_values("date")
-        recent = bars.tail(window)
+        g = self._ticker_bars(ticker)
+        recent = g[g["date"] <= as_of].tail(window)   # g is already date-sorted
         if recent.empty:
             return 0.0
         return float((recent["close"] * recent["volume"]).mean())  # RAW (DATA-1.7)
@@ -114,14 +162,18 @@ class BarStore:
     def universe(self, as_of: str, min_price: float | None = None,
                  min_dollar_volume: float | None = None) -> list[str]:
         self._require_validated()
+        idx = self._ensure_bars_index()
         bars = self._read_table("bars")
-        bars = bars[bars["date"] <= as_of]
         # UPGRADE TOUCH-POINT (survivorship): when delisted names are added,
         # also exclude any ticker whose delist_date <= as_of here.
-        tickers = sorted(bars["ticker"].unique())
         out = []
-        for t in tickers:
-            last = bars[bars["ticker"] == t].sort_values("date").iloc[-1]
+        for t in sorted(idx):
+            lo, hi = idx[t]
+            g = bars.iloc[lo:hi]
+            g = g[g["date"] <= as_of]
+            if g.empty:
+                continue
+            last = g.iloc[-1]
             if min_price is not None and float(last["close"]) < min_price:
                 continue
             if min_dollar_volume is not None and self.dollar_volume(t, as_of) < min_dollar_volume:

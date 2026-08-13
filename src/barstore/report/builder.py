@@ -1,6 +1,7 @@
 from ..risk.stops import stop_level
 from ..risk.drawdown import DrawdownBreaker
 from ..strategy.signal import Signal, Direction
+from ..strategy.runner import signal_window_start
 from .recommendation import Recommendation, DailyReport
 from .summary import build_summary
 
@@ -19,7 +20,8 @@ class ReportBuilder:
         self.recent_window = recent_window
 
     def _history(self, ticker, as_of):
-        return self.store.history(ticker, _EARLY, as_of, as_of).sort_values("date")
+        # bounded window: _price/_recent_return only need the most recent bars
+        return self.store.history(ticker, signal_window_start(as_of), as_of, as_of).sort_values("date")
 
     def _price(self, ticker, as_of) -> float:
         h = self._history(ticker, as_of)

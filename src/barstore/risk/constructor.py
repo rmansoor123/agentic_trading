@@ -1,5 +1,6 @@
 from ..backtest.portfolio import PortfolioConstructor
 from ..strategy.signal import Direction
+from ..strategy.runner import signal_window_start
 from .sizing import PositionSizer
 from .caps import apply_caps
 from .concentration import limit_by_sector
@@ -22,7 +23,7 @@ class RiskManagedConstructor(PortfolioConstructor):
         self.vol_window = vol_window
 
     def _vol(self, ticker: str, as_of: str) -> float:
-        h = self.store.history(ticker, _EARLY, as_of, as_of)
+        h = self.store.history(ticker, signal_window_start(as_of), as_of, as_of)
         closes = h.sort_values("date")["close"].tail(self.vol_window + 1)
         rets = closes.pct_change().dropna()
         return float(rets.std(ddof=0)) if len(rets) > 0 else 0.0
