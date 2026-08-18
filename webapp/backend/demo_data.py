@@ -110,6 +110,8 @@ def generate_demo_store(data_dir: str, *, seed: int = 7, years: int = 2,
             "ticker": ticker, "name": name, "exchange": "NASDAQ", "type": "common",
             "sector": sector, "industry": sector, "first_date": date_strs[0],
             "last_date": date_strs[-1], "is_active": True,
+            "market_cap": round(start_price * 1e9, 2),
+            "shares_outstanding": round(1e9, 2),
         })
 
     bars = pd.concat(all_bars, ignore_index=True)

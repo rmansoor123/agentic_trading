@@ -10,7 +10,8 @@ BARS_COLUMNS = ["ticker", "date", "open", "high", "low", "close",
 CORPORATE_ACTIONS_COLUMNS = ["ticker", "ex_date", "type", "value"]
 DELISTINGS_COLUMNS = ["ticker", "delist_date", "reason", "final_value"]
 SECURITIES_COLUMNS = ["ticker", "name", "exchange", "type", "sector",
-                      "industry", "first_date", "last_date", "is_active"]
+                      "industry", "first_date", "last_date", "is_active",
+                      "market_cap", "shares_outstanding"]
 BENCHMARK_COLUMNS = ["date", "open", "high", "low", "close", "volume"]
 
 TABLE_FILES = {

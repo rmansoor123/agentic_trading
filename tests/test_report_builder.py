@@ -19,7 +19,8 @@ def _store(tmp_path):
     store.write_corporate_actions(pd.DataFrame(columns=["ticker", "ex_date", "type", "value"]))
     store.write_securities(pd.DataFrame([
         {"ticker": "AAA", "name": "A", "exchange": "NASDAQ", "type": "common", "sector": "Tech",
-         "industry": "SW", "first_date": "2020-01-01", "last_date": "2020-01-05", "is_active": True},
+         "industry": "SW", "first_date": "2020-01-01", "last_date": "2020-01-05", "is_active": True,
+         "market_cap": 0.0, "shares_outstanding": 0.0},
     ]))
     store.set_meta(universe_asof="2020-01-05", history_range="2020", vendor="eodhd")
     store.mark_validated("t")

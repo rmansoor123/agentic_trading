@@ -38,6 +38,8 @@ class Ingestor:
                 "first_date": eod["date"].min(),
                 "last_date": eod["date"].max(),
                 "is_active": True,
+                "market_cap": float(meta.get("market_cap", 0.0) or 0.0),
+                "shares_outstanding": float(meta.get("shares_outstanding", 0.0) or 0.0),
             })
 
         # Benchmark: fetch bars AND its corporate actions so benchmark() can
