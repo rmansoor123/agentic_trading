@@ -181,8 +181,11 @@ function leadsQuery(f: LeadFilters): string {
   return Object.keys(p).length ? qs(p) : ''
 }
 
+export type Criteria = Record<string, unknown>
+
 export const api = {
   sectors: () => get<string[]>('/sectors'),
+  criteria: () => get<Criteria>('/criteria'),
   leads: (f: LeadFilters = {}) => get<LeadsResponse>('/leads' + leadsQuery(f)),
   meta: () => get<Meta>('/meta'),
   dates: () => get<string[]>('/dates'),

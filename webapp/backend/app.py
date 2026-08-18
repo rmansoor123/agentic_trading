@@ -51,6 +51,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     def strategies():
         return svc.strategies()
 
+    @app.get("/api/criteria")
+    def criteria():
+        return svc.criteria_config()
+
     @app.get("/api/today")
     def today(as_of: str = Query(...), account_value: float = 100000.0):
         return svc.today(as_of=as_of, account_value=account_value)

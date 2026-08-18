@@ -145,6 +145,10 @@ class EngineService:
         return [{"name": name, "label": meta["label"], "description": meta["description"],
                  "params": meta["params"]} for name, meta in STRATEGY_CATALOG.items()]
 
+    def criteria_config(self) -> dict:
+        """The tunable criteria in effect (config.yaml `criteria:` block), read-only."""
+        return _jsonable(self.criteria)
+
     # ---- today (ensemble of all three baselines) -------------------------
     # tradeability filters (config REQ-3.3 / DATA-1.8): keeps the daily report to
     # liquid, tradeable names instead of ranking thousands of illiquid tickers.
