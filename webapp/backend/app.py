@@ -68,6 +68,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         return svc.scorecard(strategy=strategy, params=None, top_n=top_n, start=start,
                              end=end, account_value=account_value, commission_bps=commission_bps)
 
+    @app.post("/api/refresh")
+    def refresh(as_of: str | None = None):
+        return svc.precompute(as_of=as_of)
+
     @app.post("/api/paper/record")
     def paper_record(as_of: str = Query(...), account_value: float = 100000.0):
         return svc.paper_record(as_of=as_of, account_value=account_value)

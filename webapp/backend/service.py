@@ -7,8 +7,10 @@ BadRequest, which the FastAPI layer maps to HTTP 422.
 """
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import asdict
+from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -76,6 +78,19 @@ def _jsonable(obj):
     return obj
 
 
+def _rescale_dollars(report: dict, account_value: float) -> dict:
+    """A cached report is stored at a reference account size; suggested_dollars scale
+    linearly with account_value, so rescale on read to serve any account size."""
+    out = dict(report)
+    recs = []
+    for rec in report.get("recommendations", []):
+        rec = dict(rec)
+        rec["suggested_dollars"] = float(rec.get("suggested_weight", 0.0)) * account_value
+        recs.append(rec)
+    out["recommendations"] = recs
+    return out
+
+
 def _make_strategy(name: str, params: dict | None):
     if name not in STRATEGY_CATALOG:
         raise BadRequest(f"unknown strategy '{name}'. choices: {sorted(STRATEGY_CATALOG)}")
@@ -138,8 +153,17 @@ class EngineService:
         return ReportBuilder(self.store, ranker, risk, account_value=account_value)
 
     def today(self, as_of: str, account_value: float = 100000.0,
-              current_holdings=None) -> dict:
+              current_holdings=None, use_cache: bool = True) -> dict:
+        """Serve the daily report. Reads the precomputed cache when present (instant);
+        computes live only as a fallback. Dollar figures rescale to any account_value."""
         self._check_date(as_of)
+        if use_cache and not current_holdings:
+            cached = self._load_cached_report(as_of)
+            if cached is not None:
+                return _rescale_dollars(cached, account_value)
+        return self._compute_today(as_of, account_value, current_holdings)
+
+    def _compute_today(self, as_of: str, account_value: float, current_holdings=None) -> dict:
         report = self._ensemble_builder(account_value).build(
             as_of=as_of, current_holdings=current_holdings or [])
         out = report.to_dict()
@@ -149,6 +173,40 @@ class EngineService:
             rec["sector"] = meta.get("sector", "")
             rec["name"] = meta.get("name", rec["ticker"])
         return _jsonable(out)
+
+    # ---- precompute / cache (compute once, serve many) -------------------
+    def _cache_dir(self) -> str:
+        return os.path.join(self.data_dir, "cache")
+
+    def _report_cache_path(self, as_of: str) -> str:
+        return os.path.join(self._cache_dir(), f"daily_report_{as_of}.json")
+
+    def _load_cached_report(self, as_of: str) -> dict | None:
+        path = self._report_cache_path(as_of)
+        if not os.path.exists(path):
+            return None
+        with open(path) as f:
+            return json.load(f)
+
+    def precompute(self, as_of: str | None = None,
+                   account_value: float = 100000.0) -> dict:
+        """Compute the daily report once (the ~minutes batch step) and cache it."""
+        if as_of is None:
+            dates = self.trading_dates()
+            if not dates:
+                raise BadRequest("no trading dates in store")
+            as_of = dates[-1]
+        self._check_date(as_of)
+        report = self._compute_today(as_of, account_value)
+        report["computed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        report["cache_ref_account"] = account_value
+        os.makedirs(self._cache_dir(), exist_ok=True)
+        with open(self._report_cache_path(as_of), "w") as f:
+            json.dump(report, f)
+        with open(os.path.join(self._cache_dir(), "latest.json"), "w") as f:
+            json.dump({"as_of": as_of, "computed_at": report["computed_at"]}, f)
+        return {"as_of": as_of, "computed_at": report["computed_at"],
+                "recommendations": len(report["recommendations"])}
 
     # ---- backtest / scorecard -------------------------------------------
     def _run_backtest(self, strategy: str, params: dict | None, top_n: int,

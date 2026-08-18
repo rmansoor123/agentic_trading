@@ -14,3 +14,5 @@ data/
 scripts/ingest.log
 scripts/ingest.out
 scripts/ingest_status.json
+data_synthetic/
+data_full/
