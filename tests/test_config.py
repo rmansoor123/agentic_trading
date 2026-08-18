@@ -2,6 +2,16 @@ import textwrap
 from barstore.config import load_config
 
 
+def test_criteria_defaults_load():
+    cfg = load_config("config.yaml")
+    assert cfg.criteria["momentum"]["lookback"] == 252
+    assert cfg.criteria["momentum"]["skip"] == 21
+    assert cfg.criteria["stop_pct"] == 0.08
+    assert cfg.criteria["target_r"] == 2.0
+    assert cfg.criteria["risk_per_trade"] == 0.01
+    assert cfg.criteria["filters"]["min_price"] == 5.0
+
+
 def test_load_config_reads_fields_and_env_token(tmp_path, monkeypatch):
     cfg_file = tmp_path / "config.yaml"
     cfg_file.write_text(textwrap.dedent("""

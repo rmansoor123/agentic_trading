@@ -8,3 +8,12 @@ filters:
 validation:
   max_daily_return: 0.5      # bad-tick threshold unless explained by a corp action
   require_calendar: true     # DATA-1.11 calendar consistency
+criteria:
+  momentum: {lookback: 252, skip: 21, top_pct: 0.2, bottom_pct: 0.2}
+  ma: {fast: 10, slow: 30, k: 10.0}
+  mean_reversion: {lookback: 20, entry_z: 2.0, k: 25.0}
+  weights: {ma_crossover: 1.0, mean_reversion: 1.0, momentum: 1.0}
+  stop_pct: 0.08
+  target_r: 2.0
+  risk_per_trade: 0.01
+  filters: {min_price: 5.0, min_dollar_volume: 1000000}

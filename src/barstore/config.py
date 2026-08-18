@@ -13,6 +13,7 @@ class Config:
     min_dollar_volume: float
     api_token: str
     validation: dict = field(default_factory=dict)
+    criteria: dict = field(default_factory=dict)
 
 
 def load_config(path: str) -> Config:
@@ -27,4 +28,5 @@ def load_config(path: str) -> Config:
         min_dollar_volume=float(filters.get("min_dollar_volume", 0.0)),
         api_token=os.environ.get("EODHD_API_TOKEN", ""),
         validation=raw.get("validation", {}),
+        criteria=raw.get("criteria", {}),
     )
