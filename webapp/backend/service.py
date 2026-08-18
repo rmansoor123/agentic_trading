@@ -238,6 +238,53 @@ class EngineService:
         return {"as_of": as_of, "computed_at": report["computed_at"],
                 "recommendations": len(report["recommendations"])}
 
+    # ---- screening (filter the cached enriched report on read) -----------
+    def sectors_list(self) -> list[str]:
+        secs = self.store._read_table("securities")
+        return sorted({s for s in secs["sector"].dropna().tolist() if s})
+
+    def screen_leads(self, as_of: str | None = None, *, mcap_min: float | None = None,
+                     mcap_max: float | None = None, sectors=None, direction: str = "all",
+                     min_score: float = 0.0, min_price: float = 0.0,
+                     min_dollar_volume: float = 0.0) -> dict:
+        if as_of is None:
+            dates = self.trading_dates()
+            if not dates:
+                raise BadRequest("no trading dates in store")
+            as_of = dates[-1]
+        self._check_date(as_of)
+        cached = self._load_cached_report(as_of)
+        report = cached if cached is not None else self._compute_today(as_of, 100000.0)
+
+        n_strat = max(1, len(STRATEGY_CATALOG))
+        sectors_set = set(sectors) if sectors else None
+        dir_want = direction.upper() if direction and direction.lower() != "all" else None
+        mcap_active = mcap_min is not None or mcap_max is not None
+
+        out = []
+        for rec in report.get("recommendations", []):
+            score100 = min(100.0, abs(float(rec.get("score", 0.0))) / n_strat)
+            mc = float(rec.get("market_cap", 0.0) or 0.0)
+            if mcap_active and mc <= 0.0:            # null market cap excluded when filtering by it
+                continue
+            if mcap_min is not None and mc < mcap_min:
+                continue
+            if mcap_max is not None and mc > mcap_max:
+                continue
+            if sectors_set is not None and rec.get("sector", "") not in sectors_set:
+                continue
+            if dir_want and rec.get("direction") != dir_want:
+                continue
+            if score100 < min_score:
+                continue
+            if float(rec.get("current_price", 0.0)) < min_price:
+                continue
+            if float(rec.get("dollar_volume", 0.0)) < min_dollar_volume:
+                continue
+            out.append({**rec, "score_100": round(score100, 1)})
+
+        return _jsonable({"as_of": as_of, "match_count": len(out), "leads": out})
+
     # ---- backtest / scorecard -------------------------------------------
     def _run_backtest(self, strategy: str, params: dict | None, top_n: int,
                       start: str, end: str, account_value: float,
