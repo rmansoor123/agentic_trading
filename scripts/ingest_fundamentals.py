@@ -23,10 +23,17 @@ log = logging.getLogger("ingest_fundamentals")
 
 
 def update_fundamentals(store, adapter, tickers, *, sleep_s: float = 0.0,
-                        on_progress=None) -> int:
+                        on_progress=None, only_missing: bool = False) -> int:
     """Fetch fundamentals for each ticker and write them onto the securities table.
-    Returns the number of tickers updated. Does not call set_meta (validation intact)."""
+    Returns the number of tickers updated. Does not call set_meta (validation intact).
+
+    only_missing=True skips tickers that already have a market_cap — critical for the
+    EODHD budget, since the Fundamentals endpoint costs 10 API calls each and stored
+    values never need re-fetching."""
     secs = store._read_table("securities").copy().set_index("ticker", drop=False)
+    if only_missing and "market_cap" in secs.columns:
+        have = set(secs[secs["market_cap"].fillna(0) > 0]["ticker"])
+        tickers = [t for t in tickers if t not in have]
     updated = 0
     n = len(tickers)
     for i, t in enumerate(tickers, start=1):
@@ -63,13 +70,15 @@ def main() -> int:
         return 2
     store = BarStore(data_dir)
     tickers = store._read_table("securities")["ticker"].tolist()
-    log.info("updating fundamentals for %d tickers in %s", len(tickers), data_dir)
+    only_missing = os.environ.get("INGEST_ONLY_MISSING", "").lower() in ("1", "true", "yes")
+    log.info("updating fundamentals for %d tickers in %s (only_missing=%s)",
+             len(tickers), data_dir, only_missing)
 
     def prog(i, n, u):
         log.info("fundamentals %d/%d (updated %d)", i, n, u)
 
     n = update_fundamentals(store, EODHDAdapter(api_token=token), tickers,
-                            sleep_s=0.02, on_progress=prog)
+                            sleep_s=0.02, on_progress=prog, only_missing=only_missing)
     log.info("DONE. updated %d securities", n)
     return 0
 

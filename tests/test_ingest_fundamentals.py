@@ -56,3 +56,23 @@ def test_update_fundamentals_skips_unknown_and_preserves_others(tmp_path):
     sec = store._read_table("securities").set_index("ticker")
     assert "ZZZ" not in sec.index
     assert sec.loc["AAA", "sector"] == "Technology"
+
+
+def test_only_missing_does_not_refetch_filled(tmp_path):
+    """The budget saver: tickers that already have a market_cap are never re-fetched."""
+    store = _validated_store_with_securities(tmp_path, ["AAA", "BBB"])
+    secs = store._read_table("securities").copy()
+    secs.loc[secs["ticker"] == "AAA", "market_cap"] = 5e11   # AAA already has a market cap
+    store.write_securities(secs)
+
+    calls = []
+
+    class Counting(StubFundAdapter):
+        def fetch_metadata(self, symbol):
+            calls.append(symbol)
+            return super().fetch_metadata(symbol)
+
+    n = ingest_fundamentals.update_fundamentals(store, Counting(), ["AAA", "BBB"],
+                                                sleep_s=0.0, only_missing=True)
+    assert calls == ["BBB"]      # AAA skipped -> zero wasted API calls
+    assert n == 1
