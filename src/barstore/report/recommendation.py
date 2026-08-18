@@ -1,4 +1,4 @@
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 
 
 @dataclass
@@ -13,6 +13,7 @@ class Recommendation:
     suggested_dollars: float
     stop: float | None
     recent_return: float
+    rules: dict = field(default_factory=dict)   # strategy -> Signal.rules (evidence)
 
 
 @dataclass

@@ -57,7 +57,8 @@ class ReportBuilder:
                 ticker=r.ticker, direction=r.direction, rank=r.rank, score=r.composite_score,
                 contributions=r.contributions, current_price=price,
                 suggested_weight=w, suggested_dollars=w * self.account_value,
-                stop=stop, recent_return=self._recent_return(r.ticker, as_of)))
+                stop=stop, recent_return=self._recent_return(r.ticker, as_of),
+                rules=r.rules))
 
         new_buys = sum(1 for rec in recs
                        if rec.direction == Direction.BUY and rec.suggested_weight > 0

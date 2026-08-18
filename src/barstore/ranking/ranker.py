@@ -25,9 +25,11 @@ class Ranker:
 
     def rank(self, as_of: str) -> list[RankedScore]:
         matrix: dict[str, dict[str, float]] = {}
+        rules: dict[str, dict[str, dict]] = {}
         for strat in self.strategies:
             for sig in self.runner.run(strat, as_of):
                 matrix.setdefault(sig.ticker, {})[strat.name] = self._signed(sig)
+                rules.setdefault(sig.ticker, {})[strat.name] = sig.rules
 
         combined = self.combiner.combine(matrix, self.weights)
         # deterministic order: composite desc, then ticker asc
@@ -43,5 +45,6 @@ class Ranker:
                 direction = Direction.SELL
             else:
                 direction = Direction.HOLD
-            out.append(RankedScore(ticker, score, rank, direction, contribs, as_of))
+            out.append(RankedScore(ticker, score, rank, direction, contribs,
+                                   rules.get(ticker, {}), as_of))
         return out
