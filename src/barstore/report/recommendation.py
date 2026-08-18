@@ -14,6 +14,9 @@ class Recommendation:
     stop: float | None
     recent_return: float
     rules: dict = field(default_factory=dict)   # strategy -> Signal.rules (evidence)
+    target: float | None = None                 # entry + target_r * (entry - stop)
+    risk_per_share: float | None = None          # entry - stop
+    suggested_shares: int = 0                    # risk-based size: account*risk% / risk_per_share
 
 
 @dataclass

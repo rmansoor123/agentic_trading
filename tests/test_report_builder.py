@@ -44,8 +44,12 @@ def test_build_normal_day(tmp_path):
     assert rec.ticker == "AAA" and rec.direction == "BUY" and rec.rank == 1
     assert abs(rec.score - 80.0) < 1e-9
     assert abs(rec.suggested_weight - 1.0) < 1e-9
-    assert abs(rec.suggested_dollars - 100000.0) < 1e-9
     assert abs(rec.stop - 14.0 * 0.92) < 1e-9       # price 14 * (1 - 0.08)
+    # risk-based sizing: risk/sh = 14 - 12.88 = 1.12; shares = floor(1000 / 1.12) = 892
+    assert abs(rec.risk_per_share - 1.12) < 1e-9
+    assert rec.suggested_shares == 892
+    assert abs(rec.suggested_dollars - 892 * 14) < 1e-9
+    assert abs(rec.target - (14.0 + 2 * 1.12)) < 1e-9   # entry + 2R
     assert report.summary == "1 new buy, 0 exits; portfolio risk within limits."
 
 
