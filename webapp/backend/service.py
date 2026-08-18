@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from barstore.store.barstore import BarStore
-from barstore.strategy.runner import StrategyRunner
+from barstore.strategy.runner import StrategyRunner, signal_window_start
 from barstore.strategy.baselines.ma_crossover import MACrossover
 from barstore.strategy.baselines.mean_reversion import MeanReversion
 from barstore.strategy.baselines.momentum import Momentum
@@ -32,6 +32,11 @@ from barstore.eval.scorecard import Scorecard
 from barstore.paper.journal import PaperJournal
 from barstore.paper.outcome import OutcomeEvaluator
 from barstore.paper.livescorecard import LiveScorecard
+from barstore.report.rationale import build_rationale
+from barstore.config import load_config
+from enrich import technicals
+
+_CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config.yaml")
 
 
 class BadRequest(Exception):
@@ -54,8 +59,9 @@ STRATEGY_CATALOG = {
     },
     "momentum": {
         "label": "Momentum",
-        "description": "Cross-sectional relative strength: rank names by lookback return.",
-        "params": {"lookback": 126, "top_pct": 0.2, "bottom_pct": 0.2},
+        "description": "Cross-sectional relative strength: 12-1 momentum (12-month return "
+                       "skipping the most recent month) ranked across the universe.",
+        "params": {"lookback": 252, "skip": 21, "top_pct": 0.2, "bottom_pct": 0.2},
         "cls": Momentum,
     },
 }
@@ -111,6 +117,10 @@ class EngineService:
         self.data_dir = data_dir
         self.store = BarStore(data_dir)
         self.journal_path = os.path.join(data_dir, "paper_journal.parquet")
+        try:
+            self.criteria = load_config(_CONFIG_PATH).criteria or {}
+        except Exception:                            # noqa: BLE001 — fall back to code defaults
+            self.criteria = {}
 
     # ---- metadata --------------------------------------------------------
     def meta(self) -> dict:
@@ -135,6 +145,10 @@ class EngineService:
         return [{"name": name, "label": meta["label"], "description": meta["description"],
                  "params": meta["params"]} for name, meta in STRATEGY_CATALOG.items()]
 
+    def criteria_config(self) -> dict:
+        """The tunable criteria in effect (config.yaml `criteria:` block), read-only."""
+        return _jsonable(self.criteria)
+
     # ---- today (ensemble of all three baselines) -------------------------
     # tradeability filters (config REQ-3.3 / DATA-1.8): keeps the daily report to
     # liquid, tradeable names instead of ranking thousands of illiquid tickers.
@@ -142,15 +156,26 @@ class EngineService:
     MIN_DOLLAR_VOLUME = 1_000_000
 
     def _ensemble_builder(self, account_value: float) -> ReportBuilder:
-        strategies = [STRATEGY_CATALOG[n]["cls"]() for n in STRATEGY_CATALOG]
+        # all tunables sourced from config.yaml `criteria:` (single source of truth),
+        # falling back to each strategy's own defaults when a key is absent.
+        c = self.criteria
+        strategies = [
+            MACrossover(**c.get("ma", {})),
+            MeanReversion(**c.get("mean_reversion", {})),
+            Momentum(**c.get("momentum", {})),
+        ]
+        weights = c.get("weights") or {n: 1.0 for n in STRATEGY_CATALOG}
+        filt = c.get("filters", {})
         runner = StrategyRunner(self.store, lookback=252,
-                                min_price=self.MIN_PRICE,
-                                min_dollar_volume=self.MIN_DOLLAR_VOLUME)
-        weights = {n: 1.0 for n in STRATEGY_CATALOG}
+                                min_price=filt.get("min_price", self.MIN_PRICE),
+                                min_dollar_volume=filt.get("min_dollar_volume", self.MIN_DOLLAR_VOLUME))
         ranker = Ranker(runner, strategies, WeightedEnsemble(), weights)
         risk = RiskManagedConstructor(self.store, FixedFractional(),
                                       max_position=0.34, max_total=1.0)
-        return ReportBuilder(self.store, ranker, risk, account_value=account_value)
+        return ReportBuilder(self.store, ranker, risk, account_value=account_value,
+                             stop_pct=c.get("stop_pct", 0.08),
+                             target_r=c.get("target_r", 2.0),
+                             risk_per_trade=c.get("risk_per_trade", 0.01))
 
     def today(self, as_of: str, account_value: float = 100000.0,
               current_holdings=None, use_cache: bool = True) -> dict:
@@ -167,11 +192,20 @@ class EngineService:
         report = self._ensemble_builder(account_value).build(
             as_of=as_of, current_holdings=current_holdings or [])
         out = report.to_dict()
-        # enrich each rec with sector for the detail panel
+        # enrich each rec: fundamentals + technicals + rationale (batch/precompute cost)
         for rec in out["recommendations"]:
-            meta = self.store.metadata(rec["ticker"])
+            t = rec["ticker"]
+            meta = self.store.metadata(t)
+            rec["name"] = meta.get("name", t)
             rec["sector"] = meta.get("sector", "")
-            rec["name"] = meta.get("name", rec["ticker"])
+            rec["industry"] = meta.get("industry", "")
+            rec["market_cap"] = float(meta.get("market_cap", 0.0) or 0.0)
+            rec["shares_outstanding"] = float(meta.get("shares_outstanding", 0.0) or 0.0)
+            rec["dollar_volume"] = self.store.dollar_volume(t, as_of)
+            hist = self.store.history(t, signal_window_start(as_of), as_of, as_of)
+            rec.update(technicals(hist))
+            rec["rationale"] = build_rationale(rec.get("rules", {}),
+                                               rec.get("contributions", {}), rec["direction"])
         return _jsonable(out)
 
     # ---- precompute / cache (compute once, serve many) -------------------
@@ -207,6 +241,53 @@ class EngineService:
             json.dump({"as_of": as_of, "computed_at": report["computed_at"]}, f)
         return {"as_of": as_of, "computed_at": report["computed_at"],
                 "recommendations": len(report["recommendations"])}
+
+    # ---- screening (filter the cached enriched report on read) -----------
+    def sectors_list(self) -> list[str]:
+        secs = self.store._read_table("securities")
+        return sorted({s for s in secs["sector"].dropna().tolist() if s})
+
+    def screen_leads(self, as_of: str | None = None, *, mcap_min: float | None = None,
+                     mcap_max: float | None = None, sectors=None, direction: str = "all",
+                     min_score: float = 0.0, min_price: float = 0.0,
+                     min_dollar_volume: float = 0.0) -> dict:
+        if as_of is None:
+            dates = self.trading_dates()
+            if not dates:
+                raise BadRequest("no trading dates in store")
+            as_of = dates[-1]
+        self._check_date(as_of)
+        cached = self._load_cached_report(as_of)
+        report = cached if cached is not None else self._compute_today(as_of, 100000.0)
+
+        n_strat = max(1, len(STRATEGY_CATALOG))
+        sectors_set = set(sectors) if sectors else None
+        dir_want = direction.upper() if direction and direction.lower() != "all" else None
+        mcap_active = mcap_min is not None or mcap_max is not None
+
+        out = []
+        for rec in report.get("recommendations", []):
+            score100 = min(100.0, abs(float(rec.get("score", 0.0))) / n_strat)
+            mc = float(rec.get("market_cap", 0.0) or 0.0)
+            if mcap_active and mc <= 0.0:            # null market cap excluded when filtering by it
+                continue
+            if mcap_min is not None and mc < mcap_min:
+                continue
+            if mcap_max is not None and mc > mcap_max:
+                continue
+            if sectors_set is not None and rec.get("sector", "") not in sectors_set:
+                continue
+            if dir_want and rec.get("direction") != dir_want:
+                continue
+            if score100 < min_score:
+                continue
+            if float(rec.get("current_price", 0.0)) < min_price:
+                continue
+            if float(rec.get("dollar_volume", 0.0)) < min_dollar_volume:
+                continue
+            out.append({**rec, "score_100": round(score100, 1)})
+
+        return _jsonable({"as_of": as_of, "match_count": len(out), "leads": out})
 
     # ---- backtest / scorecard -------------------------------------------
     def _run_backtest(self, strategy: str, params: dict | None, top_n: int,

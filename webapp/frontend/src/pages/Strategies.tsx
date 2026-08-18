@@ -2,12 +2,45 @@ import { api } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { Card, PageHeader, Spinner, ErrorBanner, Badge } from '../components/ui'
 
+function CriteriaPanel() {
+  const criteria = useAsync(() => api.criteria(), [])
+  const c = criteria.data as Record<string, any> | null
+  if (!c) return null
+  const rows: [string, string][] = [
+    ['Momentum', `12-1: ${c.momentum?.lookback}-day return, skip ${c.momentum?.skip}; top/bottom ${Math.round((c.momentum?.top_pct ?? 0) * 100)}%`],
+    ['Trend (MA)', `${c.ma?.fast}/${c.ma?.slow} crossover`],
+    ['Mean-reversion', `z-score vs ${c.mean_reversion?.lookback}-day mean, ±${c.mean_reversion?.entry_z}σ`],
+    ['Stop', `${Math.round((c.stop_pct ?? 0) * 100)}% below entry`],
+    ['Target', `${c.target_r}R (reward:risk)`],
+    ['Risk / trade', `${((c.risk_per_trade ?? 0) * 100).toFixed(1)}% of account`],
+    ['Tradeability', `price ≥ $${c.filters?.min_price}, $vol ≥ ${(c.filters?.min_dollar_volume ?? 0).toLocaleString()}`],
+  ]
+  return (
+    <Card className="mb-6 p-6">
+      <div className="mb-3 flex items-center gap-2">
+        <h3 className="text-base font-semibold text-gray-900">Current criteria</h3>
+        <Badge tone="gray">read-only · config.yaml</Badge>
+      </div>
+      <div className="grid grid-cols-1 gap-x-8 gap-y-2 sm:grid-cols-2">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex justify-between border-b border-gray-50 py-1 text-sm">
+            <span className="text-gray-500">{k}</span>
+            <span className="tnum text-right font-medium text-gray-800">{v}</span>
+          </div>
+        ))}
+      </div>
+    </Card>
+  )
+}
+
 export default function Strategies() {
   const strategies = useAsync(() => api.strategies(), [])
 
   return (
     <div>
       <PageHeader title="Strategies" subtitle="Registered baseline strategies and their tunable parameters" />
+
+      <CriteriaPanel />
 
       {strategies.loading && <Spinner />}
       {strategies.error && <ErrorBanner message={strategies.error} />}

@@ -6,17 +6,24 @@ class Momentum(Strategy):
     """Cross-sectional relative strength: rank names by lookback return."""
     name = "momentum"
 
-    def __init__(self, lookback: int = 126, top_pct: float = 0.2, bottom_pct: float = 0.2):
-        super().__init__(lookback=lookback, top_pct=top_pct, bottom_pct=bottom_pct)
+    def __init__(self, lookback: int = 252, top_pct: float = 0.2, bottom_pct: float = 0.2,
+                 skip: int = 21):
+        super().__init__(lookback=lookback, top_pct=top_pct, bottom_pct=bottom_pct, skip=skip)
 
     def generate(self, histories, as_of):
         rets = {}
+        lb, skip = self.params["lookback"], self.params["skip"]
         for ticker, h in histories.items():
             closes = h.sort_values("date")["close"]
-            if len(closes) < self.params["lookback"] + 1:
+            if len(closes) < max(lb, skip) + 1:
                 continue
-            window = closes.tail(self.params["lookback"] + 1)
-            rets[ticker] = float(window.iloc[-1]) / float(window.iloc[0]) - 1.0
+            # 12-1 momentum: return from lb+1 bars ago to skip+1 bars ago, i.e. skip the
+            # most recent `skip` bars (avoids short-term reversal). skip=0 -> plain return.
+            start_px = float(closes.iloc[-(lb + 1)])
+            end_px = float(closes.iloc[-(skip + 1)]) if skip > 0 else float(closes.iloc[-1])
+            if start_px == 0:
+                continue
+            rets[ticker] = end_px / start_px - 1.0
         if not rets:
             return []
 

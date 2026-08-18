@@ -53,7 +53,10 @@ class EODHDAdapter(DataSourceAdapter):
         # Caller (Ingestor) prefers non-empty values from this dict over its
         # universe-row fallback.
         try:
-            g = self._json(f"fundamentals/{symbol}.US").get("General", {})
+            data = self._json(f"fundamentals/{symbol}.US")
+            g = data.get("General", {})
+            highlights = data.get("Highlights", {})
+            shares_stats = data.get("SharesStats", {})
         except requests.exceptions.HTTPError as e:
             status = e.response.status_code if e.response is not None else None
             if status in (403, 404):
@@ -61,7 +64,10 @@ class EODHDAdapter(DataSourceAdapter):
                     "EODHD fundamentals for %s returned %s; returning empty metadata",
                     symbol, status,
                 )
-                return {"name": "", "exchange": "", "type": "", "sector": "", "industry": ""}
+                return {
+                    "name": "", "exchange": "", "type": "", "sector": "", "industry": "",
+                    "market_cap": 0.0, "shares_outstanding": 0.0,
+                }
             raise
         return {
             "name": g.get("Name", symbol),
@@ -69,6 +75,8 @@ class EODHDAdapter(DataSourceAdapter):
             "type": _norm_type(g.get("Type", "")),
             "sector": g.get("Sector", ""),
             "industry": g.get("Industry", ""),
+            "market_cap": float(highlights.get("MarketCapitalization") or 0.0),
+            "shares_outstanding": float(shares_stats.get("SharesOutstanding") or 0.0),
         }
 
     def fetch_snapshot(self, symbols: list[str]) -> dict[str, float]:

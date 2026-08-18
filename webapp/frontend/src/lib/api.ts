@@ -125,10 +125,68 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return r.json()
 }
 
+export interface Lead {
+  ticker: string
+  name: string
+  sector: string
+  industry: string
+  direction: 'BUY' | 'SELL' | 'HOLD'
+  rank: number
+  score: number
+  score_100: number
+  market_cap: number
+  shares_outstanding: number
+  current_price: number
+  dollar_volume: number
+  week52_high: number | null
+  week52_low: number | null
+  week52_pos: number | null
+  volatility_20d: number
+  suggested_weight: number
+  suggested_dollars: number
+  suggested_shares: number
+  stop: number | null
+  target: number | null
+  risk_per_share: number | null
+  recent_return: number
+  contributions: Record<string, number>
+  rules: Record<string, Record<string, number>>
+  rationale: { lines: string[]; synthesis: string }
+}
+
+export interface LeadsResponse { as_of: string; match_count: number; leads: Lead[] }
+
+export interface LeadFilters {
+  mcap_min?: number
+  mcap_max?: number
+  sectors?: string[]
+  direction?: 'all' | 'buy' | 'sell'
+  min_score?: number
+  min_price?: number
+  min_dollar_volume?: number
+}
+
 const qs = (params: Record<string, string | number>) =>
   '?' + new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString()
 
+function leadsQuery(f: LeadFilters): string {
+  const p: Record<string, string | number> = {}
+  if (f.mcap_min != null) p.mcap_min = f.mcap_min
+  if (f.mcap_max != null) p.mcap_max = f.mcap_max
+  if (f.sectors && f.sectors.length) p.sectors = f.sectors.join(',')
+  if (f.direction && f.direction !== 'all') p.direction = f.direction
+  if (f.min_score) p.min_score = f.min_score
+  if (f.min_price) p.min_price = f.min_price
+  if (f.min_dollar_volume) p.min_dollar_volume = f.min_dollar_volume
+  return Object.keys(p).length ? qs(p) : ''
+}
+
+export type Criteria = Record<string, unknown>
+
 export const api = {
+  sectors: () => get<string[]>('/sectors'),
+  criteria: () => get<Criteria>('/criteria'),
+  leads: (f: LeadFilters = {}) => get<LeadsResponse>('/leads' + leadsQuery(f)),
   meta: () => get<Meta>('/meta'),
   dates: () => get<string[]>('/dates'),
   strategies: () => get<Strategy[]>('/strategies'),

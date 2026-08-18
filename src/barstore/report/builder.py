@@ -10,7 +10,8 @@ _EARLY = "1900-01-01"
 
 class ReportBuilder:
     def __init__(self, store, ranker, risk_constructor, account_value: float,
-                 stop_pct: float = 0.08, max_drawdown: float = 0.2, recent_window: int = 5):
+                 stop_pct: float = 0.08, max_drawdown: float = 0.2, recent_window: int = 5,
+                 target_r: float = 2.0, risk_per_trade: float = 0.01):
         self.store = store
         self.ranker = ranker
         self.risk = risk_constructor
@@ -18,6 +19,8 @@ class ReportBuilder:
         self.stop_pct = stop_pct
         self.breaker = DrawdownBreaker(max_drawdown)
         self.recent_window = recent_window
+        self.target_r = target_r
+        self.risk_per_trade = risk_per_trade
 
     def _history(self, ticker, as_of):
         # bounded window: _price/_recent_return only need the most recent bars
@@ -53,11 +56,24 @@ class ReportBuilder:
             w = weights.get(r.ticker, 0.0)
             price = self._price(r.ticker, as_of)
             stop = stop_level(price, self.stop_pct) if (r.direction == Direction.BUY and w > 0) else None
+
+            # actionable BUY -> risk-based sizing + R-multiple target
+            target = risk_per_share = None
+            suggested_shares = 0
+            suggested_dollars = w * self.account_value
+            if stop is not None and price > stop:
+                risk_per_share = price - stop
+                target = price + self.target_r * risk_per_share
+                suggested_shares = int((self.account_value * self.risk_per_trade) // risk_per_share)
+                suggested_dollars = suggested_shares * price
+
             recs.append(Recommendation(
                 ticker=r.ticker, direction=r.direction, rank=r.rank, score=r.composite_score,
                 contributions=r.contributions, current_price=price,
-                suggested_weight=w, suggested_dollars=w * self.account_value,
-                stop=stop, recent_return=self._recent_return(r.ticker, as_of)))
+                suggested_weight=w, suggested_dollars=suggested_dollars,
+                stop=stop, recent_return=self._recent_return(r.ticker, as_of),
+                rules=r.rules, target=target, risk_per_share=risk_per_share,
+                suggested_shares=suggested_shares))
 
         new_buys = sum(1 for rec in recs
                        if rec.direction == Direction.BUY and rec.suggested_weight > 0

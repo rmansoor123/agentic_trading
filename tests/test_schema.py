@@ -8,8 +8,14 @@ def test_table_columns_present():
     assert schema.DELISTINGS_COLUMNS == ["ticker", "delist_date", "reason", "final_value"]
     assert schema.SECURITIES_COLUMNS == ["ticker", "name", "exchange", "type",
                                          "sector", "industry", "first_date",
-                                         "last_date", "is_active"]
+                                         "last_date", "is_active",
+                                         "market_cap", "shares_outstanding"]
     assert schema.BENCHMARK_COLUMNS == ["date", "open", "high", "low", "close", "volume"]
+
+
+def test_securities_schema_has_fundamentals():
+    assert "market_cap" in schema.SECURITIES_COLUMNS
+    assert "shares_outstanding" in schema.SECURITIES_COLUMNS
 
 
 def test_table_filenames():

@@ -15,8 +15,8 @@ def _seed(tmp_path):
     store.write_corporate_actions(pd.DataFrame(
         [{"ticker": "AAA", "ex_date": "2020-01-06", "type": "split", "value": 2.0}]))
     store.write_securities(pd.DataFrame([
-        {"ticker": "AAA", "name": "Alpha", "exchange": "NASDAQ", "type": "common", "sector": "Tech", "industry": "SW", "first_date": "2020-01-02", "last_date": "2020-01-06", "is_active": True},
-        {"ticker": "BBB", "name": "Beta", "exchange": "NYSE", "type": "common", "sector": "Energy", "industry": "Oil", "first_date": "2020-01-02", "last_date": "2020-01-02", "is_active": True},
+        {"ticker": "AAA", "name": "Alpha", "exchange": "NASDAQ", "type": "common", "sector": "Tech", "industry": "SW", "first_date": "2020-01-02", "last_date": "2020-01-06", "is_active": True, "market_cap": 0.0, "shares_outstanding": 0.0},
+        {"ticker": "BBB", "name": "Beta", "exchange": "NYSE", "type": "common", "sector": "Energy", "industry": "Oil", "first_date": "2020-01-02", "last_date": "2020-01-02", "is_active": True, "market_cap": 0.0, "shares_outstanding": 0.0},
     ]))
     store.set_meta(universe_asof="2020-01-06", history_range="2020-2020", vendor="eodhd")
     return store

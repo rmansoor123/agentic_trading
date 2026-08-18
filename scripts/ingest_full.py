@@ -88,6 +88,8 @@ def fetch_ticker(adapter, rowdict, start, end, vendor, ingested_at, *,
         "first_date": eod["date"].min(),
         "last_date": eod["date"].max(),
         "is_active": True,
+        "market_cap": float(meta.get("market_cap", 0.0) or 0.0),
+        "shares_outstanding": float(meta.get("shares_outstanding", 0.0) or 0.0),
     }
     return eod, ca, security, None
 

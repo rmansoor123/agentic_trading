@@ -51,6 +51,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     def strategies():
         return svc.strategies()
 
+    @app.get("/api/criteria")
+    def criteria():
+        return svc.criteria_config()
+
     @app.get("/api/today")
     def today(as_of: str = Query(...), account_value: float = 100000.0):
         return svc.today(as_of=as_of, account_value=account_value)
@@ -71,6 +75,20 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.post("/api/refresh")
     def refresh(as_of: str | None = None):
         return svc.precompute(as_of=as_of)
+
+    @app.get("/api/sectors")
+    def sectors():
+        return svc.sectors_list()
+
+    @app.get("/api/leads")
+    def leads(as_of: str | None = None, mcap_min: float | None = None,
+              mcap_max: float | None = None, sectors: str | None = None,
+              direction: str = "all", min_score: float = 0.0,
+              min_price: float = 0.0, min_dollar_volume: float = 0.0):
+        sector_list = [s for s in sectors.split(",") if s] if sectors else None
+        return svc.screen_leads(as_of=as_of, mcap_min=mcap_min, mcap_max=mcap_max,
+                                sectors=sector_list, direction=direction, min_score=min_score,
+                                min_price=min_price, min_dollar_volume=min_dollar_volume)
 
     @app.post("/api/paper/record")
     def paper_record(as_of: str = Query(...), account_value: float = 100000.0):

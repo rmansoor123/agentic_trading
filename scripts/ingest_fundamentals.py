@@ -1,0 +1,78 @@
+"""Populate fundamentals (sector / industry / market_cap / shares_outstanding) on the
+securities table in place. Needs the EODHD All-In-One entitlement (fundamentals).
+
+Idempotent: only overwrites a field when the adapter returns a non-empty/non-zero
+value, and never re-validates (leaves the store usable).
+
+    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/ingest_fundamentals.py
+"""
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from barstore.adapters.eodhd import EODHDAdapter
+from barstore.store.barstore import BarStore
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+log = logging.getLogger("ingest_fundamentals")
+
+
+def update_fundamentals(store, adapter, tickers, *, sleep_s: float = 0.0,
+                        on_progress=None) -> int:
+    """Fetch fundamentals for each ticker and write them onto the securities table.
+    Returns the number of tickers updated. Does not call set_meta (validation intact)."""
+    secs = store._read_table("securities").copy().set_index("ticker", drop=False)
+    updated = 0
+    n = len(tickers)
+    for i, t in enumerate(tickers, start=1):
+        if t not in secs.index:
+            continue
+        try:
+            m = adapter.fetch_metadata(t) or {}
+        except Exception as e:                       # noqa: BLE001 — isolate one bad ticker
+            log.warning("fundamentals fetch for %s failed: %s", t, e)
+            continue
+        if m.get("sector"):
+            secs.loc[t, "sector"] = m["sector"]
+        if m.get("industry"):
+            secs.loc[t, "industry"] = m["industry"]
+        if m.get("market_cap"):
+            secs.loc[t, "market_cap"] = float(m["market_cap"])
+        if m.get("shares_outstanding"):
+            secs.loc[t, "shares_outstanding"] = float(m["shares_outstanding"])
+        updated += 1
+        if sleep_s:
+            time.sleep(sleep_s)
+        if on_progress and (i % 100 == 0 or i == n):
+            on_progress(i, n, updated)
+    store.write_securities(secs.reset_index(drop=True))
+    return updated
+
+
+def main() -> int:
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
+    data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
+    token = os.environ.get("EODHD_API_TOKEN", "")
+    if not token:
+        log.error("EODHD_API_TOKEN not set")
+        return 2
+    store = BarStore(data_dir)
+    tickers = store._read_table("securities")["ticker"].tolist()
+    log.info("updating fundamentals for %d tickers in %s", len(tickers), data_dir)
+
+    def prog(i, n, u):
+        log.info("fundamentals %d/%d (updated %d)", i, n, u)
+
+    n = update_fundamentals(store, EODHDAdapter(api_token=token), tickers,
+                            sleep_s=0.02, on_progress=prog)
+    log.info("DONE. updated %d securities", n)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

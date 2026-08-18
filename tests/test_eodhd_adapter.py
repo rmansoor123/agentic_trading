@@ -56,3 +56,44 @@ def test_fetch_snapshot_returns_price_per_symbol():
     routes = {"/real-time/AAPL.US": {"code": "AAPL.US", "close": 187.4}}
     a = EODHDAdapter("tok", http_get=make_get(routes))
     assert a.fetch_snapshot(["AAPL"]) == {"AAPL": 187.4}
+
+
+def _stub_fundamentals(url, params=None, timeout=None):
+    return FakeResp({
+        "General": {
+            "Name": "Apple Inc", "Exchange": "NASDAQ",
+            "Type": "Common Stock", "Sector": "Technology",
+            "Industry": "Consumer Electronics",
+        },
+        "Highlights": {
+            "MarketCapitalization": 2_800_000_000_000.0,
+        },
+        "SharesStats": {
+            "SharesOutstanding": 24_600_000_000.0,
+        },
+    })
+
+
+def test_fetch_metadata_includes_market_cap():
+    adapter = EODHDAdapter("tok", http_get=_stub_fundamentals)
+    m = adapter.fetch_metadata("AAPL")
+    assert m["market_cap"] == 2_800_000_000_000.0
+    assert m["shares_outstanding"] == 24_600_000_000.0
+
+
+def test_fetch_metadata_degraded_path_has_zero_fundamentals():
+    """On 403/404 degrade, market_cap and shares_outstanding must be 0.0."""
+    import requests
+
+    class FakeHTTPError(requests.exceptions.HTTPError):
+        def __init__(self, status):
+            super().__init__()
+            self.response = type("R", (), {"status_code": status})()
+
+    def _failing_get(url, params=None, timeout=None):
+        raise FakeHTTPError(403)
+
+    adapter = EODHDAdapter("tok", http_get=_failing_get)
+    m = adapter.fetch_metadata("AAPL")
+    assert m["market_cap"] == 0.0
+    assert m["shares_outstanding"] == 0.0
