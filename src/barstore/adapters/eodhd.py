@@ -57,6 +57,7 @@ class EODHDAdapter(DataSourceAdapter):
             g = data.get("General", {})
             highlights = data.get("Highlights", {})
             shares_stats = data.get("SharesStats", {})
+            etf_data = data.get("ETF_Data") or {}
         except requests.exceptions.HTTPError as e:
             status = e.response.status_code if e.response is not None else None
             if status in (403, 404):
@@ -69,13 +70,18 @@ class EODHDAdapter(DataSourceAdapter):
                     "market_cap": 0.0, "shares_outstanding": 0.0,
                 }
             raise
+        # ETFs report AUM (ETF_Data.TotalAssets), not a market cap — use it as the
+        # size proxy so ETFs are screenable by "market cap" alongside stocks.
+        market_cap = float(highlights.get("MarketCapitalization") or 0.0)
+        if market_cap <= 0.0:
+            market_cap = float(etf_data.get("TotalAssets") or 0.0)
         return {
             "name": g.get("Name", symbol),
             "exchange": g.get("Exchange", ""),
             "type": _norm_type(g.get("Type", "")),
             "sector": g.get("Sector", ""),
             "industry": g.get("Industry", ""),
-            "market_cap": float(highlights.get("MarketCapitalization") or 0.0),
+            "market_cap": market_cap,
             "shares_outstanding": float(shares_stats.get("SharesOutstanding") or 0.0),
         }
 
