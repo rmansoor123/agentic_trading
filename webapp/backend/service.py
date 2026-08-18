@@ -54,8 +54,9 @@ STRATEGY_CATALOG = {
     },
     "momentum": {
         "label": "Momentum",
-        "description": "Cross-sectional relative strength: rank names by lookback return.",
-        "params": {"lookback": 126, "top_pct": 0.2, "bottom_pct": 0.2},
+        "description": "Cross-sectional relative strength: 12-1 momentum (12-month return "
+                       "skipping the most recent month) ranked across the universe.",
+        "params": {"lookback": 252, "skip": 21, "top_pct": 0.2, "bottom_pct": 0.2},
         "cls": Momentum,
     },
 }
