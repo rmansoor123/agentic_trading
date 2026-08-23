@@ -12,6 +12,7 @@ class IntradayState:
         self._v = 0.0
         self.day_volume = 0.0
         self.last_price: float | None = None
+        self.last_ts: float | None = None
         self.session_open: float | None = None
         self.session_open_ts: float | None = None
         self.or_high: float | None = None
@@ -23,6 +24,7 @@ class IntradayState:
             self.session_open = tick.price
             self.session_open_ts = tick.ts
         self.last_price = tick.price
+        self.last_ts = tick.ts
         self.day_volume += tick.volume
         self._pv += tick.price * tick.volume
         self._v += tick.volume
