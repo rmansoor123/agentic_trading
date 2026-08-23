@@ -1,0 +1,13 @@
+#!/bin/bash
+# Nightly incremental update + leads re-precompute (launchd-scheduled, weekday 6 AM).
+# Brings the store current with the prior trading day's EOD, then rebuilds the leads
+# cache so the screener is fresh before market open. Does NOT refresh fundamentals
+# (the 10x-cost endpoint) — those are refreshed separately/periodically.
+cd /Users/ranakhan/ClaudeCodeTest/Agentic_Trading || exit 1
+set -a; source .env; set +a
+export BARSTORE_DATA_DIR="$(pwd)/data"
+LOG="$(pwd)/scripts/nightly.log"
+echo "=== $(date) nightly start ===" >> "$LOG"
+.venv/bin/python scripts/update_daily.py    >> "$LOG" 2>&1
+.venv/bin/python scripts/refresh_report.py  >> "$LOG" 2>&1
+echo "=== $(date) nightly done ===" >> "$LOG"

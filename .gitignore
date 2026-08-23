@@ -16,3 +16,6 @@ scripts/ingest.out
 scripts/ingest_status.json
 data_synthetic/
 data_full/
+scripts/nightly.log
+scripts/nightly.stdout.log
+scripts/nightly.stderr.log
