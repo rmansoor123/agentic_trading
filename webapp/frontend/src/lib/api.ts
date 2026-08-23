@@ -131,27 +131,35 @@ export interface Lead {
   sector: string
   industry: string
   direction: 'BUY' | 'SELL' | 'HOLD'
-  rank: number
-  score: number
-  score_100: number
+  // Composite scored fields (present in scored+merged shape from /api/leads)
+  composite_score: number
+  confidence: number
+  agreement: number
+  category_scores: Record<string, number>
+  top_contributors: { factor: string; value: number }[]
+  // Trade-level fields (merged from daily report; optional when ticker absent from report)
+  stop?: number | null
+  target?: number | null
+  suggested_shares?: number
+  suggested_dollars?: number
+  suggested_weight?: number
+  risk_per_share?: number | null
+  recent_return?: number
+  week52_high?: number | null
+  week52_low?: number | null
+  week52_pos?: number | null
+  volatility_20d?: number
+  shares_outstanding?: number
+  rationale?: { lines: string[]; synthesis: string } | null
+  // Legacy fields (optional — present in older/EngineService shape)
+  rank?: number
+  score?: number
+  score_100?: number
+  contributions?: Record<string, number>
+  rules?: Record<string, Record<string, number>>
   market_cap: number
-  shares_outstanding: number
   current_price: number
   dollar_volume: number
-  week52_high: number | null
-  week52_low: number | null
-  week52_pos: number | null
-  volatility_20d: number
-  suggested_weight: number
-  suggested_dollars: number
-  suggested_shares: number
-  stop: number | null
-  target: number | null
-  risk_per_share: number | null
-  recent_return: number
-  contributions: Record<string, number>
-  rules: Record<string, Record<string, number>>
-  rationale: { lines: string[]; synthesis: string }
 }
 
 export interface LeadsResponse {
@@ -164,6 +172,7 @@ export interface LeadFilters {
   sectors?: string[]
   direction?: 'all' | 'buy' | 'sell'
   min_score?: number
+  min_confidence?: number
   min_price?: number
   min_dollar_volume?: number
   top_n?: number
@@ -179,6 +188,7 @@ function leadsQuery(f: LeadFilters): string {
   if (f.sectors && f.sectors.length) p.sectors = f.sectors.join(',')
   if (f.direction && f.direction !== 'all') p.direction = f.direction
   if (f.min_score) p.min_score = f.min_score
+  if (f.min_confidence != null) p.min_confidence = f.min_confidence
   if (f.min_price) p.min_price = f.min_price
   if (f.min_dollar_volume) p.min_dollar_volume = f.min_dollar_volume
   if (f.top_n != null) p.top_n = f.top_n

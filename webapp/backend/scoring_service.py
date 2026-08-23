@@ -42,14 +42,18 @@ class ScoringService:
     def config(self) -> dict:
         return self.cfg
 
-    def _ensemble_scores(self, as_of: str) -> dict[str, float]:
-        """Legacy 3-strategy net score per ticker from the cached daily report."""
+    def _report_recs(self, as_of: str) -> dict[str, dict]:
+        """Full rec dict per ticker from the cached daily report."""
         rep = os.path.join(self.data_dir, "cache", f"daily_report_{as_of}.json")
         if not os.path.exists(rep):
             return {}
         with open(rep) as f:
             recs = json.load(f).get("recommendations", [])
-        return {r["ticker"]: float(r.get("score", 0.0)) for r in recs}
+        return {r["ticker"]: r for r in recs if "ticker" in r}
+
+    def _ensemble_scores(self, as_of: str) -> dict[str, float]:
+        """Legacy 3-strategy net score per ticker from the cached daily report."""
+        return {t: float(r.get("score", 0.0)) for t, r in self._report_recs(as_of).items()}
 
     def _build_matrix(self, as_of: str, start: str) -> tuple[dict, dict]:
         secs = self.store._read_table("securities")
@@ -108,19 +112,35 @@ class ScoringService:
                                 self.cfg.get("confidence", {}))
         return {"as_of": as_of, "scored": scored, "meta": meta}
 
+    # Fields to pull from the daily report rec (default None when ticker absent)
+    _REC_FIELDS = (
+        "stop", "target", "suggested_shares", "suggested_dollars",
+        "suggested_weight", "risk_per_share", "recent_return",
+        "week52_high", "week52_low", "week52_pos", "volatility_20d",
+        "shares_outstanding", "rationale",
+    )
+    # Columns stored as JSON strings in parquet to avoid numpy object issues on read
+    _JSON_COLS = ("category_scores", "top_contributors", "rationale")
+
     def precompute(self) -> int:
         res = self.score()
+        report_recs = self._report_recs(res["as_of"])
         rows = []
         for t, s in res["scored"].items():
             m = res["meta"][t]
             top = sorted(s["contributions"].items(), key=lambda kv: -abs(kv[1]))[:6]
-            rows.append({**m, "as_of": res["as_of"],
+            rec = report_recs.get(t, {})
+            enriched = {field: rec.get(field) for field in self._REC_FIELDS}
+            category_scores = {k: round(v, 3) for k, v in s["category_scores"].items()}
+            top_contributors = [{"factor": k, "value": round(v, 3)} for k, v in top]
+            rows.append({**m, **enriched, "as_of": res["as_of"],
                          "composite_score": round(s["composite"], 4),
                          "confidence": round(s["confidence"], 1),
                          "direction": s["direction"],
                          "agreement": round(s["agreement"], 3),
-                         "category_scores": {k: round(v, 3) for k, v in s["category_scores"].items()},
-                         "top_contributors": [{"factor": k, "value": round(v, 3)} for k, v in top]})
+                         "category_scores": json.dumps(category_scores),
+                         "top_contributors": json.dumps(top_contributors),
+                         "rationale": json.dumps(enriched.get("rationale"))})
         df = pd.DataFrame(rows)
         df.to_parquet(self.table_path, index=False)
         return len(rows)
@@ -128,7 +148,21 @@ class ScoringService:
     def _read_table(self) -> pd.DataFrame:
         if not os.path.exists(self.table_path):
             raise BadRequest("scored leads not built yet; run precompute()")
-        return pd.read_parquet(self.table_path)
+        df = pd.read_parquet(self.table_path)
+        # Deserialize JSON-encoded columns back to native Python objects
+        for col in self._JSON_COLS:
+            if col in df.columns:
+                df[col] = df[col].apply(lambda v: json.loads(v) if isinstance(v, str) else v)
+        return df
+
+    @staticmethod
+    def _sanitize(lead: dict) -> dict:
+        """Replace NaN/inf floats with None so the dict is JSON-safe."""
+        import math
+        return {
+            k: (None if isinstance(v, float) and not math.isfinite(v) else v)
+            for k, v in lead.items()
+        }
 
     def screen(self, filters: dict) -> dict:
         df = self._read_table()
@@ -152,5 +186,6 @@ class ScoringService:
             leads = sells.to_dict("records")
         else:
             leads = pd.concat([buys, sells]).to_dict("records")
+        leads = [self._sanitize(L) for L in leads]
         return {"as_of": df["as_of"].iloc[0] if len(df) else None,
                 "total_matches": int(len(rows)), "match_count": len(leads), "leads": leads}

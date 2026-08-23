@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { api, type Lead, type LeadFilters } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
-import { usd, signedPct, num, mktcap } from '../lib/format'
+import { usd, signedPct, mktcap } from '../lib/format'
 import { PageHeader, Card, DirectionBadge, Badge, Spinner, ErrorBanner, Empty } from '../components/ui'
 import FilterBar from '../components/FilterBar'
 import SecurityCard from '../components/SecurityCard'
@@ -11,12 +11,22 @@ const DRIVER_LABEL: Record<string, string> = {
 }
 
 function drivers(lead: Lead): string {
-  return Object.entries(lead.contributions)
-    .filter(([, v]) => Math.abs(v) >= 40)
-    .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
-    .slice(0, 2)
-    .map(([k, v]) => `${DRIVER_LABEL[k] ?? k} ${v >= 0 ? '▲' : '▼'}`)
-    .join(' · ') || '—'
+  // Use top_contributors (scored shape) if available; fall back to legacy contributions
+  if (lead.top_contributors && lead.top_contributors.length) {
+    return lead.top_contributors
+      .slice(0, 2)
+      .map((c) => `${DRIVER_LABEL[c.factor] ?? c.factor.replace(/_/g, ' ')} ${c.value >= 0 ? '▲' : '▼'}`)
+      .join(' · ')
+  }
+  if (lead.contributions) {
+    return Object.entries(lead.contributions)
+      .filter(([, v]) => Math.abs(v) >= 40)
+      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+      .slice(0, 2)
+      .map(([k, v]) => `${DRIVER_LABEL[k] ?? k} ${v >= 0 ? '▲' : '▼'}`)
+      .join(' · ') || '—'
+  }
+  return '—'
 }
 
 export default function Today() {
@@ -85,11 +95,11 @@ export default function Today() {
                         <td className="px-3 py-2.5 text-xs text-gray-500">{r.sector || '—'}</td>
                         <td className="tnum px-3 py-2.5 text-right text-gray-700">{mktcap(r.market_cap)}</td>
                         <td className="px-3 py-2.5"><DirectionBadge dir={r.direction} /></td>
-                        <td className="tnum px-3 py-2.5 text-right font-medium text-gray-900">{num(r.score_100, 0)}</td>
+                        <td className="tnum px-3 py-2.5 text-right font-medium text-gray-900">{r.composite_score.toFixed(2)}</td>
                         <td className="tnum px-3 py-2.5 text-right text-gray-700">{usd(r.current_price, 2)}</td>
                         <td className="px-3 py-2.5 text-xs text-gray-600">{drivers(r)}</td>
-                        <td className={`tnum px-3 py-2.5 text-right ${r.recent_return >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                          {signedPct(r.recent_return)}
+                        <td className={`tnum px-3 py-2.5 text-right ${(r.recent_return ?? 0) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                          {signedPct(r.recent_return ?? 0)}
                         </td>
                         <td className="tnum px-3 py-2.5 text-right text-gray-700">{r.stop != null ? usd(r.stop, 2) : '—'}</td>
                       </tr>
