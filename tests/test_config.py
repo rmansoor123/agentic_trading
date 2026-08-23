@@ -35,3 +35,11 @@ def test_load_config_reads_fields_and_env_token(tmp_path, monkeypatch):
     assert cfg.min_dollar_volume == 1_000_000
     assert cfg.api_token == "secret-token"
     assert cfg.validation["max_daily_return"] == 0.5
+
+
+def test_intraday_config_defaults():
+    c = load_config("config.yaml").intraday
+    assert c["opening_range_minutes"] == 30
+    assert c["momentum_pct"] == 0.03
+    assert c["volume_surge_mult"] == 2.0
+    assert c["watchlist_size"] == 25

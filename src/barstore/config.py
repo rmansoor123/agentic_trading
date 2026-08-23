@@ -14,6 +14,7 @@ class Config:
     api_token: str
     validation: dict = field(default_factory=dict)
     criteria: dict = field(default_factory=dict)
+    intraday: dict = field(default_factory=dict)
 
 
 def load_config(path: str) -> Config:
@@ -29,4 +30,5 @@ def load_config(path: str) -> Config:
         api_token=os.environ.get("EODHD_API_TOKEN", ""),
         validation=raw.get("validation", {}),
         criteria=raw.get("criteria", {}),
+        intraday=raw.get("intraday", {}),
     )

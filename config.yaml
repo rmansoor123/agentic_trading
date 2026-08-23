@@ -17,3 +17,9 @@ criteria:
   target_r: 2.0
   risk_per_trade: 0.01
   filters: {min_price: 5.0, min_dollar_volume: 1000000}
+intraday:
+  opening_range_minutes: 30
+  momentum_pct: 0.03
+  volume_surge_mult: 2.0
+  watchlist_size: 25
+  replay_speed: 60
