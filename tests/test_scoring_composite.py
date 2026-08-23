@@ -36,3 +36,12 @@ def test_factor_spec_orientations():
     orient = {name: o for name, _cat, o, _n in FACTOR_SPEC}
     assert orient["pe"] == -1 and orient["rsi"] == -1 and orient["roe"] == 1
     assert orient["trend_template"] == 1 and orient["mom_1m"] == 1
+
+def test_atr_pct_not_scored():
+    assert all(name != "atr_pct" for name, *_ in FACTOR_SPEC)
+
+def test_percentiles_ties_are_averaged():
+    from barstore.scoring.composite import _percentiles
+    r = _percentiles({"a": 1.0, "b": 1.0, "c": 3.0})
+    assert r["a"] == r["b"]        # tied values share a rank
+    assert r["c"] > r["a"]

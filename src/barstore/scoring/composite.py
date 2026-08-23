@@ -1,6 +1,8 @@
 """Cross-sectional composite scoring over a universe factor matrix — pure."""
 from __future__ import annotations
 
+import bisect
+
 # (name, category, orientation, norm)  norm: "z" (z-score) or "pct" (percentile)
 FACTOR_SPEC = [
     ("trend_template", "trend", 1, "z"),
@@ -47,17 +49,26 @@ def _zscores(values: dict[str, float]) -> dict[str, float]:
 
 
 def _percentiles(values: dict[str, float]) -> dict[str, float]:
-    # rank -> [-1, 1]; ties share the average rank position
-    items = sorted(values.items(), key=lambda kv: kv[1])
-    n = len(items)
+    # rank -> [-1, 1]; tied values share the average of their rank positions
+    n = len(values)
     if n <= 1:
         return {k: 0.0 for k in values}
-    return {k: (i / (n - 1)) * 2 - 1 for i, (k, _v) in enumerate(items)}
+    order = sorted(values.items(), key=lambda kv: kv[1])
+    result = {}
+    i = 0
+    while i < len(order):
+        j = i
+        while j < len(order) and order[j][1] == order[i][1]:
+            j += 1
+        avg_pos = (i + j - 1) / 2.0
+        for k in range(i, j):
+            result[order[k][0]] = (avg_pos / (n - 1)) * 2 - 1
+        i = j
+    return result
 
 
 def _percentile_rank(sorted_vals, x) -> float:
     # fraction of values <= x, in [0, 1]
-    import bisect
     return bisect.bisect_right(sorted_vals, x) / max(1, len(sorted_vals))
 
 
