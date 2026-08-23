@@ -31,13 +31,26 @@ def main() -> int:
         log.error("EODHD_API_TOKEN not set")
         return 2
     cap = int(os.environ.get("WEEKLY_FUNDAMENTALS_CAP", "3000"))
+    # liquid_only restricts the refresh to the tradeable universe the screener /
+    # Analyze page actually surface (same $5 price / $1M dollar-volume floor as
+    # IndicatorsService), so we don't spend fundamentals quota on illiquid names.
+    liquid_only = os.environ.get("WEEKLY_FUNDAMENTALS_LIQUID_ONLY", "0").lower() \
+        in ("1", "true", "yes")
     store = BarStore(data_dir)
     secs = store._read_table("securities")
-    # target tickers that still lack valuation (pe <= 0), oldest slice first
+    # target tickers that still lack valuation (pe <= 0)
     if "pe" in secs.columns:
         pending = secs[secs["pe"].fillna(0) <= 0]["ticker"].tolist()
     else:
         pending = secs["ticker"].tolist()
+    if liquid_only:
+        dates = sorted(store._read_table("bars")["date"].unique().tolist())
+        as_of = dates[-1]
+        liquid = set(store.universe(as_of, min_price=5.0, min_dollar_volume=1_000_000.0))
+        before = len(pending)
+        pending = [t for t in pending if t in liquid]
+        log.info("liquid-only: %d pending narrowed to %d tradeable tickers",
+                 before, len(pending))
     batch = pending[:cap]
     log.info("weekly fundamentals: %d pending, refreshing %d this run (~%d API calls)",
              len(pending), len(batch), len(batch) * 10)
