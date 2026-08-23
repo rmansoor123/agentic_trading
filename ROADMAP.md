@@ -12,7 +12,9 @@ transparent algorithm/model code; same data + config → identical output).
 - ✅ **Real historical data ingested** — 8,324 tickers, 22.3M daily bars, ~64 yr
   (1962→2026), splits/dividends, SPY benchmark; in `./data_full` (not yet swapped in).
 - ✅ Store read-path perf pass — `universe()` 90s → ~1s.
-- ⏸️ **Backtesting paused** by user (accuracy testing deferred).
+- ⏸️ **Backtesting paused** by user (accuracy testing deferred); Backtest/Scorecard pages gated on the full dataset.
+- ✅ **Data current + self-updating** — bulk-EOD daily updater + nightly launchd (weekday 6 AM).
+- ✅ **Real-time intraday leads (sub-project 10) BUILT** — feed abstraction (ReplayFeed + EODHD WebSocket), 4 signals, permanent leads journal, SSE Live page, human-gated purge. Verified end-to-end in **replay**; **live WebSocket confirmation pending a weekday market session**.
 
 ## Build sequence (each step is greenlit and built one at a time)
 
