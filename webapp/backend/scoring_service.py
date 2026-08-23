@@ -2,6 +2,7 @@
 score + confidence, rank top-N BUY / bottom-N SELL, cache, and screen."""
 from __future__ import annotations
 
+import json
 import os
 
 import pandas as pd
@@ -46,8 +47,8 @@ class ScoringService:
         rep = os.path.join(self.data_dir, "cache", f"daily_report_{as_of}.json")
         if not os.path.exists(rep):
             return {}
-        import json
-        recs = json.load(open(rep)).get("recommendations", [])
+        with open(rep) as f:
+            recs = json.load(f).get("recommendations", [])
         return {r["ticker"]: float(r.get("score", 0.0)) for r in recs}
 
     def _build_matrix(self, as_of: str, start: str) -> tuple[dict, dict]:
