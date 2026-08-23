@@ -143,8 +143,14 @@ class ScoringService:
             rows = rows[(rows["market_cap"] > 0) & (rows["market_cap"] >= mcap_min)]
         if mcap_max is not None:
             rows = rows[(rows["market_cap"] > 0) & (rows["market_cap"] <= mcap_max)]
+        direction = str(filters.get("direction", "all")).lower()
         buys = rows[rows["direction"] == "BUY"].sort_values("composite_score", ascending=False).head(top_n)
         sells = rows[rows["direction"] == "SELL"].sort_values("composite_score").head(top_n)
-        leads = pd.concat([buys, sells]).to_dict("records")
+        if direction == "buy":
+            leads = buys.to_dict("records")
+        elif direction == "sell":
+            leads = sells.to_dict("records")
+        else:
+            leads = pd.concat([buys, sells]).to_dict("records")
         return {"as_of": df["as_of"].iloc[0] if len(df) else None,
                 "total_matches": int(len(rows)), "match_count": len(leads), "leads": leads}
