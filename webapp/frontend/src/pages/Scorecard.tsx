@@ -7,6 +7,8 @@ import { Card, PageHeader, Button, Stat, Spinner, ErrorBanner, Empty, Badge } fr
 export default function Scorecard() {
   const strategies = useAsync(() => api.strategies(), [])
   const dates = useAsync(() => api.dates(), [])
+  const avail = useAsync(() => api.backtestAvailable(), [])
+  const gated = avail.data ? !avail.data.available : false
   const [strategy, setStrategy] = useState('ma_crossover')
   const [range, setRange] = useState({ start: '', end: '' })
   const [data, setData] = useState<ScorecardData | null>(null)
@@ -38,10 +40,18 @@ export default function Scorecard() {
         <select value={strategy} onChange={(e) => setStrategy(e.target.value)} className={inputCls}>
           {strategies.data?.map((s) => <option key={s.name} value={s.name}>{s.label}</option>)}
         </select>
-        <Button onClick={run} disabled={loading || !range.start}>
-          {loading ? 'Computing…' : 'Compute'}
+        <Button onClick={run} disabled={loading || !range.start || gated}>
+          {loading ? 'Computing…' : gated ? 'Unavailable on full dataset' : 'Compute'}
         </Button>
       </PageHeader>
+
+      {gated && (
+        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+          <span className="font-semibold">Scorecard is paused on the full dataset.</span> It runs
+          the backtester, which isn't vectorized yet and would take hours across thousands of
+          tickers — a planned performance pass (ROADMAP “edge track”). Daily leads are unaffected.
+        </div>
+      )}
 
       {loading && <Spinner label="Grading the strategy…" />}
       {error && <ErrorBanner message={error} />}

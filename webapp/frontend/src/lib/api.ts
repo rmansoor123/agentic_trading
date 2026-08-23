@@ -186,6 +186,7 @@ export type Criteria = Record<string, unknown>
 export const api = {
   sectors: () => get<string[]>('/sectors'),
   criteria: () => get<Criteria>('/criteria'),
+  backtestAvailable: () => get<{ available: boolean; max_tickers: number }>('/backtest/available'),
   leads: (f: LeadFilters = {}) => get<LeadsResponse>('/leads' + leadsQuery(f)),
   meta: () => get<Meta>('/meta'),
   dates: () => get<string[]>('/dates'),

@@ -59,6 +59,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     def today(as_of: str = Query(...), account_value: float = 100000.0):
         return svc.today(as_of=as_of, account_value=account_value)
 
+    @app.get("/api/backtest/available")
+    def backtest_available():
+        return {"available": svc.backtest_available(), "max_tickers": svc.MAX_BACKTEST_TICKERS}
+
     @app.post("/api/backtest")
     def backtest(req: BacktestRequest):
         return svc.backtest(strategy=req.strategy, params=req.params, top_n=req.top_n,

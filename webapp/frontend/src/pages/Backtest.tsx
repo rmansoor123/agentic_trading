@@ -11,6 +11,8 @@ import { Card, PageHeader, Button, Stat, Spinner, ErrorBanner, Empty, Badge } fr
 export default function Backtest() {
   const strategies = useAsync(() => api.strategies(), [])
   const dates = useAsync(() => api.dates(), [])
+  const avail = useAsync(() => api.backtestAvailable(), [])
+  const gated = avail.data ? !avail.data.available : false
 
   const [strategy, setStrategy] = useState('ma_crossover')
   const [params, setParams] = useState<Record<string, number>>({})
@@ -58,7 +60,16 @@ export default function Backtest() {
 
   return (
     <div>
-      <PageHeader title="Backtest" subtitle="Run a strategy over the synthetic history and grade it vs SPY" />
+      <PageHeader title="Backtest" subtitle="Run a strategy over history and grade it vs SPY" />
+
+      {gated && (
+        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+          <span className="font-semibold">Backtesting is paused on the full dataset.</span> The
+          backtester isn't vectorized yet and would take hours across {avail.data?.max_tickers
+            ? `${(8000).toLocaleString()}+` : 'thousands of'} tickers. It's a planned
+          performance pass (ROADMAP “edge track”). Screening &amp; daily leads are unaffected.
+        </div>
+      )}
 
       <Card className="mb-6 p-5">
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
@@ -96,8 +107,8 @@ export default function Backtest() {
           </Labeled>
         </div>
         <div className="mt-4">
-          <Button onClick={run} disabled={running || !range.start}>
-            {running ? 'Running…' : 'Run backtest'}
+          <Button onClick={run} disabled={running || !range.start || gated}>
+            {running ? 'Running…' : gated ? 'Unavailable on full dataset' : 'Run backtest'}
           </Button>
         </div>
       </Card>

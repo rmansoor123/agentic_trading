@@ -290,9 +290,22 @@ class EngineService:
         return _jsonable({"as_of": as_of, "match_count": len(out), "leads": out})
 
     # ---- backtest / scorecard -------------------------------------------
+    # Backtesting is O(days x tickers x adjust) and not yet vectorized — it would hang
+    # for hours on the full real universe. Gate it until the backtest performance pass.
+    MAX_BACKTEST_TICKERS = 200
+
+    def backtest_available(self) -> bool:
+        return int(self.store._read_table("bars")["ticker"].nunique()) <= self.MAX_BACKTEST_TICKERS
+
     def _run_backtest(self, strategy: str, params: dict | None, top_n: int,
                       start: str, end: str, account_value: float,
                       commission_bps: float):
+        n_tickers = int(self.store._read_table("bars")["ticker"].nunique())
+        if n_tickers > self.MAX_BACKTEST_TICKERS:
+            raise BadRequest(
+                f"Backtesting is disabled on the full dataset ({n_tickers:,} tickers) — "
+                "the backtester isn't vectorized yet and would take hours. This is a "
+                "planned performance pass (see ROADMAP 'edge track').")
         if top_n < 1:
             raise BadRequest("top_n must be >= 1")
         if start >= end:
