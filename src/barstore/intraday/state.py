@@ -1,0 +1,44 @@
+"""Per-ticker intraday state accumulated from ticks: VWAP, opening range, day volume."""
+from __future__ import annotations
+
+from .feed import Tick
+
+
+class IntradayState:
+    def __init__(self, ticker: str, opening_range_minutes: int = 30):
+        self.ticker = ticker
+        self.opening_range_minutes = opening_range_minutes
+        self._pv = 0.0
+        self._v = 0.0
+        self.day_volume = 0.0
+        self.last_price: float | None = None
+        self.session_open: float | None = None
+        self.session_open_ts: float | None = None
+        self.or_high: float | None = None
+        self.or_low: float | None = None
+        self.or_ready = False
+
+    def update(self, tick: Tick) -> None:
+        if self.session_open is None:
+            self.session_open = tick.price
+            self.session_open_ts = tick.ts
+        self.last_price = tick.price
+        self.day_volume += tick.volume
+        self._pv += tick.price * tick.volume
+        self._v += tick.volume
+        within_or = (tick.ts - self.session_open_ts) <= self.opening_range_minutes * 60
+        if within_or:
+            self.or_high = tick.price if self.or_high is None else max(self.or_high, tick.price)
+            self.or_low = tick.price if self.or_low is None else min(self.or_low, tick.price)
+        elif self.or_high is not None:
+            self.or_ready = True
+
+    @property
+    def vwap(self) -> float | None:
+        return self._pv / self._v if self._v else None
+
+    @property
+    def intraday_return(self) -> float:
+        if self.session_open and self.last_price is not None:
+            return self.last_price / self.session_open - 1.0
+        return 0.0
