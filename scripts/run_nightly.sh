@@ -8,6 +8,7 @@ set -a; source .env; set +a
 export BARSTORE_DATA_DIR="$(pwd)/data"
 LOG="$(pwd)/scripts/nightly.log"
 echo "=== $(date) nightly start ===" >> "$LOG"
-.venv/bin/python scripts/update_daily.py    >> "$LOG" 2>&1
-.venv/bin/python scripts/refresh_report.py  >> "$LOG" 2>&1
+.venv/bin/python scripts/update_daily.py         >> "$LOG" 2>&1
+.venv/bin/python scripts/refresh_report.py       >> "$LOG" 2>&1
+.venv/bin/python scripts/precompute_indicators.py >> "$LOG" 2>&1
 echo "=== $(date) nightly done ===" >> "$LOG"

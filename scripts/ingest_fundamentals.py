@@ -23,13 +23,19 @@ log = logging.getLogger("ingest_fundamentals")
 
 
 def update_fundamentals(store, adapter, tickers, *, sleep_s: float = 0.0,
-                        on_progress=None, only_missing: bool = False) -> int:
+                        on_progress=None, only_missing: bool = False,
+                        only_missing_valuation: bool = False) -> int:
     """Fetch fundamentals for each ticker and write them onto the securities table.
     Returns the number of tickers updated. Does not call set_meta (validation intact).
 
     only_missing=True skips tickers that already have a market_cap — critical for the
     EODHD budget, since the Fundamentals endpoint costs 10 API calls each and stored
-    values never need re-fetching."""
+    values never need re-fetching.
+
+    only_missing_valuation=True skips tickers that already have a positive P/E — used
+    by the weekly job to backfill the newer valuation fields (pe, peg, roe, ...) onto
+    stores that predate them without re-fetching everything. Self-healing: once a
+    ticker's valuation is populated it is skipped on later runs."""
     secs = store._read_table("securities").copy().set_index("ticker", drop=False)
     # ensure the newer valuation columns exist (0.0 default) so rows we don't
     # touch this pass persist as 0.0 rather than NaN.
@@ -39,6 +45,9 @@ def update_fundamentals(store, adapter, tickers, *, sleep_s: float = 0.0,
             secs[k] = 0.0
     if only_missing and "market_cap" in secs.columns:
         have = set(secs[secs["market_cap"].fillna(0) > 0]["ticker"])
+        tickers = [t for t in tickers if t not in have]
+    if only_missing_valuation and "pe" in secs.columns:
+        have = set(secs[secs["pe"].fillna(0) > 0]["ticker"])
         tickers = [t for t in tickers if t not in have]
     updated = 0
     n = len(tickers)
