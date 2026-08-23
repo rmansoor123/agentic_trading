@@ -183,10 +183,36 @@ function leadsQuery(f: LeadFilters): string {
 
 export type Criteria = Record<string, unknown>
 
+export interface IntradayStatus {
+  running: boolean
+  source: string | null
+  watchlist: string[]
+  prices: Record<string, { price: number; vwap: number | null; day_volume: number }>
+  leads: number
+}
+
+export interface IntradayLead {
+  ticker: string
+  ts: number
+  signal: string
+  direction: string
+  price: number
+  detail: string
+  snapshot_json: string
+}
+
 export const api = {
   sectors: () => get<string[]>('/sectors'),
   criteria: () => get<Criteria>('/criteria'),
   backtestAvailable: () => get<{ available: boolean; max_tickers: number }>('/backtest/available'),
+  intradayStart: (source: 'replay' | 'live', watchlist?: string[]) =>
+    post<IntradayStatus>('/intraday/start', { source, watchlist }),
+  intradayStop: () => post<IntradayStatus>('/intraday/stop', {}),
+  intradayStatus: () => get<IntradayStatus>('/intraday/status'),
+  intradaySetWatchlist: (add: string[] = [], remove: string[] = []) =>
+    post<{ watchlist: string[] }>('/intraday/watchlist', { add, remove }),
+  intradayLeads: () => get<IntradayLead[]>('/intraday/leads'),
+  intradayPurge: () => post<{ purged: boolean; removed_buffer: boolean }>('/intraday/purge', {}),
   leads: (f: LeadFilters = {}) => get<LeadsResponse>('/leads' + leadsQuery(f)),
   meta: () => get<Meta>('/meta'),
   dates: () => get<string[]>('/dates'),

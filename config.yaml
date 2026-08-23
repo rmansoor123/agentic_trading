@@ -22,4 +22,4 @@ intraday:
   momentum_pct: 0.03
   volume_surge_mult: 2.0
   watchlist_size: 25
-  replay_speed: 60
+  replay_speed: 600
