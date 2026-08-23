@@ -50,3 +50,10 @@ def test_indicators_config_defaults():
     assert c["rsi"]["oversold"] == 30 and c["rsi"]["overbought"] == 70
     assert c["momentum"]["days"] == 63
     assert c["pe"]["cheap"] == 15
+
+
+def test_scoring_config_defaults():
+    cfg = load_config("config.yaml")
+    assert cfg.scoring["top_n"] == 25
+    assert cfg.scoring["category_weights"]["momentum"] == 1.0
+    assert cfg.scoring["confidence"]["agreement_weight"] == 0.5

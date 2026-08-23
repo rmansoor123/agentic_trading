@@ -24,8 +24,21 @@ NASDAQ_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt"
 OTHER_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt"
 
 
+# NASDAQ 5th-letter share-class suffixes (warrant/bankruptcy/rights/unit/foreign/
+# ADR/misc) — excluded so the audit matches scripts/ingest_missing.py's clean filter
+# and does not count units/warrants/rights as "missing common stock".
+_BAD_SUFFIX = ("W", "Q", "R", "U", "F", "Y", "Z")
+
+
 def _clean(tickers):
-    return {t for t in tickers if t.isalpha() and len(t) <= 5}
+    out = set()
+    for t in tickers:
+        if not (t.isalpha() and len(t) <= 5):
+            continue
+        if len(t) == 5 and t[-1] in _BAD_SUFFIX:
+            continue
+        out.add(t)
+    return out
 
 
 def audit(data_dir: str) -> dict:

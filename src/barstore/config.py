@@ -16,6 +16,7 @@ class Config:
     criteria: dict = field(default_factory=dict)
     intraday: dict = field(default_factory=dict)
     indicators: dict = field(default_factory=dict)
+    scoring: dict = field(default_factory=dict)
 
 
 def load_config(path: str) -> Config:
@@ -33,4 +34,5 @@ def load_config(path: str) -> Config:
         criteria=raw.get("criteria", {}),
         intraday=raw.get("intraday", {}),
         indicators=raw.get("indicators", {}),
+        scoring=raw.get("scoring", {}),
     )

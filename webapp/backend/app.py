@@ -17,6 +17,7 @@ from schemas import BacktestRequest
 from service import EngineService, BadRequest
 from intraday_service import IntradayService
 from indicators_service import IndicatorsService
+from scoring_service import ScoringService
 
 
 def create_app(data_dir: str | None = None) -> FastAPI:
@@ -24,6 +25,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     svc = EngineService(data_dir)
     intraday = IntradayService(data_dir)
     indicators = IndicatorsService(data_dir)
+    scoring = ScoringService(data_dir)
     app = FastAPI(title="Agentic Trading — Web App", version="0.1.0")
 
     app.add_middleware(
@@ -95,12 +97,24 @@ def create_app(data_dir: str | None = None) -> FastAPI:
               mcap_max: float | None = None, sectors: str | None = None,
               direction: str = "all", min_score: float = 0.0,
               min_price: float = 0.0, min_dollar_volume: float = 0.0,
-              top_n: int = 25):
+              top_n: int = 25, min_confidence: float = 0.0):
         sector_list = [s for s in sectors.split(",") if s] if sectors else None
-        return svc.screen_leads(as_of=as_of, mcap_min=mcap_min, mcap_max=mcap_max,
-                                sectors=sector_list, direction=direction, min_score=min_score,
-                                min_price=min_price, min_dollar_volume=min_dollar_volume,
-                                top_n=top_n)
+        filt = {"top_n": top_n, "min_confidence": min_confidence,
+                "sectors": sector_list, "mcap_min": mcap_min, "mcap_max": mcap_max,
+                "direction": direction}
+        try:
+            return scoring.screen(filt)
+        except BadRequest:
+            scoring.precompute()
+            return scoring.screen(filt)
+
+    @app.get("/api/scoring/config")
+    def scoring_config():
+        return scoring.config()
+
+    @app.post("/api/scoring/precompute")
+    def scoring_precompute():
+        return {"count": scoring.precompute()}
 
     @app.post("/api/paper/record")
     def paper_record(as_of: str = Query(...), account_value: float = 100000.0):

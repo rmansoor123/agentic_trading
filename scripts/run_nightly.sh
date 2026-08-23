@@ -11,8 +11,10 @@ echo "=== $(date) nightly start ===" >> "$LOG"
 .venv/bin/python scripts/update_daily.py         >> "$LOG" 2>&1
 .venv/bin/python scripts/refresh_report.py       >> "$LOG" 2>&1
 .venv/bin/python scripts/precompute_indicators.py >> "$LOG" 2>&1
+.venv/bin/python scripts/precompute_scored_leads.py >> "$LOG" 2>&1
 # coverage guardrail: alert (non-fatal) if the store falls behind the authoritative
 # symbol list, so a gap like the RBLX/SNOW miss can never sit silent again.
-.venv/bin/python scripts/audit_coverage.py       >> "$LOG" 2>&1 \
+# threshold 300 reflects ~227 closed-end funds/preferreds in the CEF/preferred tail
+.venv/bin/python scripts/audit_coverage.py --max-missing 300 >> "$LOG" 2>&1 \
   || echo "WARNING: coverage audit failed — run scripts/ingest_missing.py" >> "$LOG"
 echo "=== $(date) nightly done ===" >> "$LOG"

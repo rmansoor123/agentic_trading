@@ -42,3 +42,14 @@ indicators:
   eps_growth: {good: 0.10, bad: 0.0}
   rs: {days: 63}
   analyst: {up: 0.15, down: -0.05}
+scoring:
+  category_weights: {trend: 1.0, momentum: 1.0, volume: 1.0, volatility: 1.0,
+                     value: 1.0, quality_growth: 1.0, analyst: 1.0}
+  confidence: {agreement_weight: 0.5, strength_weight: 0.5, neutral_z: 0.25}
+  top_n: 25
+  min_confidence: 0
+  factors:
+    trend_template: {ma: [50, 150, 200]}
+    momentum: {horizons: [21, 63, 126]}
+    rs_percentile: {window: 252, skip: 21}
+    vol_vs_avg: {short: 20, long: 50}

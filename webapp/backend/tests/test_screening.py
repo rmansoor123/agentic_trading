@@ -51,10 +51,15 @@ def client(tmp_path):
 
 
 def test_leads_endpoint(client):
-    r = client.get("/api/leads", params={"direction": "buy"})
+    r = client.get("/api/leads", params={"direction": "buy", "top_n": 5})
     assert r.status_code == 200
     body = r.json()
-    assert "leads" in body and "match_count" in body
+    assert "leads" in body and "match_count" in body and "total_matches" in body
+    # scored shape: each lead carries composite_score and confidence
+    for L in body["leads"]:
+        assert "composite_score" in L and "confidence" in L
+    # direction=buy returns only BUY leads
+    assert all(L["direction"] == "BUY" for L in body["leads"])
 
 
 def test_sectors_endpoint(client):
