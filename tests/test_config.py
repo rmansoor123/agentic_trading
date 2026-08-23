@@ -43,3 +43,10 @@ def test_intraday_config_defaults():
     assert c["momentum_pct"] == 0.03
     assert c["volume_surge_mult"] == 2.0
     assert c["watchlist_size"] == 25
+
+
+def test_indicators_config_defaults():
+    c = load_config("config.yaml").indicators
+    assert c["rsi"]["oversold"] == 30 and c["rsi"]["overbought"] == 70
+    assert c["momentum"]["days"] == 63
+    assert c["pe"]["cheap"] == 15

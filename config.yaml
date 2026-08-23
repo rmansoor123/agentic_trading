@@ -23,3 +23,22 @@ intraday:
   volume_surge_mult: 2.0
   watchlist_size: 25
   replay_speed: 600
+indicators:
+  rsi: {oversold: 30, overbought: 70}
+  ma_cross: {band: 0.005}
+  momentum: {days: 63, up: 0.10, down: -0.10}
+  adx: {trend: 25, flat: 20}
+  bollinger: {period: 20, k: 2.0}
+  stochastic: {low: 20, high: 80}
+  pct_52w: {high: 0.85, low: 0.15}
+  pe: {cheap: 15, rich: 30}
+  peg: {cheap: 1, rich: 2}
+  pb: {cheap: 1, rich: 5}
+  ps: {cheap: 2, rich: 10}
+  ev_ebitda: {cheap: 10, rich: 20}
+  profit_margin: {good: 0.15, bad: 0.0}
+  roe: {good: 0.15, bad: 0.0}
+  dividend_yield: {good: 0.03}
+  eps_growth: {good: 0.10, bad: 0.0}
+  rs: {days: 63}
+  analyst: {up: 0.15, down: -0.05}
