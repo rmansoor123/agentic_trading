@@ -183,6 +183,34 @@ function leadsQuery(f: LeadFilters): string {
 
 export type Criteria = Record<string, unknown>
 
+export type IndicatorFlag = 'bullish' | 'bearish' | 'neutral'
+export type IndicatorCategory = 'trend' | 'volatility' | 'fundamental' | 'relative'
+
+export interface IndicatorRow {
+  name: string
+  category: IndicatorCategory
+  value: number | null
+  flag: IndicatorFlag
+}
+
+export interface IndicatorTally { bullish: number; bearish: number; neutral: number }
+
+export interface IndicatorReport {
+  ticker: string
+  as_of: string
+  tally: IndicatorTally
+  indicators: IndicatorRow[]
+}
+
+export interface IndicatorCatalogEntry {
+  name: string
+  category: IndicatorCategory
+  description: string
+  thresholds: Record<string, number>
+}
+
+export interface ScreenResult { ticker: string; tally: IndicatorTally }
+
 export interface IntradayStatus {
   running: boolean
   source: string | null
@@ -226,4 +254,8 @@ export const api = {
     '/paper/record' + qs({ as_of }), {}),
   paperJournal: () => get<JournalRow[]>('/paper/journal'),
   paperLivescorecard: () => get<LiveScorecard>('/paper/livescorecard'),
+  indicators: (ticker: string) => get<IndicatorReport>(`/indicators/${encodeURIComponent(ticker)}`),
+  indicatorCatalog: () => get<IndicatorCatalogEntry[]>('/indicators/catalog'),
+  indicatorScreen: (flags: string, min_bullish = 0) =>
+    get<ScreenResult[]>('/indicators/screen' + qs({ flags, min_bullish })),
 }

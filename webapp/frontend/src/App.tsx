@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import Layout from './components/Layout'
 import Today from './pages/Today'
+import Analyze from './pages/Analyze'
 import Live from './pages/Live'
 import Backtest from './pages/Backtest'
 import Scorecard from './pages/Scorecard'
@@ -13,6 +14,7 @@ export default function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<Today />} />
+          <Route path="analyze" element={<Analyze />} />
           <Route path="live" element={<Live />} />
           <Route path="backtest" element={<Backtest />} />
           <Route path="scorecard" element={<Scorecard />} />
