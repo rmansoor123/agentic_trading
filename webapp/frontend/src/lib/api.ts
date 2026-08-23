@@ -154,7 +154,9 @@ export interface Lead {
   rationale: { lines: string[]; synthesis: string }
 }
 
-export interface LeadsResponse { as_of: string; match_count: number; leads: Lead[] }
+export interface LeadsResponse {
+  as_of: string; match_count: number; total_matches?: number; leads: Lead[]
+}
 
 export interface LeadFilters {
   mcap_min?: number
@@ -164,6 +166,7 @@ export interface LeadFilters {
   min_score?: number
   min_price?: number
   min_dollar_volume?: number
+  top_n?: number
 }
 
 const qs = (params: Record<string, string | number>) =>
@@ -178,6 +181,7 @@ function leadsQuery(f: LeadFilters): string {
   if (f.min_score) p.min_score = f.min_score
   if (f.min_price) p.min_price = f.min_price
   if (f.min_dollar_volume) p.min_dollar_volume = f.min_dollar_volume
+  if (f.top_n != null) p.top_n = f.top_n
   return Object.keys(p).length ? qs(p) : ''
 }
 

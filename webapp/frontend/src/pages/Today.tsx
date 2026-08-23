@@ -42,6 +42,7 @@ export default function Today() {
         filters={filters}
         sectors={sectors.data ?? []}
         matchCount={leads.data?.match_count ?? 0}
+        totalMatches={leads.data?.total_matches}
         onChange={setFilters}
         onReset={() => setFilters({ direction: 'all', min_score: 0 })}
       />

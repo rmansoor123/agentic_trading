@@ -12,10 +12,11 @@ const MCAP_PRESETS: { label: string; min?: number; max?: number }[] = [
 const inputCls =
   'w-24 rounded-md border border-gray-300 bg-white px-2 py-1 text-sm tnum focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100'
 
-export default function FilterBar({ filters, sectors, matchCount, onChange, onReset }: {
+export default function FilterBar({ filters, sectors, matchCount, totalMatches, onChange, onReset }: {
   filters: LeadFilters
   sectors: string[]
   matchCount: number
+  totalMatches?: number
   onChange: (f: LeadFilters) => void
   onReset: () => void
 }) {
@@ -96,7 +97,12 @@ export default function FilterBar({ filters, sectors, matchCount, onChange, onRe
         </label>
 
         <div className="ml-auto flex items-center gap-3">
-          <span className="tnum text-sm font-semibold text-gray-700">{matchCount.toLocaleString()} leads</span>
+          <span className="tnum text-sm font-semibold text-gray-700">
+            {matchCount.toLocaleString()} leads
+            {totalMatches != null && totalMatches > matchCount && (
+              <span className="font-normal text-gray-400"> · top of {totalMatches.toLocaleString()} matches</span>
+            )}
+          </span>
           <button onClick={onReset} className="text-xs font-medium text-indigo-600 hover:text-indigo-800">Reset</button>
         </div>
       </div>

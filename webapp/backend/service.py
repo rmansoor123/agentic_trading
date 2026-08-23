@@ -250,7 +250,7 @@ class EngineService:
     def screen_leads(self, as_of: str | None = None, *, mcap_min: float | None = None,
                      mcap_max: float | None = None, sectors=None, direction: str = "all",
                      min_score: float = 0.0, min_price: float = 0.0,
-                     min_dollar_volume: float = 0.0) -> dict:
+                     min_dollar_volume: float = 0.0, top_n: int = 0) -> dict:
         if as_of is None:
             dates = self.trading_dates()
             if not dates:
@@ -287,7 +287,20 @@ class EngineService:
                 continue
             out.append({**rec, "score_100": round(score100, 1)})
 
-        return _jsonable({"as_of": as_of, "match_count": len(out), "leads": out})
+        # rank by conviction; a "lead" is the top-N slice, not the whole universe.
+        out.sort(key=lambda r: -r["score_100"])
+        total_matches = len(out)
+        if top_n and top_n > 0:
+            if dir_want is None:
+                # top-N BUYs and top-N SELLs by conviction (HOLDs are context, not leads)
+                buys = [r for r in out if r.get("direction") == "BUY"][:top_n]
+                sells = [r for r in out if r.get("direction") == "SELL"][:top_n]
+                out = sorted(buys + sells, key=lambda r: -r["score_100"])
+            else:
+                out = out[:top_n]
+
+        return _jsonable({"as_of": as_of, "match_count": len(out),
+                          "total_matches": total_matches, "leads": out})
 
     # ---- backtest / scorecard -------------------------------------------
     # Backtesting is O(days x tickers x adjust) and not yet vectorized — it would hang
