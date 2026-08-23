@@ -16,12 +16,14 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from schemas import BacktestRequest
 from service import EngineService, BadRequest
 from intraday_service import IntradayService
+from indicators_service import IndicatorsService
 
 
 def create_app(data_dir: str | None = None) -> FastAPI:
     data_dir = data_dir or os.environ.get("BARSTORE_DATA_DIR", "./data")
     svc = EngineService(data_dir)
     intraday = IntradayService(data_dir)
+    indicators = IndicatorsService(data_dir)
     app = FastAPI(title="Agentic Trading — Web App", version="0.1.0")
 
     app.add_middleware(
@@ -109,6 +111,35 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.get("/api/paper/livescorecard")
     def paper_livescorecard():
         return svc.paper_livescorecard()
+
+    # ---- per-stock indicators (sub-project 11) --------------------------
+    @app.get("/api/indicators/catalog")
+    def indicators_catalog():
+        return indicators.catalog()
+
+    @app.get("/api/indicators/screen")
+    def indicators_screen(flags: str | None = None, min_bullish: int = 0):
+        # parse "rsi:bullish,ma_cross:bullish" -> {"rsi":"bullish", ...}
+        filters = {}
+        for pair in (flags or "").split(","):
+            if ":" in pair:
+                name, flag = pair.split(":", 1)
+                if name.strip() and flag.strip():
+                    filters[name.strip()] = flag.strip()
+        try:
+            return indicators.screen(filters, min_bullish=min_bullish)
+        except BadRequest:
+            # table not built yet — build it on demand, then screen
+            indicators.precompute()
+            return indicators.screen(filters, min_bullish=min_bullish)
+
+    @app.post("/api/indicators/precompute")
+    def indicators_precompute():
+        return {"count": indicators.precompute()}
+
+    @app.get("/api/indicators/{ticker}")
+    def indicators_analyze(ticker: str):
+        return indicators.analyze(ticker)
 
     # ---- real-time intraday leads (sub-project 10) ----------------------
     @app.post("/api/intraday/start")
