@@ -38,6 +38,17 @@ class EODHDAdapter(DataSourceAdapter):
             return pd.DataFrame(columns=["date", "open", "high", "low", "close", "volume"])
         return df[["date", "open", "high", "low", "close", "volume"]].copy()
 
+    def fetch_eod_bulk(self, day: str, exchange: str = "US") -> pd.DataFrame:
+        """All EOD bars for an exchange on one day in a SINGLE API call. Empty on a
+        non-trading day. Used by the incremental updater so a daily refresh is ~1 call
+        per day instead of one per ticker."""
+        cols = ["ticker", "date", "open", "high", "low", "close", "volume"]
+        rows = self._json(f"eod-bulk-last-day/{exchange}", date=day)
+        df = pd.DataFrame(rows)
+        if df.empty or "code" not in df.columns:
+            return pd.DataFrame(columns=cols)
+        return df.rename(columns={"code": "ticker"})[cols].copy()
+
     def fetch_corporate_actions(self, symbol: str) -> pd.DataFrame:
         out = []
         for d in self._json(f"div/{symbol}.US"):

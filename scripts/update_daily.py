@@ -117,6 +117,65 @@ def update_to_current(store, adapter, end: str, *, vendor: str, benchmark: str =
     return updated
 
 
+def update_to_current_bulk(store, adapter, end: str, *, vendor: str, benchmark: str = "SPY",
+                           exchange: str = "US", ingested_at: str | None = None,
+                           on_progress=None) -> int:
+    """Fast path: fetch each new day with ONE bulk call (all tickers), filter to our
+    universe, append. ~1 call per calendar day instead of ~3 per ticker. Skips corp
+    actions (bulk EOD has none) — refresh those periodically. Returns tickers updated."""
+    ingested_at = ingested_at or f"{end}T00:00:00"
+    bars = store._read_table("bars")
+    if bars.empty:
+        raise RuntimeError("store is empty — run the full backfill first")
+    universe = set(bars["ticker"].unique())
+
+    day = _next_date(bars["date"].max())
+    new_bars, bench_rows, days = [], [], 0
+    while day <= end:
+        try:
+            bulk = adapter.fetch_eod_bulk(day, exchange=exchange)
+        except Exception as e:                       # noqa: BLE001
+            log.warning("bulk fetch %s failed: %s", day, e)
+            bulk = None
+        if bulk is not None and not bulk.empty:
+            days += 1
+            u = bulk[bulk["ticker"].isin(universe)].assign(source=vendor, ingested_at=ingested_at)
+            new_bars.append(u)
+            bm = bulk[bulk["ticker"] == benchmark]
+            if not bm.empty:
+                bench_rows.append(bm)
+            if on_progress:
+                on_progress(day, int(len(u)))
+        day = _next_date(day)
+
+    if not new_bars:
+        return 0
+
+    fresh = pd.concat(new_bars, ignore_index=True)
+    merged = pd.concat([bars, fresh], ignore_index=True) \
+        .drop_duplicates(["ticker", "date"], keep="last")
+    store.write_bars(merged)
+
+    if bench_rows:
+        b = store._read_table("benchmark")
+        nb = pd.concat(bench_rows, ignore_index=True)[schema.BENCHMARK_COLUMNS]
+        b = pd.concat([b, nb], ignore_index=True).drop_duplicates("date", keep="last")
+        store.write_benchmark(b)
+
+    meta = store.store_meta()
+    store.set_meta(universe_asof=end,
+                   history_range=f"{merged['date'].min()}..{fresh['date'].max()}",
+                   vendor=meta.get("vendor", vendor),
+                   benchmark_symbol=meta.get("benchmark_symbol", benchmark))
+    report = QualityValidator(max_daily_return=0.5).validate(
+        fresh, store._read_table("corporate_actions"))
+    if report.quarantined:
+        log.warning("new-slice quarantined %d ticker(s)", len(report.quarantined))
+    store.mark_validated(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"))
+    log.info("bulk update: %d trading days, %d ticker-rows appended", days, len(fresh))
+    return int(fresh["ticker"].nunique())
+
+
 def main() -> int:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
@@ -129,11 +188,11 @@ def main() -> int:
     store = BarStore(data_dir)
     log.info("updating %s up to %s", data_dir, end)
 
-    def prog(i, n, u):
-        log.info("update %d/%d (%d new)", i, n, u)
+    def prog(day, cnt):
+        log.info("bulk day %s: %d universe bars", day, cnt)
 
-    updated = update_to_current(store, EODHDAdapter(api_token=token), end,
-                                vendor=cfg.vendor, per_call_sleep=0.02, on_progress=prog)
+    updated = update_to_current_bulk(store, EODHDAdapter(api_token=token), end,
+                                     vendor=cfg.vendor, on_progress=prog)
     log.info("DONE. %d tickers updated to %s", updated, end)
     return 0
 
