@@ -91,6 +91,9 @@ def fetch_ticker(adapter, rowdict, start, end, vendor, ingested_at, *,
         "market_cap": float(meta.get("market_cap", 0.0) or 0.0),
         "shares_outstanding": float(meta.get("shares_outstanding", 0.0) or 0.0),
     }
+    for k in ("pe", "peg", "pb", "ps", "ev_ebitda", "profit_margin", "roe",
+              "dividend_yield", "eps", "eps_est_next_year", "analyst_target"):
+        security[k] = float(meta.get(k, 0.0) or 0.0)
     return eod, ca, security, None
 
 

@@ -106,12 +106,26 @@ def generate_demo_store(data_dir: str, *, seed: int = 7, years: int = 2,
         ohlcv["source"] = "synthetic-demo"
         ohlcv["ingested_at"] = "2026-06-28T00:00:00"
         all_bars.append(ohlcv)
+        eps = round(float(rng.uniform(1.0, 12.0)), 2)
         securities.append({
             "ticker": ticker, "name": name, "exchange": "NASDAQ", "type": "common",
             "sector": sector, "industry": sector, "first_date": date_strs[0],
             "last_date": date_strs[-1], "is_active": True,
             "market_cap": round(start_price * 1e9, 2),
             "shares_outstanding": round(1e9, 2),
+            # fabricated valuation/quality fields so the demo Analyze page shows
+            # a realistic spread of fundamental flags across tickers.
+            "pe": round(float(rng.uniform(8.0, 40.0)), 2),
+            "peg": round(float(rng.uniform(0.5, 3.0)), 2),
+            "pb": round(float(rng.uniform(0.5, 8.0)), 2),
+            "ps": round(float(rng.uniform(1.0, 15.0)), 2),
+            "ev_ebitda": round(float(rng.uniform(6.0, 25.0)), 2),
+            "profit_margin": round(float(rng.uniform(-0.05, 0.30)), 4),
+            "roe": round(float(rng.uniform(-0.05, 0.35)), 4),
+            "dividend_yield": round(float(rng.uniform(0.0, 0.05)), 4),
+            "eps": eps,
+            "eps_est_next_year": round(eps * float(rng.uniform(0.9, 1.3)), 2),
+            "analyst_target": round(start_price * float(rng.uniform(0.85, 1.3)), 2),
         })
 
     bars = pd.concat(all_bars, ignore_index=True)

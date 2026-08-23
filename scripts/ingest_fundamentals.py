@@ -31,6 +31,12 @@ def update_fundamentals(store, adapter, tickers, *, sleep_s: float = 0.0,
     EODHD budget, since the Fundamentals endpoint costs 10 API calls each and stored
     values never need re-fetching."""
     secs = store._read_table("securities").copy().set_index("ticker", drop=False)
+    # ensure the newer valuation columns exist (0.0 default) so rows we don't
+    # touch this pass persist as 0.0 rather than NaN.
+    for k in ("pe", "peg", "pb", "ps", "ev_ebitda", "profit_margin", "roe",
+              "dividend_yield", "eps", "eps_est_next_year", "analyst_target"):
+        if k not in secs.columns:
+            secs[k] = 0.0
     if only_missing and "market_cap" in secs.columns:
         have = set(secs[secs["market_cap"].fillna(0) > 0]["ticker"])
         tickers = [t for t in tickers if t not in have]
@@ -52,6 +58,11 @@ def update_fundamentals(store, adapter, tickers, *, sleep_s: float = 0.0,
             secs.loc[t, "market_cap"] = float(m["market_cap"])
         if m.get("shares_outstanding"):
             secs.loc[t, "shares_outstanding"] = float(m["shares_outstanding"])
+        # valuation / quality fields for the indicator layer (0.0 when absent)
+        for k in ("pe", "peg", "pb", "ps", "ev_ebitda", "profit_margin", "roe",
+                  "dividend_yield", "eps", "eps_est_next_year", "analyst_target"):
+            if k in m:
+                secs.loc[t, k] = float(m[k] or 0.0)
         updated += 1
         if sleep_s:
             time.sleep(sleep_s)

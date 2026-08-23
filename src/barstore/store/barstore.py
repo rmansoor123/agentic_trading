@@ -58,6 +58,14 @@ class BarStore:
         self._write_table("corporate_actions", df[schema.CORPORATE_ACTIONS_COLUMNS])
 
     def write_securities(self, df: pd.DataFrame) -> None:
+        # Tolerate callers that omit the newer fundamentals columns (pe, peg,
+        # ...): fill any missing schema column with 0.0 rather than raising, so
+        # existing securities writers and fixtures keep working while the
+        # valuation fields are populated only where available.
+        df = df.copy()
+        for col in schema.SECURITIES_COLUMNS:
+            if col not in df.columns:
+                df[col] = 0.0
         self._write_table("securities", df[schema.SECURITIES_COLUMNS])
 
     def write_benchmark(self, df: pd.DataFrame) -> None:
