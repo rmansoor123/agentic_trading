@@ -5,19 +5,23 @@ Run:
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from schemas import BacktestRequest
 from service import EngineService, BadRequest
+from intraday_service import IntradayService
 
 
 def create_app(data_dir: str | None = None) -> FastAPI:
     data_dir = data_dir or os.environ.get("BARSTORE_DATA_DIR", "./data")
     svc = EngineService(data_dir)
+    intraday = IntradayService(data_dir)
     app = FastAPI(title="Agentic Trading — Web App", version="0.1.0")
 
     app.add_middleware(
@@ -105,6 +109,54 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.get("/api/paper/livescorecard")
     def paper_livescorecard():
         return svc.paper_livescorecard()
+
+    # ---- real-time intraday leads (sub-project 10) ----------------------
+    @app.post("/api/intraday/start")
+    async def intraday_start(req: Request):
+        body = await req.json() if await req.body() else {}
+        return await intraday.start(source=body.get("source", "replay"),
+                                    watchlist=body.get("watchlist"))
+
+    @app.post("/api/intraday/stop")
+    async def intraday_stop():
+        return await intraday.stop()
+
+    @app.get("/api/intraday/status")
+    def intraday_status():
+        return intraday.status()
+
+    @app.get("/api/intraday/watchlist")
+    def intraday_watchlist_get():
+        return {"watchlist": intraday.watchlist}
+
+    @app.post("/api/intraday/watchlist")
+    async def intraday_watchlist_set(req: Request):
+        body = await req.json() if await req.body() else {}
+        return intraday.set_watchlist(add=body.get("add", []), remove=body.get("remove", []))
+
+    @app.get("/api/intraday/leads")
+    def intraday_leads():
+        return intraday.todays_leads()
+
+    @app.post("/api/intraday/purge")
+    def intraday_purge():
+        return intraday.purge_today()
+
+    @app.get("/api/intraday/stream")
+    async def intraday_stream():
+        q = intraday.subscribe()
+
+        async def event_gen():
+            try:
+                while True:
+                    evt = await q.get()
+                    yield f"data: {json.dumps(evt)}\n\n"
+            except asyncio.CancelledError:
+                pass
+            finally:
+                intraday.unsubscribe(q)
+
+        return StreamingResponse(event_gen(), media_type="text/event-stream")
 
     return app
 
