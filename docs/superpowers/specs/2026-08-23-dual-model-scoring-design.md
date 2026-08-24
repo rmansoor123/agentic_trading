@@ -1,7 +1,9 @@
 # Dual-Model Scoring Rebuild — Design Spec
 
 **Date:** 2026-08-23
-**Status:** Approved (brainstorm complete)
+**Status:** Superseded by `2026-08-23-horizon-scoring-platform-design.md` — the defect
+analysis and scoring math below still stand; the trend/reversion model split does not (it
+turned out to be a horizon artifact), and the `require_sector` universe gate was wrong.
 **Supersedes:** the scoring math in `2026-08-23-composite-lead-score-design.md` (the
 factor catalog, service/API/cache split, and explainability goals carry over).
 
