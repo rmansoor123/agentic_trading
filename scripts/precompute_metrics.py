@@ -1,0 +1,120 @@
+"""Precompute every horizon-declared metric for the gated universe.
+
+Writes data/metrics.parquet — one row per ticker, one column per metric. This is the
+input to setup detection (buckets 2-4) and composite scoring (buckets 5-7), and the
+reference frame (ATR, ADR, prior-day levels, gap stats) the intraday layer normalises
+live ticks against.
+
+The work list comes from barstore.horizons — adding a metric to a Horizon is enough to
+get it computed here; there is no second list to maintain.
+
+    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_metrics.py
+"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+import pandas as pd                                          # noqa: E402
+
+from barstore import horizons as H                           # noqa: E402
+from barstore import metrics as M                            # noqa: E402
+from barstore.store.barstore import BarStore                 # noqa: E402
+from barstore.indicators.relative import window_return       # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_RS_WINDOW = 63
+_HISTORY_BARS = 400          # enough for a 252-day lookback plus slack
+
+# Universe gate — common stock only, liquid enough to trade. Matches the gate used by
+# the intraday watchlist so both halves of the platform see the same universe.
+_MIN_MARKET_CAP = 300e6
+_MIN_DOLLAR_VOLUME = 5e6
+_MIN_PRICE = 5.0
+
+
+def _gated_universe(store, secs: pd.DataFrame, bars: pd.DataFrame) -> pd.DataFrame:
+    last = bars.sort_values("date").groupby("ticker").tail(20)
+    liq = (last.assign(dv=last["close"] * last["volume"])
+               .groupby("ticker")
+               .agg(price=("close", "last"), dollar_volume=("dv", "mean"))
+               .reset_index())
+    u = secs.merge(liq, on="ticker", how="inner")
+    return u[(u["type"].astype(str).str.lower() == "common")
+             & (u["market_cap"].fillna(0) >= _MIN_MARKET_CAP)
+             & (u["dollar_volume"].fillna(0) >= _MIN_DOLLAR_VOLUME)
+             & (u["price"].fillna(0) >= _MIN_PRICE)]
+
+
+def main() -> int:
+    data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
+    store = BarStore(data_dir)
+    t0 = time.time()
+
+    names = H.required_metrics(H.batch_horizons())
+    missing = M.unregistered(names)
+    if missing:
+        print(f"ERROR: horizons declare metrics with no computation: {missing}")
+        return 1
+    print(f"computing {len(names)} metrics for the batch horizons...")
+
+    secs = store._read_table("securities")
+    bars = store._read_table("bars")
+    universe = _gated_universe(store, secs, bars)
+    tickers = list(universe["ticker"])
+    print(f"gated universe: {len(tickers)} of {secs['ticker'].nunique()} securities")
+
+    # Benchmark return once — an empty benchmark nulls rs_spy for the whole run, so
+    # say so loudly rather than writing a table with a silently dead column.
+    bench = store.benchmark("0000-01-01", "9999-12-31", as_of="9999-12-31")
+    bench_return = (window_return(pd.Series(bench["close"], dtype="float64"), _RS_WINDOW)
+                    if not bench.empty else None)
+    if bench_return is None:
+        print("WARNING: no benchmark return — rs_spy will be null for every ticker")
+
+    hist = (bars[bars["ticker"].isin(set(tickers))]
+            .sort_values(["ticker", "date"])
+            .groupby("ticker", sort=False)
+            .tail(_HISTORY_BARS))
+    by_ticker = {t: g.reset_index(drop=True) for t, g in hist.groupby("ticker", sort=False)}
+
+    # Sector returns: peer average trailing 63d, so rs_sector is relative to the
+    # ticker's own sector rather than the whole market.
+    sector_of = dict(zip(universe["ticker"], universe["sector"]))
+    peer: dict[str, list[float]] = {}
+    for t, g in by_ticker.items():
+        r = window_return(pd.Series(g["close"], dtype="float64"), _RS_WINDOW)
+        if r is not None:
+            peer.setdefault(sector_of.get(t) or "", []).append(r)
+    sector_return = {k: sum(v) / len(v) for k, v in peer.items() if v}
+
+    sec_rows = secs.set_index("ticker").to_dict("index")
+    rows = []
+    for i, t in enumerate(tickers, 1):
+        g = by_ticker.get(t)
+        if g is None or len(g) < 30:
+            continue
+        mi = M.MetricInput(ticker=t, bars=g, security=sec_rows.get(t, {}),
+                           bench_return=bench_return,
+                           sector_return=sector_return.get(sector_of.get(t) or ""))
+        rows.append({"ticker": t, **M.compute(mi, names)})
+        if i % 400 == 0:
+            print(f"  {i}/{len(tickers)}...")
+
+    df = pd.DataFrame(rows)
+    df["as_of"] = str(bars["date"].max())
+    out = os.path.join(data_dir, "metrics.parquet")
+    df.to_parquet(out, index=False)
+
+    filled = {c: df[c].notna().mean() for c in df.columns if c not in ("ticker", "as_of")}
+    weak = sorted((c for c, f in filled.items() if f < 0.5), key=lambda c: filled[c])
+    print(f"wrote {len(df)} rows x {len(names)} metrics -> {out} ({time.time() - t0:.0f}s)")
+    if weak:
+        print("metrics under 50% populated: "
+              + ", ".join(f"{c} {filled[c]*100:.0f}%" for c in weak))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
