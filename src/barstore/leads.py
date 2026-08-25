@@ -22,7 +22,8 @@ from dataclasses import dataclass
 import pandas as pd
 
 from . import horizons as H
-from .setups.base import SetupContext, SetupMatch
+from .scoring.horizon_models import score_universe
+from .setups.base import SetupContext, SetupMatch, TradePlan
 
 LEAD_COLUMNS = [
     "as_of", "bucket", "bucket_name", "horizon_label", "ticker", "sector",
@@ -118,11 +119,83 @@ def _apply_caps(df: pd.DataFrame, budget: RiskBudget, top_n: int) -> pd.DataFram
     return df.head(top_n).reset_index(drop=True)
 
 
+def _composite_leads(metrics: pd.DataFrame, horizon: H.Horizon, spec: list,
+                     weights: dict, params: dict, budget: RiskBudget,
+                     as_of: str, top_n: int) -> pd.DataFrame:
+    """Rank the universe under a bucket's model, then construct a trade for the top N.
+
+    Trade construction differs from a setup: there is no chart pattern supplying an
+    entry or a stop, so both come from the horizon itself. The stop width is the
+    bucket's own ATR band (a 6-month thesis cannot be run on a 1-ATR stop), and the
+    target is what that horizon can plausibly travel — expected movement scales with
+    ATR*sqrt(n), which is why the ceiling widens with the bucket.
+    """
+    cols = [c for c in metrics.columns if c not in ("ticker", "as_of")]
+    matrix = {r["ticker"]: {c: (None if pd.isna(r[c]) else r[c]) for c in cols}
+              for _, r in metrics.iterrows()}
+    sectors = {r["ticker"]: r.get("sector") for _, r in metrics.iterrows()}
+
+    scored = score_universe(matrix, spec, weights, sectors=sectors,
+                            min_sector_size=int(params.get("min_sector_size", 10)),
+                            min_coverage=float(params.get("min_coverage", 0.5)))
+    if not scored:
+        return pd.DataFrame(columns=LEAD_COLUMNS)
+
+    ranked = sorted(scored.values(), key=lambda r: r.score, reverse=True)
+    min_conf = float(params.get("min_confidence", 0.0))
+    stop_mult = float(params.get("stop_atr", horizon.stop_atr[0]))
+    reward_mult = float(params.get("reward_atr", horizon.stop_atr[1] * 2.0))
+    min_rr = float(params.get("min_rr", 1.5))
+    min_atr_pct = float(params.get("min_atr_pct", 0.01))
+
+    rows = []
+    for res in ranked:
+        row = metrics[metrics["ticker"] == res.ticker].iloc[0]
+        atr_pct = row.get("atr_pct")
+        close = row.get("close")
+        if not atr_pct or not close or float(atr_pct) < min_atr_pct:
+            continue
+        if res.confidence < min_conf:
+            continue
+        atr = float(atr_pct) * float(close)
+        entry = float(close)
+        plan = TradePlan("long", entry, entry - stop_mult * atr, entry + reward_mult * atr)
+        if not plan.is_valid or plan.rr is None or plan.rr < min_rr:
+            continue
+        top = sorted(res.contributions.items(), key=lambda kv: -abs(kv[1]))[:4]
+        match = SetupMatch(
+            setup=f"composite_{horizon.name}", direction="long",
+            strength=max(0.0, min(1.0, (res.score + 1) / 2)),
+            reasons=[f"ranked #{len(rows) + 1} of {len(scored)} on the "
+                     f"{horizon.name} model (score {res.score:+.3f})",
+                     f"confidence {res.confidence:.0f} — {res.agreement * 100:.0f}% of active "
+                     f"factors agree, {res.breadth * 100:.0f}% of categories, "
+                     f"{res.coverage * 100:.0f}% covered",
+                     "top factors: " + ", ".join(f"{k} {v:+.2f}" for k, v in top),
+                     f"stop {stop_mult:.1f} ATR / target {reward_mult:.1f} ATR — "
+                     f"sized to a {horizon.label} hold"],
+            plan=plan,
+            detail={"risk_atr": stop_mult, "reward_atr": reward_mult, "rr": plan.rr,
+                    "confidence": res.confidence, "coverage": res.coverage,
+                    "agreement": res.agreement, "breadth": res.breadth,
+                    "category_scores": res.category_scores},
+        )
+        rows.append(_row(match, row, horizon, budget, as_of))
+        if len(rows) >= top_n * 3:          # headroom for the sector cap
+            break
+    return _apply_caps(pd.DataFrame(rows, columns=LEAD_COLUMNS), budget, top_n)
+
+
 def generate(metrics: pd.DataFrame, bars_by_ticker: dict, setups_by_bucket: dict,
              params_by_bucket: dict, budget: RiskBudget,
-             as_of: str, top_n: int = 25) -> pd.DataFrame:
-    """Run every bucket's setups over the metrics frame and return ranked leads."""
+             as_of: str, top_n: int = 25,
+             models_by_bucket: dict | None = None) -> pd.DataFrame:
+    """Run every bucket's setups and composite models, and return ranked leads."""
     out = []
+    for bucket_id, (spec, weights) in (models_by_bucket or {}).items():
+        out.append(_composite_leads(metrics, H.get(bucket_id), spec, weights,
+                                    params_by_bucket.get(bucket_id, {}), budget,
+                                    as_of, top_n))
     for bucket_id, setups in setups_by_bucket.items():
         horizon = H.get(bucket_id)
         params = params_by_bucket.get(bucket_id, {})

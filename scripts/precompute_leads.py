@@ -19,6 +19,8 @@ from barstore.setups.overnight import (OversoldBounce,       # noqa: E402
                                        StrongCloseContinuation)
 from barstore.setups.swing import (MomentumContinuation,     # noqa: E402
                                    BaseBreakout)
+from barstore.scoring.horizon_models import (MODEL_SPECS,    # noqa: E402
+                                             DEFAULT_WEIGHTS)
 from barstore.store.barstore import BarStore              # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,6 +34,9 @@ SETUPS_BY_BUCKET = {
     3: [PullbackInUptrend()],
     4: [MomentumContinuation(), BaseBreakout()],
 }
+
+# Buckets 5-7 rank the universe instead of detecting patterns — see horizon_models.
+MODELS_BY_BUCKET = {b: (MODEL_SPECS[b], DEFAULT_WEIGHTS[b]) for b in (5, 6, 7)}
 
 
 def main() -> int:
@@ -67,10 +72,12 @@ def main() -> int:
             .groupby("ticker", sort=False).tail(_HISTORY_BARS))
     by_ticker = {t: g.reset_index(drop=True) for t, g in bars.groupby("ticker", sort=False)}
 
-    print(f"scanning {len(metrics)} tickers for "
-          f"{sum(len(v) for v in SETUPS_BY_BUCKET.values())} setups...")
+    print(f"scanning {len(metrics)} tickers: "
+          f"{sum(len(v) for v in SETUPS_BY_BUCKET.values())} setups, "
+          f"{len(MODELS_BY_BUCKET)} composite models...")
     df = generate(metrics, by_ticker, SETUPS_BY_BUCKET, params_by_bucket, budget,
-                  as_of=as_of, top_n=int(leads_cfg.get("top_n", 25)))
+                  as_of=as_of, top_n=int(leads_cfg.get("top_n", 25)),
+                  models_by_bucket=MODELS_BY_BUCKET)
 
     out = os.path.join(data_dir, "leads_by_bucket.parquet")
     df.to_parquet(out, index=False)

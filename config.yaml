@@ -160,3 +160,33 @@ leads:
         min_risk_atr: 0.8
         max_risk_atr: 3.0
         min_rr: 1.5
+
+    # Buckets 5-7 use CROSS-SECTIONAL COMPOSITE scoring, not setups: a multi-month
+    # thesis is a claim that a name ranks well against peers on persistent
+    # characteristics, not a chart pattern. Stop and target come from the horizon
+    # itself, since no pattern supplies them; expected travel scales with ATR*sqrt(n),
+    # which is why the reward ceiling widens with the bucket.
+    5:
+      min_coverage: 0.5
+      min_sector_size: 10
+      min_confidence: 30.0
+      stop_atr: 2.5
+      reward_atr: 6.0
+      min_rr: 1.5
+      min_atr_pct: 0.01
+    6:
+      min_coverage: 0.5
+      min_sector_size: 10
+      min_confidence: 30.0
+      stop_atr: 3.0
+      reward_atr: 8.0
+      min_rr: 1.5
+      min_atr_pct: 0.01
+    7:
+      min_coverage: 0.5
+      min_sector_size: 10
+      min_confidence: 30.0
+      stop_atr: 4.0
+      reward_atr: 12.0
+      min_rr: 1.5
+      min_atr_pct: 0.01
