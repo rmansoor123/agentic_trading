@@ -11,6 +11,7 @@ const NAV = [
   { to: '/scorecard', label: 'Scorecard', icon: '▤' },
   { to: '/paper', label: 'Paper', icon: '✎' },
   { to: '/strategies', label: 'Strategies', icon: '⚙' },
+  { to: '/glossary', label: 'Glossary', icon: '❑' },
 ]
 
 export default function Layout() {

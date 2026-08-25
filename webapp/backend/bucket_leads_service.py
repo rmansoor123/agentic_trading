@@ -13,6 +13,8 @@ import os
 import pandas as pd
 
 from barstore import horizons as H
+from glossary_docs import (METRIC_DOCS, SETUP_DOCS, PIPELINE_DOCS,
+                           COMPOSITE_DOC)
 
 
 class BucketLeadsService:
@@ -41,6 +43,38 @@ class BucketLeadsService:
                  "style": h.style, "method": h.method, "engine": h.engine,
                  "lead_count": int(counts.get(h.id, 0)), "note": h.note}
                 for h in H.HORIZONS]
+
+    def glossary(self) -> dict:
+        """Everything that goes into a lead, sourced from the registry itself.
+
+        Read from barstore.horizons and the model specs rather than restated here, so
+        the page cannot drift from what the nightly actually runs.
+        """
+        from barstore.scoring.horizon_models import MODEL_SPECS, DEFAULT_WEIGHTS
+        buckets = []
+        for h in H.HORIZONS:
+            entry = {
+                "id": h.id, "name": h.name, "label": h.label, "style": h.style,
+                "engine": h.engine, "method": h.method, "note": h.note,
+                "min_days": h.min_days, "max_days": h.max_days,
+                "stop_atr": list(h.stop_atr),
+                "metrics": list(h.required_metrics()),
+                "setups": SETUP_DOCS.get(h.id, []),
+                "model": None,
+            }
+            if h.id in MODEL_SPECS:
+                cats: dict[str, list] = {}
+                for name, cat, orient in MODEL_SPECS[h.id]:
+                    cats.setdefault(cat, []).append(
+                        {"metric": name, "orientation": orient})
+                entry["model"] = {
+                    "categories": [{"name": c, "weight": DEFAULT_WEIGHTS[h.id].get(c, 0),
+                                    "factors": f} for c, f in cats.items()],
+                }
+            buckets.append(entry)
+        return {"buckets": buckets, "metrics": METRIC_DOCS,
+                "pipeline": PIPELINE_DOCS, "composite": COMPOSITE_DOC,
+                "grid": list(H.MEASUREMENT_GRID)}
 
     def leads(self, bucket: int | None = None, sectors: list[str] | None = None,
               min_rr: float = 0.0, top_n: int = 50) -> dict:

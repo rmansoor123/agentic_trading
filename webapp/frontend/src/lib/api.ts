@@ -225,6 +225,48 @@ export interface IndicatorCatalogEntry {
 
 export interface ScreenResult { ticker: string; tally: IndicatorTally }
 
+export interface GlossaryMetric {
+  label: string
+  group: string
+  what: string
+  why: string
+}
+
+export interface GlossarySetup {
+  name: string
+  thesis: string
+  what: string
+  gates: string[]
+  construction: string
+  calibration: string
+  refine: string[]
+}
+
+export interface GlossaryBucket {
+  id: number
+  name: string
+  label: string
+  style: string
+  engine: string
+  method: string
+  note: string
+  min_days: number
+  max_days: number | null
+  stop_atr: [number, number]
+  metrics: string[]
+  setups: GlossarySetup[]
+  model: { categories: { name: string; weight: number
+                         factors: { metric: string; orientation: number }[] }[] } | null
+}
+
+export interface GlossaryResponse {
+  buckets: GlossaryBucket[]
+  metrics: Record<string, GlossaryMetric>
+  pipeline: { step: string; what: string; why: string }[]
+  composite: { what: string; how: string[]; refine: string[] }
+  grid: number[]
+}
+
 export interface BucketInfo {
   id: number
   name: string
@@ -306,6 +348,7 @@ export const api = {
   intradayStatus: () => get<IntradayStatus>('/intraday/status'),
   intradaySetWatchlist: (add: string[] = [], remove: string[] = []) =>
     post<{ watchlist: string[] }>('/intraday/watchlist', { add, remove }),
+  glossary: () => get<GlossaryResponse>('/glossary'),
   bucketLeads: (p: { bucket?: number; min_rr?: number; top_n?: number } = {}) => {
     const q = new URLSearchParams()
     if (p.bucket != null) q.set('bucket', String(p.bucket))

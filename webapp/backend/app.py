@@ -94,6 +94,11 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     def sectors():
         return svc.sectors_list()
 
+    @app.get("/api/glossary")
+    def glossary():
+        """Buckets, setups, metrics and the lead pipeline, from the registry."""
+        return bucket_leads.glossary()
+
     @app.get("/api/buckets")
     def bucket_list():
         """Horizon buckets and how many leads each produced last night."""
