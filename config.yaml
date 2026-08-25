@@ -99,7 +99,7 @@ leads:
       oversold_bounce:
         min_atr_pct: 0.01
         ret_3d_max: -0.05
-        rsi_max: 30.0
+        rsi_max: 25.0          # OOS-VALIDATED: all 5 folds chose 25
         clv_max: -0.20
         max_stop_atr: 1.0
         target_atr: 2.0
@@ -129,16 +129,21 @@ leads:
       #   volume_dryup  0.60:+0.071  0.70:+0.057  0.80:+0.050  0.90:+0.044  1.20:+0.042
       #                -> monotonic, tighter is better; moved 0.90 to 0.65.
       #   range_contr   0.50:+0.132  0.70:+0.058  0.85:+0.033  0.95:+0.030  1.10:+0.035
-      #                -> 0.95 was WORSE than baseline; moved to 0.70. (0.50 scores far
-      #                   higher but on 825 observations over 453 dates — too thin.)
+      #                -> 0.95 was WORSE than baseline; moved to 0.70.
+      #   WALK-FORWARD 2026-08-24: NOT a stable parameter. Folds 1-2 chose 1.10, folds
+      #   3-5 chose 0.50 — opposite extremes. The +0.25 OOS mean comes from the later
+      #   folds being favourable, not from the gate working. Kept at 0.70 as a
+      #   reasonable middle, but treat it as REGIME-DEPENDENT, not validated.
       #   rsi ceiling     35:+0.038  40:+0.038  45:+0.038  50:+0.040  60:+0.039  70:+0.039
       #                -> FLAT across the entire range. RSI contributes nothing here;
       #                   band widened so it stops excluding names for no reason.
+      #   WALK-FORWARD confirms it: folds chose 70/35/35/40/40 (spread of 35) and OOS
+      #   expectancy +0.040 == baseline. No edge, and no stable value. Kept wide.
       pullback_in_uptrend:
         min_atr_pct: 0.01
         pullback_min: 0.03
         pullback_max: 0.12
-        dryup_max: 0.65
+        dryup_max: 0.60        # OOS-VALIDATED: all 5 folds chose 0.60
         contraction_max: 0.70
         rsi_min: 30.0
         rsi_max: 65.0
@@ -178,6 +183,11 @@ leads:
         min_risk_atr: 0.8
         max_risk_atr: 3.0
         min_rr: 1.5
+      # WALK-FORWARD 2026-08-24: pct_52w is CONTRADICTED. Every fold preferred a LOW
+      # threshold (0.50 x3, 0.70 x2) with OOS expectancy +0.158 — i.e. the evidence
+      # says do NOT require proximity to 52-week highs. The gate is kept because it is
+      # what makes this setup a BREAKOUT rather than a generic long, but it is now
+      # known to be unsupported. Do not treat base_breakout leads as validated.
       base_breakout:
         min_atr_pct: 0.01
         pct_52w_min: 0.85
