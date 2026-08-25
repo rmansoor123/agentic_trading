@@ -61,6 +61,16 @@ class TestComputation:
         nulls = [k for k, v in vals.items() if v is None]
         assert nulls == [], f"null on a clean 300-bar history (wiring bug): {nulls}"
 
+    def test_every_metric_is_a_scalar_not_a_container(self):
+        """Several indicator helpers return dicts (macd -> macd/signal/hist,
+        stochastic -> k/d, ma_cross -> ma50/ma200/spread_pct). Storing the dict makes
+        the metric non-null but unusable: float(dict) raises, so every setup reading it
+        silently rejected. Checking only for null missed this three times."""
+        vals = M.compute(_input(), H.required_metrics(H.batch_horizons()))
+        bad = {k: type(v).__name__ for k, v in vals.items()
+               if v is not None and not isinstance(v, (int, float, str))}
+        assert bad == {}, f"non-scalar metrics: {bad}"
+
     @pytest.mark.parametrize("name", ["ret_1d", "ret_5d", "ret_10d"])
     def test_short_returns_are_computed(self, name):
         assert M.compute(_input(), [name])[name] is not None

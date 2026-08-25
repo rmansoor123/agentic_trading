@@ -20,6 +20,20 @@ def _sma(closes, n: int) -> float | None:
     return float(closes.tail(n).mean())
 
 
+def _min_atr_ok(ctx, p) -> bool:
+    """Reject names too quiet to move.
+
+    Range contraction taken to its extreme selects for flatlined price action, not
+    coiled springs: FBRX passed every base-breakout gate with an ATR of 0.14% and a
+    target 0.36% away. R:R looked fine; the trade was meaningless.
+    """
+    atr_pct = ctx.indicators.get("atr_pct")
+    try:
+        return atr_pct is not None and float(atr_pct) >= p.get("min_atr_pct", 0.01)
+    except (TypeError, ValueError):
+        return False
+
+
 class PullbackInUptrend:
     """A confirmed uptrend that has pulled back on drying volume and contracting range.
 
@@ -32,9 +46,11 @@ class PullbackInUptrend:
     bucket = 3
 
     def detect(self, ctx: SetupContext) -> SetupMatch | None:
-        p = ctx.params
+        p = ctx.params_for(self.name)
         closes = ctx.closes
         if len(closes) < _MIN_BARS or not ctx.atr:
+            return None
+        if not _min_atr_ok(ctx, p):
             return None
 
         # --- gates: trend must be intact -------------------------------
@@ -130,7 +146,7 @@ class PullbackInUptrend:
         would justify anything else, and inventing weights is how the old composite
         went wrong.
         """
-        p = ctx.params
+        p = ctx.params_for(PullbackInUptrend.name)
         span = max(p["pullback_max"] - p["pullback_min"], 1e-9)
         shallow = 1.0 - (depth - p["pullback_min"]) / span        # shallower is better
         dryness = 1.0 - min(dry / max(p["dryup_max"], 1e-9), 1.0)

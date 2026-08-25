@@ -14,7 +14,11 @@ import pandas as pd                                       # noqa: E402
 
 from barstore.config import load_config                   # noqa: E402
 from barstore.leads import RiskBudget, generate           # noqa: E402
-from barstore.setups.micro_swing import PullbackInUptrend  # noqa: E402
+from barstore.setups.micro_swing import PullbackInUptrend   # noqa: E402
+from barstore.setups.overnight import (OversoldBounce,       # noqa: E402
+                                       StrongCloseContinuation)
+from barstore.setups.swing import (MomentumContinuation,     # noqa: E402
+                                   BaseBreakout)
 from barstore.store.barstore import BarStore              # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,7 +27,11 @@ _HISTORY_BARS = 400
 
 # Which setups run for which bucket. Buckets 5-7 use composite scoring, not setups,
 # and are added when that model exists.
-SETUPS_BY_BUCKET = {3: [PullbackInUptrend()]}
+SETUPS_BY_BUCKET = {
+    2: [OversoldBounce(), StrongCloseContinuation()],
+    3: [PullbackInUptrend()],
+    4: [MomentumContinuation(), BaseBreakout()],
+}
 
 
 def main() -> int:

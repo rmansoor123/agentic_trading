@@ -53,7 +53,7 @@ def _uptrend_bars(n=260, start=50.0, drift=0.004, pullback_pct=0.06, seed=0):
 def _ctx(bars, rsi=45.0, atr=None, regime=None):
     atr = atr if atr is not None else float(bars["close"].iloc[-1]) * 0.02
     return SetupContext(ticker="TEST", bars=bars, atr=atr,
-                        indicators={"rsi": rsi}, regime=regime or {"trend": "up"},
+                        indicators={"rsi": rsi, "atr_pct": 0.02}, regime=regime or {"trend": "up"},
                         params=_P)
 
 

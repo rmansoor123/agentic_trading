@@ -94,7 +94,8 @@ HORIZONS: tuple[Horizon, ...] = (
         engine="batch", method="setup", stop_atr=(1.0, 1.5),
         metrics=("ret_1d", "ret_2d", "ret_3d", "clv", "day_streak",
                  "rsi", "stochastic", "bollinger_pctb", "obv_slope",
-                 "gap_pct", "gap_rate", "gap_continuation", "pdh", "pdl", "pdc"),
+                 "gap_pct", "gap_rate", "gap_continuation", "pdh", "pdl", "pdc",
+                 "ma50", "ma200", "ma_cross", "swing_low_10", "high_20"),
         note="Short-term reversal and strong-close continuation. Data complete.",
     ),
     Horizon(
@@ -111,7 +112,9 @@ HORIZONS: tuple[Horizon, ...] = (
         min_days=7, max_days=21, style="swing", stop_atr=(1.5, 2.5),
         engine="batch", method="setup",
         metrics=("mom_21", "mom_63", "macd", "ma_cross", "adx", "trend_template",
-                 "rs_spy", "rs_sector", "pct_52w", "pullback_20d", "ma50", "ma200"),
+                 "rs_spy", "rs_sector", "pct_52w", "pullback_20d", "ma50", "ma200",
+                 "range_contraction", "volume_dryup", "obv_slope", "clv",
+                 "swing_low_10", "high_20"),
         note="Momentum continuation, base breakout.",
     ),
     Horizon(

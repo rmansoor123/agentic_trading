@@ -77,20 +77,86 @@ leads:
     max_positions: 10
     max_per_sector: 3            # setups cluster; 10 correlated names is one position
   buckets:
-    # Bucket 3 — micro-swing (3-10 days). PROVISIONAL thresholds: conventional trading
-    # numbers, not values measured against this store. Calibrate before acting on them.
+    # PROVISIONAL thresholds throughout — conventional trading numbers, not values
+    # measured against this store. Calibrate before acting on any lead built on them.
+    #
+    # Parameters are namespaced PER SETUP, not per bucket: two setups in one bucket
+    # legitimately use the same key for opposite meanings (rsi_max is a ceiling for an
+    # oversold bounce and an exhaustion guard for a continuation).
+
+    # Bucket 2 — overnight, 1-3 days. Reward capped tight: expected travel scales with
+    # ATR*sqrt(n), so ~1.4 ATR over 2 days, not the 4 ATR a 3-10 day trade can reach.
+    2:
+      oversold_bounce:
+        min_atr_pct: 0.01
+        ret_3d_max: -0.03
+        rsi_max: 40.0
+        clv_max: -0.20
+        max_stop_atr: 1.0
+        target_atr: 2.0
+        stop_atr_buffer: 0.2
+        min_risk_atr: 0.3
+        max_risk_atr: 1.5
+        min_rr: 1.5
+      strong_close_continuation:
+        min_atr_pct: 0.01
+        clv_min: 0.70
+        ret_1d_min: 0.0
+        rsi_max: 72.0
+        obv_min: 0.0
+        max_stop_atr: 1.0
+        target_atr: 2.0
+        stop_atr_buffer: 0.2
+        min_risk_atr: 0.3
+        max_risk_atr: 1.5
+        min_rr: 1.5
+
+    # Bucket 3 — micro-swing, 3-10 days.
     3:
-      pullback_min: 0.03
-      pullback_max: 0.12
-      dryup_max: 0.90
-      contraction_max: 0.95
-      rsi_min: 35.0
-      rsi_max: 58.0
-      stop_atr_buffer: 0.25
-      min_risk_atr: 0.5
-      max_risk_atr: 3.0
-      swing_low_window: 10
-      high_window: 20
-      measured_move_mult: 1.0
-      min_rr: 1.5
-      max_reward_atr: 4.0
+      pullback_in_uptrend:
+        min_atr_pct: 0.01
+        pullback_min: 0.03
+        pullback_max: 0.12
+        dryup_max: 0.90
+        contraction_max: 0.95
+        rsi_min: 35.0
+        rsi_max: 58.0
+        stop_atr_buffer: 0.25
+        min_risk_atr: 0.5
+        max_risk_atr: 3.0
+        swing_low_window: 10
+        high_window: 20
+        measured_move_mult: 1.0
+        min_rr: 1.5
+        max_reward_atr: 4.0
+
+    # Bucket 4 — swing, 10-30 days. Momentum's home horizon; both setups are
+    # trend-following. Reward ceiling ~ATR*sqrt(21).
+    4:
+      momentum_continuation:
+        min_atr_pct: 0.01
+        trend_template_min: 1.0
+        rs_spy_min: 0.0
+        macd_min: 0.0
+        adx_min: 20.0
+        pullback_max: 0.10
+        mom_21_max: 0.40
+        stop_atr_buffer: 0.25
+        measured_move_mult: 1.0
+        max_reward_atr: 4.5
+        min_risk_atr: 0.8
+        max_risk_atr: 3.0
+        min_rr: 1.5
+      base_breakout:
+        min_atr_pct: 0.01
+        pct_52w_min: 0.85
+        contraction_max: 0.85
+        pullback_max: 0.05
+        obv_min: 0.0
+        rs_spy_min: 0.0
+        stop_atr_buffer: 0.25
+        measured_move_mult: 1.0
+        max_reward_atr: 4.5
+        min_risk_atr: 0.8
+        max_risk_atr: 3.0
+        min_rr: 1.5

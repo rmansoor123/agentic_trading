@@ -129,12 +129,12 @@ METRIC_FNS = {
 
     # ---- oscillators -------------------------------------------------
     "rsi":              lambda m: T.rsi(m.closes),
-    "stochastic":       lambda m: T.stochastic(m.highs, m.lows, m.closes),
+    "stochastic":       lambda m: (T.stochastic(m.highs, m.lows, m.closes) or {}).get("k"),
     "bollinger_pctb":   lambda m: T.bollinger_pctb(m.closes),
     "obv_slope":        lambda m: T.obv_slope(m.closes, m.volumes),
 
     # ---- trend -------------------------------------------------------
-    "macd":             lambda m: T.macd(m.closes),
+    "macd":             lambda m: (T.macd(m.closes) or {}).get("hist"),
     "adx":              lambda m: T.adx(m.highs, m.lows, m.closes),
     "ma_cross":         lambda m: (T.ma_cross(m.closes) or {}).get("spread_pct"),
     "ma50":             lambda m: _sma(m.closes, 50),

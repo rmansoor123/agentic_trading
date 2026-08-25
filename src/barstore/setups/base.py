@@ -90,6 +90,19 @@ class SetupContext:
     regime: dict = field(default_factory=dict)
     params: dict = field(default_factory=dict)
 
+    def params_for(self, setup_name: str) -> dict:
+        """Parameters for one setup.
+
+        Two setups in the same bucket legitimately use the same key name for opposite
+        meanings — `rsi_max` is a ceiling for an oversold bounce ("must be below 40")
+        and an exhaustion guard for a continuation ("must be below 72"). Sharing one
+        flat dict let the bounce's threshold silently disqualify every continuation,
+        so parameters are namespaced by setup. Falls back to the flat dict when no
+        namespace is present.
+        """
+        sub = self.params.get(setup_name)
+        return sub if isinstance(sub, dict) else self.params
+
     @property
     def closes(self) -> pd.Series:
         return pd.Series(self.bars["close"], dtype="float64")
