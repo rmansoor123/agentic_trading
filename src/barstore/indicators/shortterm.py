@@ -83,15 +83,28 @@ def pullback_from_high(closes: pd.Series, window: int) -> float | None:
 
 
 def range_contraction(highs: pd.Series, lows: pd.Series,
-                      short: int = 5, long: int = 20) -> float | None:
+                      short: int = 5, long: int = 20,
+                      closes: pd.Series | None = None) -> float | None:
     """Recent average range ÷ longer average range. Below 1 = coiling.
 
     Range contraction preceding expansion is the classic breakout precursor.
+
+    Ranges are normalised by close when `closes` is supplied, which matters on a name
+    whose price moved a lot across the window: absolute high-low grows with price even
+    at constant percentage volatility, so the raw ratio would read "expanding" on a
+    stock that merely went up. Falls back to absolute ranges when closes are absent.
     """
     h, l = _clean(highs), _clean(lows)
     if len(h) < long or len(l) < long:
         return None
     rng = (h - l).dropna()
+    if closes is not None:
+        c = _clean(closes)
+        if len(c) >= long:
+            rng = (rng / c.reindex(rng.index)).replace(
+                [float("inf"), float("-inf")], pd.NA).dropna()
+    if len(rng) < long:
+        return None
     long_avg = float(rng.tail(long).mean())
     if long_avg == 0:
         return None
