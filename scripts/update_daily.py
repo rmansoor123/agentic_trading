@@ -25,6 +25,7 @@ from barstore.adapters.eodhd import EODHDAdapter
 from barstore.config import load_config
 from barstore.store.barstore import BarStore
 from barstore.store import schema
+from barstore.ingest.benchmark_repair import benchmark_from_bars
 from barstore.validate.validator import QualityValidator
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -76,7 +77,16 @@ def update_to_current(store, adapter, end: str, *, vendor: str, benchmark: str =
             on_progress(i, n, updated)
 
     # benchmark
+    # NOTE: this used to be guarded by `if not b.empty`, which meant an ingest that
+    # degraded to an empty benchmark could never repair itself — and an empty benchmark
+    # silently nulls rs_spy and every vs-SPY calculation. Now an empty table is
+    # rebuilt from the benchmark's own bars, which are already in the store.
     b = store._read_table("benchmark")
+    if b.empty:
+        b = benchmark_from_bars(store._read_table("bars"), benchmark)
+        if not b.empty:
+            log.warning("benchmark table was empty — rebuilt %d rows from bars", len(b))
+            store.write_benchmark(b)
     if not b.empty:
         b_start = _next_date(b["date"].max())
         if b_start <= end:
@@ -88,6 +98,9 @@ def update_to_current(store, adapter, end: str, *, vendor: str, benchmark: str =
                     store.write_benchmark(b)
             except Exception as e:                   # noqa: BLE001
                 log.warning("benchmark update failed: %s", e)
+    else:
+        log.error("benchmark unavailable and not rebuildable — rs_spy and vs-SPY "
+                  "metrics will be null")
 
     if not new_bars:
         return 0

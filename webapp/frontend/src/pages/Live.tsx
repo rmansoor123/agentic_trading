@@ -11,6 +11,31 @@ const SIGNAL_TONE: Record<string, 'green' | 'red' | 'amber' | 'indigo' | 'gray'>
 
 const MAX_SYMBOLS = 50   // EODHD WebSocket: 50 symbols per connection
 
+/** One honest sentence about what the system is doing — never an ambiguous empty panel. */
+function statusLine(s: IntradayStatus | null, leadCount: number):
+    { tone: 'green' | 'amber' | 'gray'; text: string; hint?: string } {
+  if (!s) return { tone: 'gray', text: 'Loading…' }
+  if (s.running && s.stalled)
+    return { tone: 'amber', text: 'Feed stalled — no ticks received for 60s',
+             hint: 'The socket is connected but silent. The market may have closed, or the feed may have dropped.' }
+  if (s.running)
+    return { tone: 'green',
+             text: `Live · ${s.watchlist.length} symbols · ${leadCount} leads today`,
+             hint: s.late_start
+               ? 'Connected mid-session: opening-range and volume signals are disarmed (they need the 09:30 open).'
+               : undefined }
+  if (s.market_state === 'open')
+    return { tone: 'amber', text: 'Market open · not connected',
+             hint: 'Press Load intraday to stream live prices and signals.' }
+  const when = new Date(s.next_open)
+  const day = when.toLocaleDateString(undefined, { weekday: 'short' })
+  const time = when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  return { tone: 'gray',
+           text: s.market_state === 'before_open'
+             ? `Market opens ${time}` : `Market closed · opens ${day} ${time}`,
+           hint: 'Live signals need an open market. Nothing is streamed outside regular hours.' }
+}
+
 /** Parse a free-text ticker list (comma/space/newline separated) → clean, deduped, capped. */
 function parseTickers(text: string): string[] {
   const seen = new Set<string>()
@@ -23,16 +48,33 @@ function parseTickers(text: string): string[] {
 
 export default function Live() {
   const [status, setStatus] = useState<IntradayStatus | null>(null)
-  const [source, setSource] = useState<'replay' | 'live'>('replay')
-  const [mode, setMode] = useState<'screener' | 'custom'>('screener')
-  const [customText, setCustomText] = useState('')
   const [addText, setAddText] = useState('')
   const [prices, setPrices] = useState<PriceMap>({})
   const [leads, setLeads] = useState<IntradayLead[]>([])
   const esRef = useRef<EventSource | null>(null)
 
   const refreshStatus = () => api.intradayStatus().then(setStatus).catch(() => {})
-  useEffect(() => { refreshStatus() }, [])
+
+  // Reattach to a session that is already streaming (started elsewhere, or before a
+  // page reload). Without this the status badge reads "streaming" while no EventSource
+  // is open, so no prices or leads ever arrive.
+  useEffect(() => {
+    api.intradayStatus().then((st) => {
+      setStatus(st)
+      if (!st.running) return
+      setPrices(st.prices || {})
+      openStream()
+      // Seed from the journal so leads already fired today are visible, not just
+      // the ones arriving after this connection opens.
+      api.intradayLeads()
+        .then((all) => {
+          const startOfDay = new Date(new Date().toDateString()).getTime() / 1000
+          setLeads(all.filter((l) => l.ts >= startOfDay).sort((a, b) => b.ts - a.ts).slice(0, 200))
+        })
+        .catch(() => {})
+    }).catch(() => {})
+  }, [])
+
   useEffect(() => () => { esRef.current?.close(); esRef.current = null }, [])
 
   function openStream() {
@@ -51,15 +93,10 @@ export default function Live() {
   function closeStream() { esRef.current?.close(); esRef.current = null }
 
   async function start() {
-    let wl: string[] | undefined
-    if (mode === 'custom') {
-      wl = parseTickers(customText)
-      if (wl.length === 0) { window.alert('Enter at least one ticker (e.g. AAPL, MSFT, NVDA).'); return }
-    }
-    const st = await api.intradayStart(source, wl)
+    const wl = undefined   // watchlist comes from the liquidity gate, not the UI
+    const st = await api.intradayStart('live', wl)   // live feed only — replay is test-only
     setStatus(st); setPrices(st.prices || {}); openStream()
   }
-  async function stop() { setStatus(await api.intradayStop()); closeStream() }
   async function purge() {
     if (!window.confirm("Purge today's intraday cache? (Leads are kept.)")) return
     await api.intradayPurge(); refreshStatus()
@@ -81,41 +118,24 @@ export default function Live() {
 
   const running = status?.running
   const watchlist = status?.watchlist ?? []
+  const line = statusLine(status ?? null, leads.length)
 
   return (
     <div>
-      <PageHeader title="Live" subtitle="Real-time intraday leads on a watchlist — from the screener or your own list">
-        {!running && (
-          <select value={mode} onChange={(e) => setMode(e.target.value as 'screener' | 'custom')}
-            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700">
-            <option value="screener">From screener</option>
-            <option value="custom">Custom list</option>
-          </select>
-        )}
-        <select value={source} onChange={(e) => setSource(e.target.value as 'replay' | 'live')}
-          disabled={running} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700">
-          <option value="replay">Replay</option>
-          <option value="live">Live</option>
-        </select>
-        {running
-          ? <Button variant="secondary" onClick={stop}>Stop</Button>
-          : <Button onClick={start}>Start</Button>}
-        <Badge tone={running ? 'green' : 'gray'}>{running ? `streaming · ${status?.source}` : 'stopped'}</Badge>
+      <PageHeader title="Live" subtitle="Real-time intraday signals on the most liquid names">
+        {!running && status?.can_connect && <Button onClick={start}>Load intraday</Button>}
       </PageHeader>
 
-      {!running && mode === 'custom' && (
-        <div className="mb-6">
-          <label className="mb-1 block text-xs font-medium text-gray-500">
-            Tickers to stream (comma or space separated · up to {MAX_SYMBOLS})
-          </label>
-          <input
-            value={customText}
-            onChange={(e) => setCustomText(e.target.value)}
-            placeholder="AAPL, MSFT, NVDA, TSLA"
-            className="w-full rounded-lg border border-gray-300 px-4 py-2 text-sm uppercase focus:border-indigo-500 focus:outline-none"
-          />
+      <Card className="mb-4 px-4 py-3">
+        <div className="flex items-center gap-3">
+          <span className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${
+            line.tone === 'green' ? 'bg-green-500' : line.tone === 'amber' ? 'bg-amber-500' : 'bg-gray-300'}`} />
+          <div>
+            <div className="text-sm font-semibold text-gray-900">{line.text}</div>
+            {line.hint && <div className="mt-0.5 text-xs text-gray-500">{line.hint}</div>}
+          </div>
         </div>
-      )}
+      </Card>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1.2fr]">
         <Card className="overflow-hidden">
@@ -135,7 +155,7 @@ export default function Live() {
             )}
           </div>
           {watchlist.length === 0 ? (
-            <Empty message="Start streaming to seed the watchlist (from the screener, or your custom list)." />
+            <Empty message="The watchlist loads when you connect — the 25 most liquid common stocks." />
           ) : (
             <table className="w-full text-sm">
               <thead>
@@ -198,12 +218,6 @@ export default function Live() {
         </Card>
       </div>
 
-      {source === 'live' && !running && (
-        <p className="mt-4 text-xs text-amber-700">
-          Live mode streams during US hours incl. pre/post-market (4 am–8 pm ET). Off-hours, use Replay.
-          Note: in live mode, tickers added mid-stream re-subscribe on the next Start.
-        </p>
-      )}
     </div>
   )
 }

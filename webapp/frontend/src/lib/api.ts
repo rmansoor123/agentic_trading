@@ -231,6 +231,12 @@ export interface IntradayStatus {
   watchlist: string[]
   prices: Record<string, { price: number; vwap: number | null; day_volume: number }>
   leads: number
+  market_state: 'open' | 'before_open' | 'closed'
+  can_connect: boolean
+  next_open: string
+  late_start: boolean
+  open_anchored_signals_armed: boolean
+  stalled: boolean
 }
 
 export interface IntradayLead {

@@ -17,6 +17,8 @@ from barstore.intraday.state import IntradayState
 from barstore.intraday.signals import (SignalContext, SignalEngine, LevelCross,
                                        OpeningRangeBreakout, VWAPMomentum, VolumeSurge)
 from barstore.intraday.leads import IntradayLeadJournal
+from barstore.intraday.watchlist import select_watchlist
+from barstore.intraday.session import MarketState, market_state, is_late_start, next_open
 
 _CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config.yaml")
 
@@ -39,6 +41,8 @@ class IntradayService:
         self._prices: dict[str, dict] = {}
         self._subscribers: set[asyncio.Queue] = set()
         self._task: asyncio.Task | None = None
+        self.late_start = False              # connected after the opening range closed
+        self._last_tick_ts: float | None = None   # wall clock of the last tick received
 
     # ---- watchlist / context -------------------------------------------
     def _report_recs(self) -> dict[str, dict]:
@@ -52,10 +56,23 @@ class IntradayService:
         return {r["ticker"]: r for r in json.load(open(rep)).get("recommendations", [])}
 
     def _seed_watchlist(self, n: int) -> list[str]:
-        recs = self._report_recs()
-        buys = [r for r in recs.values() if r.get("direction") == "BUY"]
-        buys.sort(key=lambda r: -abs(r.get("score", 0.0)))
-        return [r["ticker"] for r in buys[:n]]
+        """Most-liquid common stocks. Deliberately independent of the daily score — see
+        barstore.intraday.watchlist for why."""
+        try:
+            sec = self.store._read_table("securities")[
+                ["ticker", "type", "market_cap"]]
+            leads_path = os.path.join(self.data_dir, "scored_leads.parquet")
+            import pandas as pd
+            liq = pd.read_parquet(leads_path)[["ticker", "dollar_volume", "current_price"]]
+            universe = sec.merge(liq, on="ticker", how="inner")
+        except Exception:                       # noqa: BLE001 — no universe → no watchlist
+            return []
+        g = self.intraday_cfg.get("universe", {}) or {}
+        return select_watchlist(
+            universe, n=n,
+            min_market_cap=float(g.get("min_market_cap", 300e6)),
+            min_dollar_volume=float(g.get("min_dollar_volume", 5e6)),
+            min_price=float(g.get("min_price", 5.0)))
 
     def _avg_daily_volume(self, ticker: str) -> float:
         bars = self.store._read_table("bars")
@@ -70,7 +87,8 @@ class IntradayService:
         r = recs.get(ticker, {})
         self._ctx[ticker] = SignalContext(
             entry=r.get("current_price"), stop=r.get("stop"), target=r.get("target"),
-            avg_daily_volume=self._avg_daily_volume(ticker), params=self.intraday_cfg)
+            avg_daily_volume=self._avg_daily_volume(ticker), params=self.intraday_cfg,
+            anchored_to_open=not self.late_start)
 
     # ---- lifecycle ------------------------------------------------------
     def _build_feed(self, source: str):
@@ -87,6 +105,9 @@ class IntradayService:
         if self.running:
             return self.status()
         self.source = source
+        orm = int(self.intraday_cfg.get("opening_range_minutes", 30))
+        self.late_start = is_late_start(_dt.datetime.now(_dt.timezone.utc), orm)
+        self._last_tick_ts = None
         n = int(self.intraday_cfg.get("watchlist_size", 25))
         self.watchlist = watchlist if watchlist is not None else self._seed_watchlist(n)
         recs = self._report_recs()
@@ -118,6 +139,7 @@ class IntradayService:
                 if st is None:
                     continue
                 st.update(tick)
+                self._last_tick_ts = _dt.datetime.now(_dt.timezone.utc).timestamp()
                 self._prices[tick.ticker] = {"price": tick.price, "vwap": st.vwap,
                                              "day_volume": st.day_volume}
                 for lead in self._engines[tick.ticker].on_tick(st, self._ctx[tick.ticker]):
@@ -146,10 +168,27 @@ class IntradayService:
                 pass
 
     # ---- reads / controls ----------------------------------------------
+    _STALL_SECONDS = 60.0
+
+    def _is_stalled(self) -> bool:
+        """Connected but silent — distinguishes a dead feed from a quiet one on screen."""
+        if not self.running or self._last_tick_ts is None:
+            return False
+        now = _dt.datetime.now(_dt.timezone.utc).timestamp()
+        return (now - self._last_tick_ts) > self._STALL_SECONDS
+
     def status(self) -> dict:
+        now = _dt.datetime.now(_dt.timezone.utc)
+        ms = market_state(now)
         return {"running": self.running, "source": self.source,
                 "watchlist": list(self.watchlist),
-                "prices": self._prices, "leads": len(self.journal.load())}
+                "prices": self._prices, "leads": len(self.journal.load()),
+                "market_state": ms.value,
+                "can_connect": ms is MarketState.OPEN,
+                "next_open": next_open(now).isoformat(),
+                "late_start": self.late_start,
+                "open_anchored_signals_armed": not self.late_start,
+                "stalled": self._is_stalled()}
 
     def set_watchlist(self, add: list[str] | None = None, remove: list[str] | None = None) -> dict:
         recs = self._report_recs()

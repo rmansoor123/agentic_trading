@@ -16,6 +16,10 @@ class SignalContext:
     target: float | None = None
     avg_daily_volume: float = 0.0
     params: dict = field(default_factory=dict)
+    # False when the session state was built from a mid-session connect. Signals anchored
+    # to the 09:30 open (opening range, volume pace) cannot be computed from partial state
+    # and stay disarmed rather than emitting values derived from the connect time.
+    anchored_to_open: bool = True
 
 
 class OpeningRangeBreakout:
@@ -23,7 +27,7 @@ class OpeningRangeBreakout:
         self._fired: set[str] = set()
 
     def check(self, state: IntradayState, ctx: SignalContext) -> Lead | None:
-        if not state.or_ready or state.last_price is None:
+        if not ctx.anchored_to_open or not state.or_ready or state.last_price is None:
             return None
         p, ts = state.last_price, state.last_ts
         snap = {"or_high": state.or_high, "or_low": state.or_low}
@@ -65,14 +69,26 @@ class VWAPMomentum:
     def __init__(self):
         self._prev_side: str | None = None
         self._mom_fired = False
+        self._crossings = 0
 
     def check(self, state: IntradayState, ctx: SignalContext) -> Lead | None:
         vwap, p, ts = state.vwap, state.last_price, state.last_ts
         if vwap is None or p is None:
             return None
-        side = "above" if p >= vwap else "below"
+        # Hysteresis: a side flip only registers once price is `band` beyond VWAP, so a
+        # price oscillating a few basis points across VWAP no longer emits a lead per tick.
+        band = float(ctx.params.get("vwap_band_pct", 0.002))
+        if p >= vwap * (1.0 + band):
+            side = "above"
+        elif p <= vwap * (1.0 - band):
+            side = "below"
+        else:
+            side = self._prev_side          # inside the band: no side change
         lead = None
-        if self._prev_side is not None and side != self._prev_side:
+        max_cross = int(ctx.params.get("vwap_max_crossings", 4))
+        if (self._prev_side is not None and side is not None
+                and side != self._prev_side and self._crossings < max_cross):
+            self._crossings += 1
             if side == "above":
                 lead = Lead(state.ticker, ts, "vwap", "long", p,
                             f"Reclaimed VWAP {vwap:.2f}", {"vwap": vwap})
@@ -96,7 +112,8 @@ class VolumeSurge:
         self._fired = False
 
     def check(self, state: IntradayState, ctx: SignalContext) -> Lead | None:
-        if self._fired or ctx.avg_daily_volume <= 0 or state.last_price is None:
+        if not ctx.anchored_to_open or self._fired or ctx.avg_daily_volume <= 0 \
+                or state.last_price is None:
             return None
         mult = ctx.params.get("volume_surge_mult", 2.0)
         elapsed = 0.0

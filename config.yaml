@@ -23,6 +23,17 @@ intraday:
   volume_surge_mult: 2.0
   watchlist_size: 25
   replay_speed: 600
+  # VWAP hysteresis: price must move this far past VWAP for a side flip to count, and
+  # at most this many crossings per session. Without both, a name oscillating around
+  # VWAP emits a lead per tick (2026-08-24: 255 vwap leads, most of them chop).
+  vwap_band_pct: 0.002
+  vwap_max_crossings: 4
+  # Watchlist gate — most-liquid common stocks. Excludes ETFs outright, which is what
+  # keeps leveraged/inverse products out of a single-name intraday watchlist.
+  universe:
+    min_market_cap: 300000000
+    min_dollar_volume: 5000000
+    min_price: 5
 indicators:
   rsi: {oversold: 30, overbought: 70}
   ma_cross: {band: 0.005}
