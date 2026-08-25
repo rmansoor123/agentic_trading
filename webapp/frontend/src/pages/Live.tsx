@@ -75,7 +75,7 @@ export default function Live() {
     }).catch(() => {})
   }, [])
 
-  useEffect(() => () => { esRef.current?.close(); esRef.current = null }, [])
+  useEffect(() => () => closeStream(), [])
 
   function openStream() {
     if (esRef.current) return

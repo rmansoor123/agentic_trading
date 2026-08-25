@@ -64,3 +64,33 @@ scoring:
     momentum: {horizons: [21, 63, 126]}
     rs_percentile: {window: 252, skip: 21}
     vol_vs_avg: {short: 20, long: 50}
+
+# Horizon-bucket leads (setup detection -> trade construction -> sizing -> gating).
+leads:
+  top_n: 25
+  risk:
+    # Set account_equity to size leads. Left null, leads still carry entry/stop/target
+    # and R:R but no share count — an invented account size would be worse than none.
+    account_equity: null
+    risk_per_trade_pct: 0.01     # 1% of equity risked per trade
+    max_position_pct: 0.20       # no single position above 20% of equity
+    max_positions: 10
+    max_per_sector: 3            # setups cluster; 10 correlated names is one position
+  buckets:
+    # Bucket 3 — micro-swing (3-10 days). PROVISIONAL thresholds: conventional trading
+    # numbers, not values measured against this store. Calibrate before acting on them.
+    3:
+      pullback_min: 0.03
+      pullback_max: 0.12
+      dryup_max: 0.90
+      contraction_max: 0.95
+      rsi_min: 35.0
+      rsi_max: 58.0
+      stop_atr_buffer: 0.25
+      min_risk_atr: 0.5
+      max_risk_atr: 3.0
+      swing_low_window: 10
+      high_window: 20
+      measured_move_mult: 1.0
+      min_rr: 1.5
+      max_reward_atr: 4.0

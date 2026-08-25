@@ -225,6 +225,53 @@ export interface IndicatorCatalogEntry {
 
 export interface ScreenResult { ticker: string; tally: IndicatorTally }
 
+export interface BucketInfo {
+  id: number
+  name: string
+  label: string
+  style: string
+  method: string
+  engine: string
+  lead_count: number
+  note: string
+}
+
+export interface BucketLead {
+  as_of: string
+  bucket: number
+  bucket_name: string
+  horizon_label: string
+  ticker: string
+  sector: string | null
+  setup: string
+  direction: string
+  strength: number
+  entry: number
+  stop: number
+  target: number
+  risk_per_share: number
+  reward_per_share: number
+  rr: number | null
+  risk_atr: number | null
+  reward_atr: number | null
+  shares: number | null
+  position_dollars: number | null
+  risk_dollars: number | null
+  risk_pct_of_equity: number | null
+  atr_pct: number | null
+  adr_pct: number | null
+  dollar_volume: number | null
+  market_cap: number | null
+  rationale: string
+}
+
+export interface BucketLeadsResponse {
+  as_of: string | null
+  total: number
+  leads: BucketLead[]
+  buckets: BucketInfo[]
+}
+
 export interface IntradayStatus {
   running: boolean
   source: string | null
@@ -259,6 +306,13 @@ export const api = {
   intradayStatus: () => get<IntradayStatus>('/intraday/status'),
   intradaySetWatchlist: (add: string[] = [], remove: string[] = []) =>
     post<{ watchlist: string[] }>('/intraday/watchlist', { add, remove }),
+  bucketLeads: (p: { bucket?: number; min_rr?: number; top_n?: number } = {}) => {
+    const q = new URLSearchParams()
+    if (p.bucket != null) q.set('bucket', String(p.bucket))
+    if (p.min_rr != null) q.set('min_rr', String(p.min_rr))
+    if (p.top_n != null) q.set('top_n', String(p.top_n))
+    return get<BucketLeadsResponse>(`/leads/buckets?${q}`)
+  },
   intradayLeads: () => get<IntradayLead[]>('/intraday/leads'),
   intradayPurge: () => post<{ purged: boolean; removed_buffer: boolean }>('/intraday/purge', {}),
   leads: (f: LeadFilters = {}) => get<LeadsResponse>('/leads' + leadsQuery(f)),

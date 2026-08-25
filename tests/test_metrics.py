@@ -98,3 +98,23 @@ class TestMissingData:
             {"date": [], "open": [], "high": [], "low": [], "close": [], "volume": []}))
         vals = M.compute(broken, ["clv", "rsi", "ret_1d"])
         assert set(vals) == {"clv", "rsi", "ret_1d"}
+
+
+class TestVendorSentinels:
+    """Missing fundamentals arrive as 0 rather than null for ratio fields."""
+
+    def test_zero_pe_is_treated_as_missing_not_as_infinitely_cheap(self):
+        vals = M.compute(_input(security={"pe": 0.0, "pb": 0.0, "ps": 0.0,
+                                          "peg": 0.0, "ev_ebitda": 0.0}),
+                         ["pe", "pb", "ps", "peg", "ev_ebitda"])
+        assert all(v is None for v in vals.values()), vals
+
+    def test_zero_dividend_yield_is_a_real_value(self):
+        """Most companies pay no dividend — that is a fact, not missing data."""
+        assert M.compute(_input(security={"dividend_yield": 0.0}),
+                         ["dividend_yield"])["dividend_yield"] == 0.0
+
+    def test_zero_and_negative_profitability_are_real_values(self):
+        vals = M.compute(_input(security={"roe": 0.0, "profit_margin": -0.15}),
+                         ["roe", "profit_margin"])
+        assert vals["roe"] == 0.0 and vals["profit_margin"] == -0.15

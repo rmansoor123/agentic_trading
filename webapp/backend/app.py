@@ -18,6 +18,7 @@ from service import EngineService, BadRequest
 from intraday_service import IntradayService
 from indicators_service import IndicatorsService
 from scoring_service import ScoringService
+from bucket_leads_service import BucketLeadsService
 
 
 def create_app(data_dir: str | None = None) -> FastAPI:
@@ -26,6 +27,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     intraday = IntradayService(data_dir)
     indicators = IndicatorsService(data_dir)
     scoring = ScoringService(data_dir)
+    bucket_leads = BucketLeadsService(data_dir)
     app = FastAPI(title="Agentic Trading — Web App", version="0.1.0")
 
     app.add_middleware(
@@ -91,6 +93,19 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.get("/api/sectors")
     def sectors():
         return svc.sectors_list()
+
+    @app.get("/api/buckets")
+    def bucket_list():
+        """Horizon buckets and how many leads each produced last night."""
+        return {"buckets": bucket_leads.buckets()}
+
+    @app.get("/api/leads/buckets")
+    def leads_by_bucket(bucket: int | None = None, sectors: str | None = None,
+                        min_rr: float = 0.0, top_n: int = 50):
+        """Nightly horizon-bucket leads, each a constructed trade (entry/stop/target)."""
+        sector_list = [s for s in sectors.split(",") if s] if sectors else None
+        return bucket_leads.leads(bucket=bucket, sectors=sector_list,
+                                  min_rr=min_rr, top_n=top_n)
 
     @app.get("/api/leads")
     def leads(as_of: str | None = None, mcap_min: float | None = None,

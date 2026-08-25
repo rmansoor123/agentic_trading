@@ -56,9 +56,20 @@ def _last(s: pd.Series) -> float | None:
     return float(s.iloc[-1]) if len(s) else None
 
 
+# Ratio metrics where zero is not a real value but a "missing" sentinel from the
+# vendor. 552 of 1,905 names carry pe == 0 with none negative, i.e. loss-makers are
+# stored as zero rather than null. Left as-is, a zero P/E reads as infinite earnings
+# yield and every loss-making company ranks as the cheapest stock in the universe.
+# Zero IS meaningful for dividend_yield (most companies pay none) and for
+# roe/profit_margin (a genuinely break-even company), so those are excluded.
+_ZERO_IS_MISSING = ("pe", "pb", "ps", "peg", "ev_ebitda")
+
+
 def _sec(m: MetricInput, key: str) -> float | None:
     v = m.security.get(key)
     if v is None or (isinstance(v, float) and pd.isna(v)):
+        return None
+    if key in _ZERO_IS_MISSING and float(v) == 0.0:
         return None
     return v
 
