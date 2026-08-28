@@ -63,6 +63,9 @@ METRIC_DOCS = {
                        "fantasy."},
     "ret_1d": {"label": "1-day return", "group": "short-horizon return",
                "what": "Close vs the prior close.", "why": "Bucket 2 input."},
+    "ret_2d": {"label": "2-day return", "group": "short-horizon return",
+               "what": "Close vs 2 bars ago.",
+               "why": "Bucket 2 input — the middle of the 1/2/3-day reversal window."},
     "ret_3d": {"label": "3-day return", "group": "short-horizon return",
                "what": "Close vs 3 bars ago.",
                "why": "The dip that an overnight bounce is buying. Measured: deeper is "
