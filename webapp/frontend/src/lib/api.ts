@@ -232,6 +232,13 @@ export interface GlossaryMetric {
   why: string
 }
 
+export interface GlossaryParam {
+  key: string
+  value: number | string | null
+  label: string
+  why: string
+}
+
 export interface GlossarySetup {
   name: string
   thesis: string
@@ -240,6 +247,7 @@ export interface GlossarySetup {
   construction: string
   calibration: string
   refine: string[]
+  params: GlossaryParam[]
 }
 
 export interface GlossaryBucket {
@@ -255,6 +263,7 @@ export interface GlossaryBucket {
   stop_atr: [number, number]
   metrics: string[]
   setups: GlossarySetup[]
+  params: GlossaryParam[]
   model: { categories: { name: string; weight: number
                          factors: { metric: string; orientation: number }[] }[] } | null
 }
@@ -273,6 +282,8 @@ export interface GlossaryResponse {
   pipeline: { step: string; what: string; why: string }[]
   composite: { what: string; how: string[]; refine: string[] }
   grid: number[]
+  risk: GlossaryParam[]
+  top_n: number | null
 }
 
 export interface BucketInfo {

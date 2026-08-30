@@ -15,7 +15,7 @@ import pandas as pd
 from barstore import horizons as H
 from glossary_docs import (METRIC_DOCS, SETUP_DOCS, PIPELINE_DOCS,
                            COMPOSITE_DOC, REFERENCE_LAYERS,
-                           REPRODUCE_COMMANDS)
+                           REPRODUCE_COMMANDS, PARAM_DOCS)
 
 
 class BucketLeadsService:
@@ -63,6 +63,30 @@ class BucketLeadsService:
         """Where every kind of information lives — the map, served rather than told."""
         return {"layers": REFERENCE_LAYERS, "commands": REPRODUCE_COMMANDS}
 
+    _CONFIG = os.path.join(os.path.dirname(__file__), "..", "..", "config.yaml")
+
+    def _live_config(self) -> dict:
+        """The leads block of config.yaml, read fresh on every request.
+
+        Thresholds are READ, never restated in the docs. An earlier version wrote them
+        into the gate prose by hand, so editing config.yaml silently made the page wrong.
+        """
+        import yaml
+        try:
+            with open(os.path.abspath(self._CONFIG)) as fh:
+                return yaml.safe_load(fh).get("leads", {}) or {}
+        except Exception:                                # noqa: BLE001
+            return {}
+
+    @staticmethod
+    def _params(values: dict) -> list[dict]:
+        """Config values joined to their explanations, in a stable order."""
+        out = []
+        for key, value in sorted(values.items()):
+            label, why = PARAM_DOCS.get(key, (key.replace("_", " "), ""))
+            out.append({"key": key, "value": value, "label": label, "why": why})
+        return out
+
     def glossary(self) -> dict:
         """Everything that goes into a lead, sourced from the registry itself.
 
@@ -70,6 +94,7 @@ class BucketLeadsService:
         the page cannot drift from what the nightly actually runs.
         """
         from barstore.scoring.horizon_models import MODEL_SPECS, DEFAULT_WEIGHTS
+        cfg = self._live_config()
         buckets = []
         for h in H.HORIZONS:
             entry = {
@@ -80,7 +105,17 @@ class BucketLeadsService:
                 "metrics": list(h.required_metrics()),
                 "setups": SETUP_DOCS.get(h.id, []),
                 "model": None,
+                "params": [],
             }
+            bucket_cfg = cfg.get("buckets", {}).get(h.id, {}) or {}
+            # composite buckets hold flat params; setup buckets nest them per setup
+            flat = {k: v for k, v in bucket_cfg.items() if not isinstance(v, dict)}
+            if flat:
+                entry["params"] = self._params(flat)
+            entry["setups"] = [
+                {**s_doc, "params": self._params(bucket_cfg.get(s_doc["name"], {}) or {})}
+                for s_doc in SETUP_DOCS.get(h.id, [])
+            ]
             if h.id in MODEL_SPECS:
                 cats: dict[str, list] = {}
                 for name, cat, orient in MODEL_SPECS[h.id]:
@@ -93,7 +128,9 @@ class BucketLeadsService:
             buckets.append(entry)
         return {"buckets": buckets, "metrics": METRIC_DOCS,
                 "pipeline": PIPELINE_DOCS, "composite": COMPOSITE_DOC,
-                "grid": list(H.MEASUREMENT_GRID)}
+                "grid": list(H.MEASUREMENT_GRID),
+                "risk": self._params(cfg.get("risk", {}) or {}),
+                "top_n": cfg.get("top_n")}
 
     def leads(self, bucket: int | None = None, sectors: list[str] | None = None,
               min_rr: float = 0.0, top_n: int = 50) -> dict:

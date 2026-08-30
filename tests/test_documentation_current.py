@@ -106,3 +106,71 @@ class TestFactorEvidenceIsSurfaced:
         for setups in SETUP_DOCS.values():
             for s in setups:
                 assert s.get("calibration"), f"{s['name']} has no measured finding shown"
+
+
+class TestThresholdsAreBoundToConfig:
+    """Displayed thresholds must come FROM config.yaml, not be restated beside it.
+
+    The page previously wrote values into the gate prose by hand, so editing
+    config.yaml silently made the documentation wrong. These guards make that
+    impossible: every configured parameter must have an explanation, and no
+    explanation may hard-code a value.
+    """
+
+    def _params(self):
+        cfg = _config()["leads"]
+        found = set(cfg.get("risk", {}))
+        for bucket, block in cfg.get("buckets", {}).items():
+            if not isinstance(block, dict):
+                continue
+            for k, v in block.items():
+                if isinstance(v, dict):
+                    found |= set(v)
+                else:
+                    found.add(k)
+        return found
+
+    def test_every_config_parameter_is_explained(self):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "webapp", "backend"))
+        from glossary_docs import PARAM_DOCS
+        missing = sorted(self._params() - set(PARAM_DOCS))
+        assert missing == [], f"config parameters with no explanation: {missing}"
+
+    def test_parameter_docs_do_not_hard_code_values(self):
+        """A doc that states a number will silently disagree the moment config changes.
+
+        Numbers ARE allowed when quoting a measurement ('folds chose 0.60'), which is a
+        historical fact rather than a claim about the current setting.
+        """
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "webapp", "backend"))
+        from glossary_docs import PARAM_DOCS
+        offenders = []
+        for key, (label, why) in PARAM_DOCS.items():
+            if re.search(r"\bis (currently )?(set to )?[\d.]+", why.lower()):
+                offenders.append(key)
+        assert offenders == [], f"docs assert a current value instead of reading it: {offenders}"
+
+    def test_glossary_serves_live_values(self):
+        """The endpoint must return the value that is actually in config.yaml."""
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "webapp", "backend"))
+        sys.path.insert(0, os.path.join(ROOT, "src"))
+        os.environ.setdefault("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
+        from bucket_leads_service import BucketLeadsService
+        g = BucketLeadsService(os.environ["BARSTORE_DATA_DIR"]).glossary()
+        b3 = next(b for b in g["buckets"] if b["id"] == 3)
+        served = {p["key"]: p["value"] for p in b3["setups"][0]["params"]}
+        expected = _config()["leads"]["buckets"][3]["pullback_in_uptrend"]
+        assert served == pytest.approx(expected) or served == expected
+
+    def test_risk_settings_are_served(self):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "webapp", "backend"))
+        sys.path.insert(0, os.path.join(ROOT, "src"))
+        os.environ.setdefault("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
+        from bucket_leads_service import BucketLeadsService
+        g = BucketLeadsService(os.environ["BARSTORE_DATA_DIR"]).glossary()
+        served = {p["key"] for p in g["risk"]}
+        assert served == set(_config()["leads"]["risk"])

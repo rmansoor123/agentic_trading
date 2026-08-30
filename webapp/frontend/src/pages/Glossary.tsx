@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { api, type GlossaryResponse, type GlossaryBucket } from '../lib/api'
+import { api, type GlossaryResponse, type GlossaryBucket,
+         type GlossaryParam } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { Card, PageHeader, Badge, Spinner, ErrorBanner } from '../components/ui'
 
@@ -78,6 +79,35 @@ function Markdown({ src }: { src: string }) {
   return <div>{out}</div>
 }
 
+/** Threshold values read live from config.yaml — never restated in the docs, so the
+ *  page cannot claim a value the system is not using. */
+function Params({ params }: { params: GlossaryParam[] }) {
+  if (!params.length) return null
+  return (
+    <div className="mt-3">
+      <div className="text-xs font-semibold text-gray-500">
+        Thresholds <span className="font-normal text-gray-400">— live from config.yaml</span>
+      </div>
+      <div className="mt-1 overflow-x-auto">
+        <table className="w-full text-xs">
+          <tbody>
+            {params.map((p) => (
+              <tr key={p.key} className="border-b border-gray-50 last:border-0">
+                <td className="py-1 pr-3 align-top font-mono text-[11px] text-indigo-700">{p.key}</td>
+                <td className="py-1 pr-3 align-top font-semibold text-gray-900">
+                  {p.value === null ? <span className="text-amber-700">not set</span> : String(p.value)}
+                </td>
+                <td className="py-1 pr-3 align-top text-gray-600">{p.label}</td>
+                <td className="py-1 align-top text-gray-500">{p.why}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mb-8">
@@ -145,6 +175,8 @@ function BucketDetail({ b, metrics }: { b: GlossaryBucket; metrics: GlossaryResp
 
                 <Measured text={s.calibration} />
 
+                <Params params={s.params} />
+
                 <div className="mt-3 text-xs font-semibold text-gray-500">How to refine it</div>
                 <ul className="mt-1 space-y-0.5">
                   {s.refine.map((r) => (
@@ -186,8 +218,13 @@ function BucketDetail({ b, metrics }: { b: GlossaryBucket; metrics: GlossaryResp
             <div className="mt-2 text-[11px] text-gray-400">
               ↑ higher is better · ↓ lower is better
             </div>
+            <Params params={b.params} />
           </Card>
         </Section>
+      )}
+
+      {b.params.length > 0 && b.setups.length === 0 && (
+        <Section title="Bucket parameters"><Card className="p-4"><Params params={b.params} /></Card></Section>
       )}
 
       <Section title={`Metrics used (${b.metrics.length})`}>
@@ -322,6 +359,15 @@ export default function Glossary() {
                   <li key={r} className="text-xs text-gray-600">→ {r}</li>
                 ))}
               </ul>
+            </Card>
+          </Section>
+
+          <Section title="Risk and portfolio settings">
+            <Card className="p-4">
+              <Params params={data.risk} />
+              <div className="mt-2 text-[11px] text-gray-400">
+                Publishing {data.top_n ?? '—'} leads per bucket.
+              </div>
             </Card>
           </Section>
 

@@ -385,3 +385,80 @@ REPRODUCE_COMMANDS = [
      "cmd": "BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_metrics.py && "
             "BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_leads.py"},
 ]
+
+
+# What each config parameter controls. The VALUE is never written here — it is read
+# from config.yaml at request time — so the page cannot drift from what actually runs.
+# An earlier version wrote thresholds into the gate prose by hand, which meant editing
+# config.yaml silently made the documentation wrong.
+PARAM_DOCS = {
+    # gates
+    "ret_3d_max":        ("3-day return ceiling", "The dip must be at least this deep. "
+                          "Measured monotonic: deeper is better out to -12%."),
+    "ret_1d_min":        ("1-day return floor", "Must be an up day."),
+    "rsi_max":           ("RSI ceiling", "Means opposite things by setup — an oversold "
+                          "requirement in a bounce, an exhaustion guard in a continuation. "
+                          "Namespaced per setup for exactly that reason."),
+    "rsi_min":           ("RSI floor", "Momentum cooled but not broken."),
+    "clv_max":           ("Close-location ceiling", "Closed weak — capitulation rather "
+                          "than an orderly drift. MEASURED: flat across its range, no edge."),
+    "clv_min":           ("Close-location floor", "Closed on the high."),
+    "pullback_min":      ("Minimum pullback", "A pullback must actually exist."),
+    "pullback_max":      ("Maximum pullback", "Deeper than this is a broken trend, not a dip."),
+    "dryup_max":         ("Volume dry-up ceiling", "Volume must be drying into the "
+                          "pullback. OOS-VALIDATED: all 5 folds chose 0.60."),
+    "contraction_max":   ("Range-contraction ceiling", "The range must be tightening. "
+                          "MEASURED unstable — folds split between 1.10 and 0.50."),
+    "pct_52w_min":       ("52-week range floor", "Near the highs. MEASURED: predictive at "
+                          "1-5 days but decays by 63d; folds preferred 0.50-0.70 over 0.85."),
+    "adx_min":           ("ADX floor", "Trending rather than chopping."),
+    "macd_min":          ("MACD floor", "Trend accelerating."),
+    "rs_spy_min":        ("Relative-strength floor", "Must OUTPERFORM the market — a name "
+                          "rising with it is beta, not momentum."),
+    "trend_template_min": ("Trend template", "Price above the 50/150/200-day MAs with the "
+                           "200 rising. Pass/fail."),
+    "mom_21_max":        ("21-day momentum ceiling", "Not already parabolic."),
+    "obv_min":           ("OBV slope floor", "Volume confirms the move."),
+    "min_atr_pct":       ("Minimum volatility", "Rejects names too quiet to deliver a "
+                          "tradeable move — one passed every base gate with a 0.14% ATR."),
+    # construction
+    "stop_atr_buffer":   ("Stop buffer", "ATR multiples below the structural level, so a "
+                          "stop is not sitting exactly on support."),
+    "max_stop_atr":      ("Stop-width cap", "A short-horizon trade cannot pay for a "
+                          "swing-sized stop; the tighter of structure and this is used."),
+    "target_atr":        ("Target distance", "In ATR, scaled to what the horizon can travel."),
+    "measured_move_mult": ("Measured-move multiple", "Target projects the prior high plus "
+                           "this multiple of the setup's own height."),
+    "max_reward_atr":    ("Reward ceiling", "Expected travel scales with ATR x sqrt(n). "
+                          "Without this an uncapped move priced a 25% objective on a "
+                          "3-10 day trade — a flattering R:R with an unreachable target."),
+    "swing_low_window":  ("Swing-low lookback", "Bars used to find the structural stop."),
+    "high_window":       ("High lookback", "Bars used to measure the pullback and target."),
+    # risk gates
+    "min_risk_atr":      ("Minimum stop width", "A stop this close to entry is noise, not risk."),
+    "max_risk_atr":      ("Maximum stop width", "Wider than this and the horizon cannot pay for it."),
+    "min_rr":            ("Minimum reward-to-risk", "Applied AFTER the reward cap, so a "
+                          "trade cannot buy its R:R with an unreachable target."),
+    # composite
+    "min_coverage":      ("Minimum factor coverage", "Below this a name is not ranked at "
+                          "all. Half the factors missing is missing DATA, not a weak "
+                          "signal — a gate, not a discount."),
+    "min_sector_size":   ("Minimum sector size", "Smaller sectors fall back to a global "
+                          "rank; two names in a sector would manufacture a +1 and a -1."),
+    "min_confidence":    ("Minimum confidence", "coverage x sqrt(agreement x breadth)."),
+    "stop_atr":          ("Stop distance", "From the bucket's own ATR band — no chart "
+                          "pattern supplies one for a composite lead."),
+    "reward_atr":        ("Target distance", "Widens with the holding period."),
+    # portfolio
+    "account_equity":    ("Account equity", "Unset by default. Leads carry entry/stop/"
+                          "target and R:R but no share count — an invented account size "
+                          "is worse than none."),
+    "risk_per_trade_pct": ("Risk per trade", "Fraction of equity risked if the stop is hit."),
+    "max_position_pct":  ("Position cap", "No single position above this share of equity, "
+                          "however tight the stop."),
+    "max_positions":     ("Concurrent position cap", ""),
+    "max_per_sector":    ("Per-sector cap", "Setups cluster — a market-wide pullback drops "
+                          "a whole sector into one bucket, and ten correlated positions is "
+                          "one position at ten times the size."),
+    "top_n":             ("Leads published per bucket", ""),
+}
