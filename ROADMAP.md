@@ -21,6 +21,31 @@ transparent algorithm/model code; same data + config → identical output).
 > in [`docs/DECISIONS.md`](docs/DECISIONS.md). Read that first to know WHY a number is
 > what it is. This file says what exists; that one says what we measured.**
 
+## Evidence ledger armed (2026-08-30) — the clock is running
+
+`scripts/update_ledger.py` runs nightly after `precompute_leads`. **116 leads journaled
+as of 2026-08-28**, 0 outcomes so far (no forward bars yet — correct, not a bug).
+
+| when | what you will have |
+|---|---|
+| next session | first outcomes on bucket-2 leads (1-3 day horizon) |
+| ~1 week | first closed trades, early hit rates |
+| ~1 month | bucket-level expectancy worth reading |
+| ~1 quarter | 63-day horizon filled, decay curves meaningful |
+
+Check with `BARSTORE_DATA_DIR=./data .venv/bin/python scripts/update_ledger.py` — it
+prints expectancy by bucket and return by horizon once trades close.
+
+**What the 2026-08-30 methodology work established.** Factor ICs are 0.005-0.023 with
+ICIR ~0.1, well below the 0.02-0.05 / 0.5 references. Sector+size neutralisation made
+things WORSE (helped 3 of 12 factors) — the signal is largely a sector/size effect.
+Regime conditioning looked transformative in-sample and kept exactly ONE of four factors
+under walk-forward, with the other three deriving the OPPOSITE sign out of sample. Two
+changes shipped that day were reverted the same day by their own validation.
+
+The lesson worth carrying: in-sample structure is easy to find, intuitively compelling,
+and mostly spurious. Nothing ships now without a purged split.
+
 ## Horizon-bucket lead platform (2026-08-24) — where to pick up
 
 Leads are now generated **per holding horizon**, nightly, and surfaced at `/horizons`.
