@@ -1,11 +1,17 @@
 """Regime-conditional factor orientation — pure, no IO.
 
-Measured 2026-08-30: every factor's IC spread ACROSS regimes exceeds its average IC,
-most by several times. `atr_pct` runs +0.031 in falling volatile markets and -0.025 in
-rising volatile ones; `pct_52w` runs +0.019 in calm uptrends and -0.030 in down/high.
-Averaging those to a single number is what made the factor library look like noise.
+Factor orientation can depend on market state rather than being a constant — but only
+where that dependence SURVIVES A WALK-FORWARD SPLIT.
 
-So orientation becomes a function of market state rather than a constant.
+In-sample every factor looked strongly regime-dependent: `atr_pct` measured +0.031 in
+falling volatile markets against -0.025 in rising volatile ones, spreads several times
+larger than the average IC. Fitting a table to that and validating it (2026-08-30,
+4 purged folds) kept exactly ONE of four factors. For the other three, every fold
+independently derived the OPPOSITE sign to the full-sample fit — the in-sample regime
+ICs were real but did not persist.
+
+That is the cautionary result this module exists to encode: strong in-sample regime
+structure is easy to find and mostly does not hold.
 
 Three rules keep this from becoming curve-fitting:
 
@@ -36,24 +42,23 @@ MIN_FLIP_IC = 0.02
 # Only factors with a measured spread >= MIN_FLIP_IC appear here; everything else keeps
 # the base orientation declared in MODEL_SPECS.
 REGIME_ORIENTATION: dict[str, dict[str, int]] = {
-    # IC: down/high +0.0307, up/high -0.0246, up/low +0.0123  (spread 0.055)
-    # High volatility outperforms when the market is falling and underperforms when it
-    # is rising — so the low-vol tilt is only correct in rising volatile markets.
-    "atr_pct": {"down/high": +1, "up/high": -1, "up/low": +1},
+    # WALK-FORWARD VALIDATED 2026-08-30 (scripts/validate_regimes.py, 4 purged folds).
+    # Out-of-sample |IC| 0.0077 fixed -> 0.0283 with regime orientation, better in 3 of
+    # 4 folds, and every fold's train-derived table agreed on the direction of each flip.
+    "ma_cross": {"down/high": -1, "up/high": +1, "up/low": -1},
 
-    # IC: down/high -0.0303, up/high -0.0048, up/low +0.0192  (spread 0.050)
-    # Proximity to 52-week highs pays in calm uptrends and is punished in falling
-    # volatile markets — the classic momentum crash.
-    "pct_52w": {"down/high": -1, "up/high": -1, "up/low": +1},
-
-    # IC: down/high -0.0335, up/high +0.0126, up/low -0.0039  (spread 0.046)
-    # Buying pullbacks works in rising markets and is actively harmful in falling
-    # volatile ones, which is what a trader would expect and what an unconditional
-    # model cannot express.
-    "pullback_20d": {"down/high": -1, "up/high": +1, "up/low": -1},
-
-    # IC: down/high -0.0153, up/high -0.0083, up/low +0.0166  (spread 0.032)
-    "ma_cross": {"down/high": -1, "up/high": -1, "up/low": +1},
+    # REMOVED after walk-forward validation:
+    #
+    #   atr_pct       fixed |IC| 0.0272 -> regime 0.0209, better in 0 of 4 folds
+    #   pct_52w       fixed |IC| 0.0084 -> regime 0.0114, better in 1 of 4
+    #   pullback_20d  fixed |IC| 0.0160 -> regime 0.0163, better in 1 of 4
+    #
+    # All three were fitted on the full five years and every fold independently derived
+    # the OPPOSITE sign to the one that fit was giving — atr_pct up/low came out -1 out
+    # of sample against the +1 the in-sample table asserted, and pct_52w up/high came out
+    # +1 against -1. The in-sample regime ICs were real; they simply did not persist,
+    # which is exactly what walk-forward exists to catch. These factors keep their base
+    # orientation until there is evidence that survives a split.
 }
 
 

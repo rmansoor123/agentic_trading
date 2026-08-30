@@ -39,6 +39,9 @@ Applied to every decision below.
 4. **Rank, do not z-score.** Outlier immunity by construction.
 5. **Record negative results.** A gate measured to add nothing is a finding, and it stays
    in this file and on the glossary page.
+7. **No regime-conditional behaviour without a walk-forward split.** The derived
+   table must agree across folds AND beat the fixed orientation out of sample. On
+   2026-08-30 all four candidate factors had stable tables and three still failed.
 6. **`n_dates`, not `n`.** 1,900 names on one date is closer to one observation than to
    1,900.
 
@@ -275,3 +278,50 @@ orientation, and is the obvious next step.
 **Caveat, stated plainly:** this is an in-sample fit. The regime ICs were measured on the
 same five years the table now encodes. It should be walk-forward validated — measure
 regime ICs on a training window, apply them to the test window — before being trusted.
+
+---
+
+## 2026-08-30 — Walk-forward validation of the regime table (MOSTLY REVERSED)
+
+**Evidence:** `scripts/validate_regimes.py`, 4 expanding folds, 21-day purge + 5-day
+embargo. Per fold: derive an orientation table from the TRAIN window only, apply it to
+the TEST window, and compare against the fixed base orientation.
+
+| factor | fixed \\|IC\\| | regime \\|IC\\| | better in | table stable? | verdict |
+|---|---|---|---|---|---|
+| `ma_cross` | 0.0077 | **0.0283** | 3/4 | yes | **VALIDATED** |
+| `atr_pct` | 0.0272 | 0.0209 | **0/4** | yes | **FAILED** |
+| `pullback_20d` | 0.0160 | 0.0163 | 1/4 | yes | **FAILED** |
+| `pct_52w` | 0.0084 | 0.0114 | 1/4 | yes | **FAILED** |
+
+**The important detail:** the folds were internally consistent — every fold derived the
+same table — but that table DISAGREED WITH THE FULL-SAMPLE FIT on sign:
+
+```
+                 walk-forward derived      shipped (in-sample)
+atr_pct          up/low  -1                up/low  +1
+pct_52w          up/high +1                up/high -1
+pullback_20d     up/low  +1                up/low  -1
+ma_cross         up/high +1, up/low -1     up/high -1, up/low +1
+```
+
+So the in-sample fit had three of four factors backwards. The regime ICs measured over
+five years were real; they simply did not persist out of sample.
+
+**Change:** `REGIME_ORIENTATION` reduced to `ma_cross` only, with the walk-forward
+signs. `atr_pct`, `pct_52w` and `pullback_20d` revert to fixed base orientation, and
+buckets 5–7 return to selecting lower-volatility names (median lead ATR back to
+2.66–3.02% from 4.72–5.16%).
+
+**What this cost and what it bought.** Two changes shipped earlier the same day are now
+known to have been wrong: adding `low_volatility` unconditionally, then flipping it by
+regime. Both were made on in-sample evidence and both were caught by the same
+validation discipline within hours. That is the process working, but it is also a
+reminder that in-sample regime structure is easy to find, intuitively compelling, and
+mostly spurious — the flips felt obviously right ("high-vol outperforms in a selloff")
+and three of four were not real.
+
+**Standing rule added:** no regime-conditional behaviour ships without a walk-forward
+split, and the derived table must agree across folds AND beat the fixed orientation
+out of sample. Agreement alone is not enough — all four factors had stable tables and
+three still failed.
