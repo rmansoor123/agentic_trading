@@ -14,7 +14,8 @@ import pandas as pd
 
 from barstore import horizons as H
 from glossary_docs import (METRIC_DOCS, SETUP_DOCS, PIPELINE_DOCS,
-                           COMPOSITE_DOC)
+                           COMPOSITE_DOC, REFERENCE_LAYERS,
+                           REPRODUCE_COMMANDS)
 
 
 class BucketLeadsService:
@@ -43,6 +44,24 @@ class BucketLeadsService:
                  "style": h.style, "method": h.method, "engine": h.engine,
                  "lead_count": int(counts.get(h.id, 0)), "note": h.note}
                 for h in H.HORIZONS]
+
+    def decisions(self) -> dict:
+        """The model decision log, served as markdown.
+
+        Read from docs/DECISIONS.md at request time rather than duplicated here, so the
+        page and the file cannot disagree — the whole point of the log is that it is the
+        one record of why a threshold is what it is.
+        """
+        path = os.path.join(os.path.dirname(__file__), "..", "..", "docs", "DECISIONS.md")
+        path = os.path.abspath(path)
+        if not os.path.exists(path):
+            return {"markdown": "", "error": "docs/DECISIONS.md not found"}
+        with open(path) as fh:
+            return {"markdown": fh.read(), "path": "docs/DECISIONS.md"}
+
+    def reference(self) -> dict:
+        """Where every kind of information lives — the map, served rather than told."""
+        return {"layers": REFERENCE_LAYERS, "commands": REPRODUCE_COMMANDS}
 
     def glossary(self) -> dict:
         """Everything that goes into a lead, sourced from the registry itself.

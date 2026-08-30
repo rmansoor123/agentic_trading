@@ -3,6 +3,81 @@ import { api, type GlossaryResponse, type GlossaryBucket } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { Card, PageHeader, Badge, Spinner, ErrorBanner } from '../components/ui'
 
+/** Minimal markdown -> JSX. Enough for the decision log: headings, tables, lists,
+ *  code fences and inline code. Not a general renderer. */
+function Markdown({ src }: { src: string }) {
+  const out: React.ReactNode[] = []
+  const lines = src.split('\n')
+  let i = 0
+  const inline = (t: string, k: number) => {
+    const parts = t.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).filter(Boolean)
+    return <span key={k}>{parts.map((p, j) =>
+      p.startsWith('`') ? <code key={j} className="rounded bg-gray-100 px-1 font-mono text-[11px] text-indigo-700">{p.slice(1, -1)}</code>
+      : p.startsWith('**') ? <strong key={j} className="font-semibold text-gray-900">{p.slice(2, -2)}</strong>
+      : <span key={j}>{p}</span>)}</span>
+  }
+  while (i < lines.length) {
+    const l = lines[i]
+    if (l.startsWith('```')) {
+      const buf: string[] = []
+      i++
+      while (i < lines.length && !lines[i].startsWith('```')) buf.push(lines[i++])
+      i++
+      out.push(<pre key={out.length} className="my-3 overflow-x-auto rounded-lg bg-gray-900 px-4 py-3 text-[11px] leading-relaxed text-gray-100">{buf.join('\n')}</pre>)
+      continue
+    }
+    if (l.startsWith('|')) {
+      const rows: string[][] = []
+      while (i < lines.length && lines[i].startsWith('|')) {
+        const cells = lines[i].split('|').slice(1, -1).map((c) => c.trim())
+        if (!cells.every((c) => /^-+$/.test(c.replace(/:/g, '')))) rows.push(cells)
+        i++
+      }
+      const [head, ...body] = rows
+      out.push(
+        <div key={out.length} className="my-3 overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead><tr className="border-b border-gray-200">
+              {head.map((h, j) => <th key={j} className="px-2 py-1.5 text-left font-semibold text-gray-600">{inline(h, j)}</th>)}
+            </tr></thead>
+            <tbody>{body.map((r, ri) => (
+              <tr key={ri} className="border-b border-gray-50">
+                {r.map((c, ci) => <td key={ci} className="px-2 py-1.5 align-top text-gray-700">{inline(c, ci)}</td>)}
+              </tr>))}
+            </tbody>
+          </table>
+        </div>)
+      continue
+    }
+    if (/^#{1,4} /.test(l)) {
+      const depth = l.match(/^#+/)![0].length
+      const text = l.replace(/^#+ /, '')
+      const cls = depth <= 2 ? 'mt-6 mb-2 text-sm font-bold text-gray-900'
+                : 'mt-4 mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500'
+      out.push(<div key={out.length} className={cls}>{inline(text, 0)}</div>)
+      i++; continue
+    }
+    if (/^[-*] /.test(l) || /^\d+\. /.test(l)) {
+      const items: string[] = []
+      while (i < lines.length && (/^[-*] /.test(lines[i]) || /^\d+\. /.test(lines[i]))) {
+        items.push(lines[i].replace(/^([-*]|\d+\.) /, '')); i++
+      }
+      out.push(<ul key={out.length} className="my-2 space-y-1">
+        {items.map((it, j) => <li key={j} className="text-xs leading-relaxed text-gray-700">· {inline(it, j)}</li>)}
+      </ul>)
+      continue
+    }
+    if (l.startsWith('> ')) {
+      out.push(<div key={out.length} className="my-2 border-l-2 border-indigo-300 bg-indigo-50/50 px-3 py-2 text-xs text-gray-700">{inline(l.slice(2), 0)}</div>)
+      i++; continue
+    }
+    if (l.trim() === '---') { out.push(<hr key={out.length} className="my-5 border-gray-200" />); i++; continue }
+    if (l.trim()) { out.push(<p key={out.length} className="my-2 text-xs leading-relaxed text-gray-700">{inline(l, 0)}</p>) }
+    i++
+  }
+  return <div>{out}</div>
+}
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mb-8">
@@ -149,8 +224,10 @@ function BucketDetail({ b, metrics }: { b: GlossaryBucket; metrics: GlossaryResp
 
 export default function Glossary() {
   const [bucket, setBucket] = useState<number>(3)
-  const [tab, setTab] = useState<'buckets' | 'pipeline'>('buckets')
+  const [tab, setTab] = useState<'reference' | 'buckets' | 'pipeline' | 'decisions'>('reference')
   const { data, loading, error } = useAsync(() => api.glossary(), [])
+  const { data: ref } = useAsync(() => api.reference(), [])
+  const { data: dec } = useAsync(() => api.decisions(), [])
 
   const active = data?.buckets.find((b) => b.id === bucket)
 
@@ -161,16 +238,53 @@ export default function Glossary() {
         subtitle="What goes into a lead, why it is there, and what the history says about it"
       />
 
-      <div className="mb-5 flex gap-2">
-        {(['buckets', 'pipeline'] as const).map((t) => (
+      <div className="mb-5 flex flex-wrap gap-2">
+        {([['reference', 'Where things live'],
+           ['buckets', 'Horizons, setups & metrics'],
+           ['pipeline', 'How a lead is made'],
+           ['decisions', 'Decision log']] as const).map(([t, label]) => (
           <button key={t} onClick={() => setTab(t)}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-medium capitalize ${
+            className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
               tab === t ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
                         : 'border-gray-200 bg-white text-gray-600'}`}>
-            {t === 'buckets' ? 'Horizons & setups' : 'How a lead is made'}
+            {label}
           </button>
         ))}
       </div>
+
+      {tab === 'reference' && ref && (
+        <>
+          <Section title="Where each kind of information lives">
+            <div className="space-y-2">
+              {ref.layers.map((l) => (
+                <Card key={l.what} className="px-4 py-3">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="text-sm font-semibold text-gray-900">{l.what}</span>
+                    <code className="rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[11px] text-indigo-700">{l.where}</code>
+                  </div>
+                  <div className="mt-1 text-xs leading-relaxed text-gray-600">{l.detail}</div>
+                </Card>
+              ))}
+            </div>
+          </Section>
+          <Section title="Reproduce any finding">
+            <div className="space-y-2">
+              {ref.commands.map((c) => (
+                <div key={c.label}>
+                  <div className="mb-1 text-xs font-medium text-gray-600">{c.label}</div>
+                  <pre className="overflow-x-auto rounded-lg bg-gray-900 px-3 py-2 text-[11px] text-gray-100">{c.cmd}</pre>
+                </div>
+              ))}
+            </div>
+          </Section>
+        </>
+      )}
+
+      {tab === 'decisions' && dec && (
+        <Card className="px-5 py-4">
+          {dec.error ? <ErrorBanner message={dec.error} /> : <Markdown src={dec.markdown} />}
+        </Card>
+      )}
 
       {loading && <Spinner />}
       {error && <ErrorBanner message={String(error)} />}

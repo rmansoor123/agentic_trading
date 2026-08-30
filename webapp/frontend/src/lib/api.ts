@@ -259,6 +259,14 @@ export interface GlossaryBucket {
                          factors: { metric: string; orientation: number }[] }[] } | null
 }
 
+export interface ReferenceLayer { what: string; where: string; detail: string }
+export interface ReproduceCommand { label: string; cmd: string }
+export interface ReferenceResponse {
+  layers: ReferenceLayer[]
+  commands: ReproduceCommand[]
+}
+export interface DecisionsResponse { markdown: string; path?: string; error?: string }
+
 export interface GlossaryResponse {
   buckets: GlossaryBucket[]
   metrics: Record<string, GlossaryMetric>
@@ -349,6 +357,8 @@ export const api = {
   intradaySetWatchlist: (add: string[] = [], remove: string[] = []) =>
     post<{ watchlist: string[] }>('/intraday/watchlist', { add, remove }),
   glossary: () => get<GlossaryResponse>('/glossary'),
+  reference: () => get<ReferenceResponse>('/reference'),
+  decisions: () => get<DecisionsResponse>('/decisions'),
   bucketLeads: (p: { bucket?: number; min_rr?: number; top_n?: number } = {}) => {
     const q = new URLSearchParams()
     if (p.bucket != null) q.set('bucket', String(p.bucket))

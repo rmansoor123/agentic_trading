@@ -336,3 +336,52 @@ COMPOSITE_DOC = {
         "Neutralise by size and beta as well as sector",
     ],
 }
+
+
+# Where each kind of information lives. Served so the map itself is in the URL rather
+# than something you have to be told.
+REFERENCE_LAYERS = [
+    {"what": "Why a threshold is the value it is",
+     "where": "Decisions tab (this page) / docs/DECISIONS.md",
+     "detail": "Every model change with the evidence behind it, append-only. Read this "
+               "first when a number looks arbitrary — if an entry has no evidence line, "
+               "it is a guess and says so."},
+    {"what": "What each metric means and why it is computed",
+     "where": "Metrics tab / webapp/backend/glossary_docs.py",
+     "detail": "All 51 metrics with what they are, why they are there, and what "
+               "measurement found — including the ones measured to add nothing."},
+    {"what": "What each setup looks for and how its trade is built",
+     "where": "Horizons tab / src/barstore/setups/",
+     "detail": "Gates, entry/stop/target construction, calibration result, and concrete "
+               "ways to refine it."},
+    {"what": "How a lead is produced, end to end",
+     "where": "Pipeline tab / src/barstore/leads.py",
+     "detail": "The eight steps from universe gate to published lead, each with the "
+               "reason it exists."},
+    {"what": "The horizon buckets themselves",
+     "where": "Horizons tab / src/barstore/horizons.py",
+     "detail": "Single source of truth: holding window in trading days, method, engine, "
+               "stop band, and the metrics each bucket requires."},
+    {"what": "The actual threshold values in force",
+     "where": "config.yaml",
+     "detail": "Every gate value, namespaced per setup, with the calibration finding in "
+               "a comment beside it."},
+    {"what": "What exists and what is planned",
+     "where": "ROADMAP.md",
+     "detail": "State snapshot and ordered next steps."},
+    {"what": "Today's leads",
+     "where": "Horizons page",
+     "detail": "Entry, stop, target, R:R and rationale per lead, by bucket."},
+]
+
+REPRODUCE_COMMANDS = [
+    {"label": "In-sample threshold sweeps",
+     "cmd": "BARSTORE_DATA_DIR=./data .venv/bin/python scripts/calibrate_setups.py 5"},
+    {"label": "Purged walk-forward validation",
+     "cmd": "BARSTORE_DATA_DIR=./data .venv/bin/python scripts/validate_setups.py 5"},
+    {"label": "Factor IC / decay / redundancy",
+     "cmd": "BARSTORE_DATA_DIR=./data .venv/bin/python scripts/evaluate_factors.py 5"},
+    {"label": "Rebuild metrics then leads",
+     "cmd": "BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_metrics.py && "
+            "BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_leads.py"},
+]

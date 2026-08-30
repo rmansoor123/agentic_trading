@@ -94,6 +94,16 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     def sectors():
         return svc.sectors_list()
 
+    @app.get("/api/decisions")
+    def decisions():
+        """Model decision log — every threshold change with its evidence."""
+        return bucket_leads.decisions()
+
+    @app.get("/api/reference")
+    def reference():
+        """Map of where each kind of documentation lives."""
+        return bucket_leads.reference()
+
     @app.get("/api/glossary")
     def glossary():
         """Buckets, setups, metrics and the lead pipeline, from the registry."""
