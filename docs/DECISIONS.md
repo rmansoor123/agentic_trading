@@ -325,3 +325,49 @@ and three of four were not real.
 split, and the derived table must agree across folds AND beat the fixed orientation
 out of sample. Agreement alone is not enough — all four factors had stable tables and
 three still failed.
+
+---
+
+## 2026-08-30 — Evidence ledger (SHIPPED)
+
+**What.** `src/barstore/ledger.py` plus `scripts/update_ledger.py`, wired into the
+nightly after `precompute_leads`. Every published lead is journaled the day it is
+published — before its outcome exists — and outcomes are stamped as bars arrive.
+
+**Why it is different from a backtest.** It cannot be overfitted. A backtest chooses
+what to test after seeing the data; the journal is append-only and written first.
+
+**Two evaluation methods, both recorded:**
+
+* **Horizon return** — enter next open, exit N bars later, at every point of the grid
+  (1/3/5/10/21/63) regardless of which bucket issued the lead. This lets the data say
+  where a signal actually works rather than assuming the horizon we filed it under.
+* **Trade simulation** — enter next open, exit on stop, target, or horizon, whichever
+  comes first. This is what the lead TOLD you to do, and its R-multiple is the number a
+  desk would quote. A lead can have a positive horizon return and still be a loss
+  because it was stopped out on day 2. Reporting only the first would flatter the system.
+
+**Conservative choices, made deliberately:**
+
+* A bar whose range spans BOTH stop and target is recorded as a **stop**. Daily bars
+  cannot say which came first, and assuming the target would flatter every result.
+* A stop already breached at the entry bar's **open** is recorded as `gap_through_stop`
+  at the open, not as a clean stop fill at its stated price — the trade never existed at
+  that level.
+* Still-running trades are `open` with a null R-multiple, never zero. Zero-filling would
+  drag every aggregate toward zero as the ledger grows, and hit rate would be computed
+  over unfinished bets.
+* Journaling is idempotent on `(as_of, ticker, bucket, setup)`, so a nightly that runs
+  twice cannot double-count.
+
+**Provenance.** Each row records the git SHA that produced it. Without that, "the setup
+stopped working" and "we changed the setup" are indistinguishable in hindsight — and
+this system has changed its thresholds four times in a week.
+
+**Status: 116 leads journaled, 0 outcomes.** Leads are `as_of 2026-08-28` and bars end
+the same day, so there are no forward bars yet — correctly reported as zero rather than
+invented. The first closed trades appear within days; bucket-level expectancy needs
+weeks, and the 63-day horizon needs a quarter.
+
+**This is the first thing in the system that can measure whether leads make money.**
+Everything before it measured how leads were constructed.

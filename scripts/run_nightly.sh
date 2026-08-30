@@ -15,6 +15,8 @@ echo "=== $(date) nightly start ===" >> "$LOG"
 .venv/bin/python scripts/precompute_metrics.py    >> "$LOG" 2>&1
 # horizon-bucket leads: setup detection -> trade construction -> sizing -> gating
 .venv/bin/python scripts/precompute_leads.py      >> "$LOG" 2>&1
+# evidence ledger: journal today's leads, stamp outcomes on older ones
+.venv/bin/python scripts/update_ledger.py         >> "$LOG" 2>&1
 .venv/bin/python scripts/precompute_scored_leads.py >> "$LOG" 2>&1
 # coverage guardrail: alert (non-fatal) if the store falls behind the authoritative
 # symbol list, so a gap like the RBLX/SNOW miss can never sit silent again.
