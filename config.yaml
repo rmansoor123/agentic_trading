@@ -188,9 +188,15 @@ leads:
       # says do NOT require proximity to 52-week highs. The gate is kept because it is
       # what makes this setup a BREAKOUT rather than a generic long, but it is now
       # known to be unsupported. Do not treat base_breakout leads as validated.
+      # FACTOR EVIDENCE 2026-08-30: pct_52w IS predictive (+0.0119 IC at 1d) but decays
+      # to +0.0030 by 63d — it is a SHORT-horizon factor, and this setup uses it at
+      # 10-30 days. The walk-forward had separately shown every fold preferring 0.50-0.70
+      # over 0.85. Loosened to 0.70, the higher of the two values the folds chose. Not
+      # removed: proximity to highs is what makes this a breakout rather than a generic
+      # long. See docs/DECISIONS.md.
       base_breakout:
         min_atr_pct: 0.01
-        pct_52w_min: 0.85
+        pct_52w_min: 0.70
         contraction_max: 0.85
         pullback_max: 0.05
         obv_min: 0.0

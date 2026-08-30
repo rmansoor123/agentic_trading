@@ -87,9 +87,14 @@ class TestScoreUniverse:
         assert out["T0"].score > out["T19"].score
 
     def test_missing_category_does_not_drag_the_score_to_zero(self):
-        """Dividing by TOTAL weight would penalise a name for data it never had."""
-        full = {"A": {n: 1.0 for n, _, _ in MODEL_SPECS[5]},
-                "B": {n: 0.0 for n, _, _ in MODEL_SPECS[5]}}
+        """Dividing by TOTAL weight would penalise a name for data it never had.
+
+        Values are set per ORIENTATION so ticker A ranks best on every factor: a flat
+        1.0 would make A the worst on any -1 factor (atr_pct), which tests orientation
+        rather than the missing-category arithmetic this is about.
+        """
+        full = {"A": {n: (1.0 if o > 0 else 0.0) for n, _, o in MODEL_SPECS[5]},
+                "B": {n: (0.0 if o > 0 else 1.0) for n, _, o in MODEL_SPECS[5]}}
         partial = {"A": {"mom_12_1": 1.0, "mom_63": 1.0, "mom_126": 1.0},
                    "B": {"mom_12_1": 0.0, "mom_63": 0.0, "mom_126": 0.0}}
         a_full = self._score(full)["A"].score

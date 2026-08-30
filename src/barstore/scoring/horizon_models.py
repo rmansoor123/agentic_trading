@@ -27,10 +27,17 @@ from dataclasses import dataclass, field
 MODEL_SPECS: dict[int, list[tuple[str, str, int]]] = {
     5: [  # position, 30-90d — classic cross-sectional factor horizon
         ("mom_12_1", "momentum", 1), ("mom_63", "momentum", 1), ("mom_126", "momentum", 1),
+        # `ma_cross` was here alongside `pct_52w`. Measured 2026-08-30: they correlate
+        # 0.77 cross-sectionally — both answer "how far up is this name" — so the
+        # category counted one signal twice. pct_52w retained (better IC); ma_cross cut.
         ("trend_template", "trend", 1), ("pct_52w", "trend", 1),
         ("rs_spy", "relative", 1), ("rs_sector", "relative", 1),
         ("roe", "quality", 1), ("profit_margin", "quality", 1), ("eps_growth", "quality", 1),
         ("analyst", "analyst", 1),
+        # Low-volatility anomaly. atr_pct has the largest and most consistent |IC| in
+        # the whole library (-0.023, stable across 1/5/21/63d) and was previously used
+        # only for position sizing — a signal we computed and discarded.
+        ("atr_pct", "low_volatility", -1),
     ],
     6: [  # extended, 90d-6mo — momentum plus quality and the first value tilt
         ("mom_126", "momentum", 1), ("mom_12_1", "momentum", 1),
@@ -39,6 +46,7 @@ MODEL_SPECS: dict[int, list[tuple[str, str, int]]] = {
         ("roe", "quality", 1), ("profit_margin", "quality", 1), ("eps_growth", "quality", 1),
         ("pe", "value", -1), ("pb", "value", -1),
         ("analyst", "analyst", 1),
+        ("atr_pct", "low_volatility", -1),
     ],
     7: [  # investment, 6mo+ — value and quality dominate; momentum decays out
         ("pe", "value", -1), ("pb", "value", -1), ("ps", "value", -1),
@@ -47,17 +55,23 @@ MODEL_SPECS: dict[int, list[tuple[str, str, int]]] = {
         ("dividend_yield", "income", 1),
         ("analyst", "analyst", 1),
         ("mom_126", "momentum", 1),
+        ("atr_pct", "low_volatility", -1),
     ],
 }
 
 # Categories whose raw values are dominated by sector membership.
 SECTOR_NEUTRAL_CATEGORIES = ("value", "quality")
 
+# Weights are a reasoned prior, NOT fitted to IC — estimated ICs are noisy and fitting
+# weights to them overfits fast. low_volatility enters at 0.5: it has the best measured
+# IC, but a single measurement on one window does not justify making it dominant.
 DEFAULT_WEIGHTS: dict[int, dict[str, float]] = {
-    5: {"momentum": 1.0, "trend": 1.0, "relative": 1.0, "quality": 0.5, "analyst": 0.5},
+    5: {"momentum": 1.0, "trend": 1.0, "relative": 1.0, "quality": 0.5, "analyst": 0.5,
+        "low_volatility": 0.5},
     6: {"momentum": 1.0, "trend": 0.5, "relative": 1.0, "quality": 1.0, "value": 0.5,
-        "analyst": 0.5},
-    7: {"value": 1.0, "quality": 1.0, "income": 0.5, "analyst": 0.5, "momentum": 0.5},
+        "analyst": 0.5, "low_volatility": 0.5},
+    7: {"value": 1.0, "quality": 1.0, "income": 0.5, "analyst": 0.5, "momentum": 0.5,
+        "low_volatility": 0.5},
 }
 
 

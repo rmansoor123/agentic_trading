@@ -56,7 +56,10 @@ METRIC_DOCS = {
                 "what": "Average true range over 14 days, as a fraction of price.",
                 "why": "The unit every threshold is expressed in. A 0.2% move means "
                        "something different on a quiet mega-cap than on a biotech; ATR "
-                       "makes thresholds portable across names."},
+                       "makes thresholds portable across names. MEASURED 2026-08-30: it "
+                       "is also the STRONGEST factor in the library — IC -0.023, stable "
+                       "across 1/5/21/63 days (the low-volatility anomaly). It was used "
+                       "only for sizing until then; now it is alpha in buckets 5-7."},
     "adr_pct": {"label": "Average daily range %", "group": "volatility",
                 "what": "Mean (high-low)/close over 20 days.",
                 "why": "Sets realistic targets — a 5% objective on a 1.5% ADR name is "
@@ -131,8 +134,12 @@ METRIC_DOCS = {
                        "why": "A single pass/fail trend qualifier."},
     "pct_52w": {"label": "52-week range position", "group": "position",
                 "what": "Where price sits between its 52-week low and high.",
-                "why": "MEASURED: over 2021-2026 higher values UNDERPERFORMED the gated "
-                       "universe at a 21-day horizon. Treat momentum-at-highs as unproven."},
+                "why": "MEASURED 2026-08-30: it IS predictive (+0.0119 IC at 1 day) but "
+                       "decays to +0.0030 by 63 days — a SHORT-horizon factor. The "
+                       "walk-forward separately showed every fold preferring 0.50-0.70 "
+                       "over the 0.85 base_breakout used at 10-30 days, so that gate was "
+                       "loosened to 0.70. Correlates 0.77 with ma_cross, so weighting "
+                       "both counted one signal twice; ma_cross was cut from bucket 5."},
     "swing_low_10": {"label": "10-day swing low", "group": "structure",
                      "what": "Lowest low of the last 10 bars.",
                      "why": "Where a structural stop belongs."},

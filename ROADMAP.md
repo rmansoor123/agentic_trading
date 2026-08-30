@@ -17,6 +17,10 @@ transparent algorithm/model code; same data + config → identical output).
 - ✅ **Real-time intraday leads (sub-project 10) BUILT** — feed abstraction (ReplayFeed + EODHD WebSocket), 4 signals, permanent leads journal, SSE Live page, human-gated purge. Verified end-to-end in **replay**; **live WebSocket confirmation pending a weekday market session**.
 - ✅ **Per-stock indicator system (sub-project 11) BUILT** — ~22 technical/fundamental/relative indicators per ticker, each flagged bullish/bearish/neutral via config thresholds (`indicators:` block), no composite score. Pure math in `src/barstore/indicators/` (technical, relative, flags catalog + `analyze`), precomputed to `data/indicators.parquet` by `IndicatorsService`, served via `/api/indicators/{ticker}|/screen|/catalog`, and surfaced on a new **Analyze** page (per-stock panel + tally + flag screening). Expanded stored fundamentals (pe/peg/pb/ps/ev_ebitda/profit_margin/roe/dividend_yield/eps/eps_est_next_year/analyst_target). Nightly precompute wired into `run_nightly.sh`; budget-bounded **weekly fundamentals refresh** (`run_weekly.sh` + launchd). Verified end-to-end on real data (technical/relative fire; fundamentals populate after the first weekly refresh).
 
+> **Every model decision — thresholds, factors, weights — is logged with its evidence
+> in [`docs/DECISIONS.md`](docs/DECISIONS.md). Read that first to know WHY a number is
+> what it is. This file says what exists; that one says what we measured.**
+
 ## Horizon-bucket lead platform (2026-08-24) — where to pick up
 
 Leads are now generated **per holding horizon**, nightly, and surfaced at `/horizons`.
