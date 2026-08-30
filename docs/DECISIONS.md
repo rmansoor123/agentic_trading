@@ -156,3 +156,80 @@ rather than removed, since it is what makes the setup a breakout at all.
 **Not done, deliberately:** no factor weights were fitted to IC. Estimated ICs are noisy
 and fitting weights to them is a fast route to overfitting; equal weight within a
 category remains the default until there is out-of-sample evidence for anything else.
+
+---
+
+## 2026-08-30 — Neutralization and regime conditioning
+
+Two questions the raw IC table could not answer: are the factors weak or merely
+contaminated by sector/size exposure, and does a factor with ~zero average IC actually
+work in one regime and fail in another?
+
+**Evidence:** `scripts/evaluate_factors_neutral.py`, 1,245 dates, 2.19M rows. Sector
+demeaned then log-market-cap regressed out, per date. Regimes from the benchmark's
+trailing 200-day MA and expanding-median realised vol — both computed only from data
+available at that date, guarded by a test that truncating the series cannot change
+earlier labels.
+
+### Question 1 — does neutralization help? NO.
+
+| | at 5d | at 21d |
+|---|---|---|
+| factors whose \|IC\| improved | 5 of 12 | 3 of 12 |
+| factors whose \|IC\| worsened | 7 of 12 | 9 of 12 |
+
+The clearest case is `atr_pct`, the strongest factor in the library: raw IC −0.0193 at
+21 days, neutralized **+0.0049** — it loses almost all its magnitude and flips sign.
+
+**Verdict:** the low-volatility effect this system was picking up is largely a
+SECTOR AND SIZE effect, not a stock-specific one. Neutralizing removes the exposure and
+the signal with it. The same holds for the short-horizon reversal factors, whose IC
+roughly halves.
+
+**Change: none.** Factors stay raw. Neutralization is the textbook step and it was worth
+measuring, but on this universe it destroys more signal than it cleans. Recorded so
+nobody re-derives it from first principles and applies it blind.
+
+**Caveat:** this says the factors' information is concentrated in sector/size tilts. That
+is a real finding about the signals, and it also means composite leads carry unintended
+macro exposure. It argues for portfolio-level exposure control rather than
+factor-level neutralization.
+
+### Question 2 — is any factor regime-dependent? STRONGLY YES.
+
+Neutralized IC at 21 days, split by market regime (595 up/low days, 400 up/high, 246
+down/high):
+
+| factor | down/high | up/high | up/low | spread |
+|---|---|---|---|---|
+| `atr_pct` | **+0.0307** | −0.0246 | +0.0123 | 0.0553 |
+| `pct_52w` | **−0.0303** | −0.0048 | +0.0192 | 0.0495 |
+| `pullback_20d` | **−0.0335** | +0.0126 | −0.0039 | 0.0461 |
+| `ma_cross` | −0.0153 | −0.0083 | +0.0166 | 0.0320 |
+| `ret_5d` | −0.0176 | +0.0111 | −0.0030 | 0.0287 |
+| `volume_dryup` | +0.0196 | +0.0056 | −0.0046 | 0.0242 |
+
+**Every factor's regime spread exceeds its average IC, most by several times.** These are
+not weak signals — they are CONDITIONAL signals whose conditions we have never used.
+
+Specific findings:
+
+* **`atr_pct` flips sign with the market.** In falling volatile markets high-ATR names
+  outperform (+0.031); in rising volatile markets they underperform (−0.025). Adding it
+  unconditionally as `low_volatility` on 2026-08-30 was therefore wrong on average — it
+  is right only in up markets.
+* **`pct_52w` reverses completely.** +0.0192 in calm uptrends, −0.0303 in falling
+  volatile markets. This finally explains the bucket-4 walk-forward failure: the test
+  window mixed regimes, so a genuinely conditional factor averaged to nothing.
+* **`pullback_20d` is the most regime-sensitive** (spread 0.046). Buying pullbacks works
+  in rising markets and is actively harmful in falling volatile ones — exactly what a
+  trader would expect, and exactly what an unconditional model cannot express.
+* **`volume_dryup`, the one OOS-validated gate, is the most stable** — positive in both
+  down/high and up/high. That it survived walk-forward while others did not now has an
+  explanation.
+
+**Change: none yet.** Acting on this means adding regime as an input to the models — a
+design change, not a threshold tweak. Recorded first; the next session decides the shape.
+
+**Note on `down/low`:** only 4 trading days in five years, so no IC is estimable there.
+Any regime scheme must handle that state without pretending to knowledge.
