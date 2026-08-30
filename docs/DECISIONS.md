@@ -233,3 +233,45 @@ design change, not a threshold tweak. Recorded first; the next session decides t
 
 **Note on `down/low`:** only 4 trading days in five years, so no IC is estimable there.
 Any regime scheme must handle that state without pretending to knowledge.
+
+---
+
+## 2026-08-30 — Regime-conditional factor orientation (SHIPPED)
+
+**Change:** factor orientation is now a function of market regime rather than a constant.
+`src/barstore/scoring/regime_specs.py` holds the table; `leads.py` resolves it per run.
+
+**Evidence:** the regime IC measurements in the entry above.
+
+| factor | down/high | up/high | up/low | measured IC |
+|---|---|---|---|---|
+| `atr_pct` | +1 | −1 | +1 | +0.0307 / −0.0246 / +0.0123 |
+| `pct_52w` | −1 | −1 | +1 | −0.0303 / −0.0048 / +0.0192 |
+| `pullback_20d` | −1 | +1 | −1 | −0.0335 / +0.0126 / −0.0039 |
+| `ma_cross` | −1 | −1 | +1 | −0.0153 / −0.0083 / +0.0166 |
+
+**Three rules constrain it**, so this does not become curve-fitting:
+
+1. A factor only flips where the measured IC difference reaches `MIN_FLIP_IC = 0.02` —
+   the size of an entire ordinary equity factor. Smaller differences are noise.
+2. Unmeasured or unknown regimes **fall back to the base orientation**, so behaviour is
+   unchanged where there is no evidence. `down/low` (4 trading days in five years) is
+   deliberately not modelled.
+3. Orientation is +1 or −1 only. A 0 would silently drop the factor and change the
+   composite's denominator; suppression is a separate decision for the setup layer.
+
+**Effect, verified on 2026-08-28 data (regime `up/low`):** buckets 5–7 median lead ATR
+moved from 2.66–3.02% to 4.72–5.16%. The `atr_pct` flip reversed the selection, which is
+what the evidence said should happen — and confirms that adding `low_volatility`
+unconditionally earlier the same day was wrong on average.
+
+Every lead now carries its regime, and the rationale states which flips were applied.
+
+**NOT yet done:** regime-gating the SETUPS. `pullback_in_uptrend` has IC −0.034 in
+down/high, so buying pullbacks there is actively harmful and the setup should probably
+not publish in that regime at all. That is a suppression decision, separate from
+orientation, and is the obvious next step.
+
+**Caveat, stated plainly:** this is an in-sample fit. The regime ICs were measured on the
+same five years the table now encodes. It should be walk-forward validated — measure
+regime ICs on a training window, apply them to the test window — before being trusted.

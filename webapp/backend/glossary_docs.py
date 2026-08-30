@@ -308,6 +308,36 @@ SETUP_DOCS = {
     ],
 }
 
+REGIME_DOC = {
+    "what": "Factor orientation depends on the market regime, not on a fixed sign.",
+    "why": "Measured 2026-08-30: every factor's IC spread ACROSS regimes exceeds its "
+           "average IC, most by several times. atr_pct runs +0.031 in falling volatile "
+           "markets and -0.025 in rising volatile ones; pct_52w runs +0.019 in calm "
+           "uptrends and -0.030 in down/high. Averaging those to one number is what made "
+           "the factor library look like noise — the signals are CONDITIONAL, not weak.",
+    "rules": [
+        "Regime is trend (price vs the 200-day MA) crossed with volatility (realised vol "
+        "vs its expanding median). Both use only data available at that date.",
+        "A factor only flips where the measured IC difference is at least 0.02 — the size "
+        "of an entire ordinary equity factor. Smaller differences are noise.",
+        "Unmeasured or unknown regimes fall back to the base orientation, so behaviour is "
+        "unchanged where there is no evidence. down/low occurred on 4 trading days in "
+        "five years and is deliberately not modelled.",
+        "Orientation is +1 or -1 only. A 0 would silently drop the factor and change the "
+        "composite's denominator; suppression is a separate decision.",
+    ],
+    "table": [
+        {"factor": "atr_pct", "down/high": "+1", "up/high": "-1", "up/low": "+1",
+         "evidence": "IC +0.0307 / -0.0246 / +0.0123 (spread 0.055)"},
+        {"factor": "pct_52w", "down/high": "-1", "up/high": "-1", "up/low": "+1",
+         "evidence": "IC -0.0303 / -0.0048 / +0.0192 (spread 0.050)"},
+        {"factor": "pullback_20d", "down/high": "-1", "up/high": "+1", "up/low": "-1",
+         "evidence": "IC -0.0335 / +0.0126 / -0.0039 (spread 0.046)"},
+        {"factor": "ma_cross", "down/high": "-1", "up/high": "-1", "up/low": "+1",
+         "evidence": "IC -0.0153 / -0.0083 / +0.0166 (spread 0.032)"},
+    ],
+}
+
 COMPOSITE_DOC = {
     "what": "Buckets 5-7 rank the whole gated universe rather than matching a pattern.",
     "how": [

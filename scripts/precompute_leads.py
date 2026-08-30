@@ -22,6 +22,7 @@ from barstore.setups.swing import (MomentumContinuation,     # noqa: E402
 from barstore.scoring.horizon_models import (MODEL_SPECS,    # noqa: E402
                                              DEFAULT_WEIGHTS)
 from barstore.store.barstore import BarStore              # noqa: E402
+from barstore.neutralize import classify_regimes         # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CONFIG = os.path.join(ROOT, "config.yaml")
@@ -72,12 +73,23 @@ def main() -> int:
             .groupby("ticker", sort=False).tail(_HISTORY_BARS))
     by_ticker = {t: g.reset_index(drop=True) for t, g in bars.groupby("ticker", sort=False)}
 
+    # Today's market state decides conditional factor orientations.
+    regime = None
+    try:
+        bench = store.benchmark("0000-01-01", "9999-12-31", as_of="9999-12-31")
+        if not bench.empty:
+            r = classify_regimes(bench)
+            regime = str(r.iloc[-1]["regime"])
+            print(f"market regime: {regime}  (as of {r.iloc[-1]['date']})")
+    except Exception as e:                                   # noqa: BLE001
+        print(f"regime unavailable ({e}) — using base orientations")
+
     print(f"scanning {len(metrics)} tickers: "
           f"{sum(len(v) for v in SETUPS_BY_BUCKET.values())} setups, "
           f"{len(MODELS_BY_BUCKET)} composite models...")
     df = generate(metrics, by_ticker, SETUPS_BY_BUCKET, params_by_bucket, budget,
                   as_of=as_of, top_n=int(leads_cfg.get("top_n", 25)),
-                  models_by_bucket=MODELS_BY_BUCKET)
+                  models_by_bucket=MODELS_BY_BUCKET, regime=regime)
 
     out = os.path.join(data_dir, "leads_by_bucket.parquet")
     df.to_parquet(out, index=False)

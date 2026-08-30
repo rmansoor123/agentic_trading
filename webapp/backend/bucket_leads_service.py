@@ -15,7 +15,8 @@ import pandas as pd
 from barstore import horizons as H
 from glossary_docs import (METRIC_DOCS, SETUP_DOCS, PIPELINE_DOCS,
                            COMPOSITE_DOC, REFERENCE_LAYERS,
-                           REPRODUCE_COMMANDS, PARAM_DOCS)
+                           REPRODUCE_COMMANDS, PARAM_DOCS,
+                           REGIME_DOC)
 
 
 class BucketLeadsService:
@@ -127,7 +128,7 @@ class BucketLeadsService:
                 }
             buckets.append(entry)
         return {"buckets": buckets, "metrics": METRIC_DOCS,
-                "pipeline": PIPELINE_DOCS, "composite": COMPOSITE_DOC,
+                "pipeline": PIPELINE_DOCS, "composite": COMPOSITE_DOC, "regime": REGIME_DOC,
                 "grid": list(H.MEASUREMENT_GRID),
                 "risk": self._params(cfg.get("risk", {}) or {}),
                 "top_n": cfg.get("top_n")}

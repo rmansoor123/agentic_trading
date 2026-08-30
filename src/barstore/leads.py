@@ -23,10 +23,11 @@ import pandas as pd
 
 from . import horizons as H
 from .scoring.horizon_models import score_universe
+from .scoring.regime_specs import spec_for_regime, applied_flips
 from .setups.base import SetupContext, SetupMatch, TradePlan
 
 LEAD_COLUMNS = [
-    "as_of", "bucket", "bucket_name", "horizon_label", "ticker", "sector",
+    "as_of", "regime", "bucket", "bucket_name", "horizon_label", "ticker", "sector",
     "setup", "direction", "strength", "entry", "stop", "target",
     "risk_per_share", "reward_per_share", "rr", "risk_atr", "reward_atr",
     "shares", "position_dollars", "risk_dollars", "risk_pct_of_equity",
@@ -82,6 +83,7 @@ def _row(match: SetupMatch, row: pd.Series, horizon: H.Horizon,
     atr = float(row.get("atr_pct") or 0.0) * float(row.get("close") or 0.0)
     return {
         "as_of": as_of,
+        "regime": match.detail.get("regime"),
         "bucket": horizon.id, "bucket_name": horizon.name,
         "horizon_label": horizon.label,
         "ticker": row["ticker"], "sector": row.get("sector"),
@@ -121,7 +123,7 @@ def _apply_caps(df: pd.DataFrame, budget: RiskBudget, top_n: int) -> pd.DataFram
 
 def _composite_leads(metrics: pd.DataFrame, horizon: H.Horizon, spec: list,
                      weights: dict, params: dict, budget: RiskBudget,
-                     as_of: str, top_n: int) -> pd.DataFrame:
+                     as_of: str, top_n: int, regime: str | None = None) -> pd.DataFrame:
     """Rank the universe under a bucket's model, then construct a trade for the top N.
 
     Trade construction differs from a setup: there is no chart pattern supplying an
@@ -135,6 +137,11 @@ def _composite_leads(metrics: pd.DataFrame, horizon: H.Horizon, spec: list,
               for _, r in metrics.iterrows()}
     sectors = {r["ticker"]: r.get("sector") for _, r in metrics.iterrows()}
 
+    # Orientations resolved for today's market state. Measured 2026-08-30: every
+    # factor's IC spread across regimes exceeds its average IC, so a fixed orientation
+    # averages a +0.03 and a -0.03 to nothing. Unmeasured or unknown regimes fall back
+    # to the base spec, so behaviour is unchanged where there is no evidence.
+    spec = spec_for_regime(spec, regime)
     scored = score_universe(matrix, spec, weights, sectors=sectors,
                             min_sector_size=int(params.get("min_sector_size", 10)),
                             min_coverage=float(params.get("min_coverage", 0.5)))
@@ -173,9 +180,14 @@ def _composite_leads(metrics: pd.DataFrame, horizon: H.Horizon, spec: list,
                      f"{res.coverage * 100:.0f}% covered",
                      "top factors: " + ", ".join(f"{k} {v:+.2f}" for k, v in top),
                      f"stop {stop_mult:.1f} ATR / target {reward_mult:.1f} ATR — "
-                     f"sized to a {horizon.label} hold"],
+                     f"sized to a {horizon.label} hold"]
+                    + ([f"regime {regime}: "
+                        + ", ".join(f"{k} {'+' if v > 0 else '-'}"
+                                    for k, v in applied_flips(regime).items())]
+                       if applied_flips(regime) else []),
             plan=plan,
             detail={"risk_atr": stop_mult, "reward_atr": reward_mult, "rr": plan.rr,
+                    "regime": regime,
                     "confidence": res.confidence, "coverage": res.coverage,
                     "agreement": res.agreement, "breadth": res.breadth,
                     "category_scores": res.category_scores},
@@ -189,13 +201,14 @@ def _composite_leads(metrics: pd.DataFrame, horizon: H.Horizon, spec: list,
 def generate(metrics: pd.DataFrame, bars_by_ticker: dict, setups_by_bucket: dict,
              params_by_bucket: dict, budget: RiskBudget,
              as_of: str, top_n: int = 25,
-             models_by_bucket: dict | None = None) -> pd.DataFrame:
+             models_by_bucket: dict | None = None,
+             regime: str | None = None) -> pd.DataFrame:
     """Run every bucket's setups and composite models, and return ranked leads."""
     out = []
     for bucket_id, (spec, weights) in (models_by_bucket or {}).items():
         out.append(_composite_leads(metrics, H.get(bucket_id), spec, weights,
                                     params_by_bucket.get(bucket_id, {}), budget,
-                                    as_of, top_n))
+                                    as_of, top_n, regime=regime))
     for bucket_id, setups in setups_by_bucket.items():
         horizon = H.get(bucket_id)
         params = params_by_bucket.get(bucket_id, {})
