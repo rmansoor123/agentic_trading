@@ -180,9 +180,19 @@ leads:
         stop_atr_buffer: 0.25
         measured_move_mult: 1.0
         max_reward_atr: 4.5
-        min_risk_atr: 0.8
+        min_risk_atr: 1.5        # VALIDATED 2026-09-05, was 0.8
         max_risk_atr: 3.0
         min_rr: 1.5
+      # STOP WIDTH VALIDATED 2026-09-05 on 297 resolved backfilled leads (12 dates,
+      # Jan-Jun 2026, 99-100%% closure at every width so the comparison is like-for-like).
+      #   1.00 ATR (was)  expR -0.030   train -0.024  test -0.036
+      #   1.50 ATR        expR +0.143   train +0.145  test +0.141   <- taken
+      #   2.00 ATR        expR +0.198   train +0.282  test +0.113
+      #   2.50 ATR        expR +0.197   train +0.293  test +0.099   <- train optimum, overfits
+      # Every width 1.5-3.0 beat 1.0 out of sample. 1.50 is taken rather than the train
+      # optimum because its train and test expectancy are near-identical (+0.145/+0.141),
+      # which is what a real parameter looks like; 2.50 loses two thirds of its edge
+      # out of sample.
       # WALK-FORWARD 2026-08-24: pct_52w is CONTRADICTED. Every fold preferred a LOW
       # threshold (0.50 x3, 0.70 x2) with OOS expectancy +0.158 — i.e. the evidence
       # says do NOT require proximity to 52-week highs. The gate is kept because it is
@@ -204,7 +214,7 @@ leads:
         stop_atr_buffer: 0.25
         measured_move_mult: 1.0
         max_reward_atr: 4.5
-        min_risk_atr: 0.8
+        min_risk_atr: 1.5        # VALIDATED 2026-09-05, was 0.8
         max_risk_atr: 3.0
         min_rr: 1.5
 

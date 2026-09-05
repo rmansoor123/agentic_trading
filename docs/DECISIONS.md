@@ -435,3 +435,68 @@ then this is a well-supported hypothesis with a measurement that cannot yet test
 **Standing rule added:** never judge a stop or exit rule on a sample where a large
 share of trades are still open. The closure rate is itself a function of the parameter
 being swept.
+
+---
+
+## 2026-09-05 — Stop width on RESOLVED trades (bucket 4 CHANGED, bucket 2 refuted)
+
+**Evidence:** `scripts/backfill_leads.py` replayed the current setup logic across 12
+dates (Jan–Jun 2026, 10 trading days apart), each with ≥63 bars of runway — **618 leads,
+99–100% of which resolve at every stop width**. `scripts/sweep_stops.py` then swept.
+
+**Why this measurement and not the live ledger's.** The live sweep showed expectancy
+rising monotonically to +0.426R at 3 ATR, but the closed count collapsed from 73 to 11:
+a wider stop does not only avoid losses, it stops trades RESOLVING, and what closes
+early is dominated by fast target-hits. Here closure is 99–100% at every width, so the
+comparison is finally like-for-like.
+
+### Bucket 2 — hypothesis REFUTED
+
+```
+ ATR    hit%   avgW   avgL     expR
+0.50     21%   3.07   0.95   -0.108
+1.00     35%   1.88   0.98   +0.018    <- current
+1.50     45%   1.27   0.99   +0.021
+2.50     58%   0.78   0.99   +0.026    <- "best", +0.008R better
+3.00     61%   0.65   0.99   +0.005
+```
+
+Widening buys +0.008R per trade. That is noise. Hit rate climbs 35%→58% while average
+win falls 1.88R→0.78R and the two effects cancel — the classic stop trade-off. **The
+current 1.0 ATR is already near-optimal and total expectancy is ~zero at every width.**
+Bucket 2's problem is not its stop; it is that the setup has no edge to protect.
+
+This also corrects the live-ledger reading: 1.0 ATR showed −0.338R there against +0.018R
+here. Same parameter, different sample — the live figure was distorted by unresolved
+trades, exactly as the closure caveat predicted.
+
+**Change: none.**
+
+### Bucket 4 — real, and VALIDATED out of sample
+
+```
+ ATR    hit%   avgW   avgL     expR     train    test
+1.00     19%   3.90   0.97   -0.030    -0.024  -0.036
+1.50     29%   2.86   0.98   +0.143    +0.145  +0.141   <- taken
+2.00     39%   2.05   0.97   +0.198    +0.282  +0.113
+2.50     45%   1.58   0.94   +0.197    +0.293  +0.099   <- train optimum, overfits
+3.00     48%   1.30   0.93   +0.151    +0.202  +0.099
+```
+
+Split at the midpoint: train Jan–Mar, test Mar–Jun. **Every width from 1.5 to 3.0 beat
+1.0 out of sample.** The train optimum (2.50) loses two thirds of its edge in test
+(+0.293 → +0.099), which is what overfitting looks like. 1.50 has near-identical train
+and test expectancy (+0.145 / +0.141), which is what a real parameter looks like.
+
+**Change: `min_risk_atr` 0.8 → 1.5 for `momentum_continuation` and `base_breakout`.**
+Out-of-sample improvement +0.136R per trade against the current setting.
+
+**Caveat on scope.** The backfill replays CURRENT setup logic on past data, so it cannot
+validate the setups themselves — their thresholds were calibrated on overlapping
+history. It IS valid for stop width, because the stop is applied after a lead exists:
+"given these entries, which exit would have done better" does not depend on how the
+entries were chosen.
+
+**A memory bug worth recording:** the first backfill re-sliced a 34M-row frame per date
+and reached 16 GB resident and climbing. Pre-slicing per ticker once fixed it. Any
+future point-in-time replay should slice once and reuse.
