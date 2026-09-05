@@ -241,6 +241,13 @@ export interface ResearchComposite {
   categories?: Record<string, number>
   top_factors?: { factor: string; value: number }[]
 }
+export interface ResearchLevels {
+  bucket: number; horizon: string
+  entry: number; stop: number; target: number
+  rr: number | null; risk_pct: number; risk_atr: number; reward_atr: number
+  stop_basis: string; target_basis: string; warning: string | null
+}
+
 export interface ResearchReport {
   ticker: string
   in_universe: boolean
@@ -259,6 +266,7 @@ export interface ResearchReport {
     rr: number | null; risk_atr: number | null; reward_atr: number | null
     shares: number | null; risk_dollars: number | null; rationale: string
   }[]
+  levels: ResearchLevels[]
   setups: ResearchSetup[]
   composites: ResearchComposite[]
   metrics: Record<string, number | string | null>

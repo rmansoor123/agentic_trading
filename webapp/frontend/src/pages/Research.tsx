@@ -133,6 +133,79 @@ export default function Research() {
             </div>
           )}
 
+          {/* potential levels — shown whether or not anything matched */}
+          {report.levels.length > 0 && (
+            <div>
+              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-500">
+                Potential trading levels
+              </h2>
+              <Card className="p-4">
+                {!report.is_lead && (
+                  <div className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <span className="font-semibold">No setup matched this name.</span>{' '}
+                    These are where a stop and target would sit if you took the trade —
+                    derived from structure and volatility, not a recommendation.
+                  </div>
+                )}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-gray-200 text-left text-gray-500">
+                        <th className="py-1.5 pr-3 font-medium">horizon</th>
+                        <th className="py-1.5 pr-3 font-medium">entry</th>
+                        <th className="py-1.5 pr-3 font-medium">stop</th>
+                        <th className="py-1.5 pr-3 font-medium">target</th>
+                        <th className="py-1.5 pr-3 font-medium">R:R</th>
+                        <th className="py-1.5 pr-3 font-medium">risk</th>
+                        <th className="py-1.5 font-medium">from</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {report.levels.map((l) => (
+                        <tr key={l.bucket} className="border-b border-gray-50 last:border-0">
+                          <td className="py-1.5 pr-3 text-gray-700">{l.horizon}</td>
+                          <td className="py-1.5 pr-3 font-medium">{usd(l.entry, 2)}</td>
+                          <td className="py-1.5 pr-3 font-medium text-red-600">{usd(l.stop, 2)}</td>
+                          <td className="py-1.5 pr-3 font-medium text-green-700">{usd(l.target, 2)}</td>
+                          <td className={`py-1.5 pr-3 font-medium ${
+                            (l.rr ?? 0) >= 2 ? 'text-green-700'
+                              : (l.rr ?? 0) < 1 ? 'text-red-600' : 'text-gray-700'}`}>
+                            {l.rr?.toFixed(2) ?? '—'}
+                          </td>
+                          <td className={`py-1.5 pr-3 ${
+                            l.risk_pct > 0.15 ? 'text-amber-700 font-medium' : 'text-gray-600'}`}>
+                            {pct(l.risk_pct, 1)}
+                          </td>
+                          <td className="py-1.5 text-[11px] text-gray-400">
+                            {l.stop_basis === 'swing_low' ? 'swing low' : 'ATR band'}
+                            {' / '}
+                            {l.target_basis === 'resistance' ? '20d high' : 'horizon cap'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {report.levels.some((l) => l.warning) && (
+                  <ul className="mt-3 space-y-1">
+                    {report.levels.filter((l) => l.warning).map((l) => (
+                      <li key={l.bucket} className="text-xs text-amber-800">
+                        <span className="font-medium">{l.horizon}:</span> {l.warning}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="mt-3 text-[11px] leading-relaxed text-gray-400">
+                  Stop is the tighter of the horizon's ATR band and the 10-day swing low;
+                  short horizons prefer structure, long ones need the wider band. Target is
+                  capped at what the horizon can travel (ATR × √bars) and pulled in to the
+                  20-day high when that sits nearer. Risk % is shown because R:R alone hides
+                  it — 2.5 R:R on a 20% stop is not the same trade as 2.5 R:R on a 3% stop.
+                </div>
+              </Card>
+            </div>
+          )}
+
           {/* setups, gate by gate */}
           <div>
             <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-500">

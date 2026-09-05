@@ -23,6 +23,7 @@ import pandas as pd
 
 from barstore import horizons as H
 from barstore.config import load_config
+from barstore.levels import all_levels
 from barstore.scoring.horizon_models import MODEL_SPECS, DEFAULT_WEIGHTS, score_universe
 from barstore.scoring.regime_specs import spec_for_regime
 from barstore.setups.base import SetupContext
@@ -122,12 +123,34 @@ class ResearchService:
             "profile": self._profile(x),
             "is_lead": bool(not mine.empty),
             "leads": [self._lead_row(r) for _, r in mine.iterrows()],
+            "levels": self._levels(x),
             "setups": self._setups(x, params),
             "composites": self._composites(m, ticker, regime),
             "metrics": {c: _clean(x[c]) for c in m.columns
                         if c not in ("ticker", "as_of")},
             "evidence": self._evidence(mine),
         }
+
+    def _levels(self, x) -> list[dict]:
+        """Potential levels at every horizon, whether or not a setup matched.
+
+        Shown for non-leads too — a report that cannot answer "where would the stop be"
+        is not research. The caller renders them as POTENTIAL, never as a recommendation.
+        """
+        close = _clean(x.get("close"))
+        atr_pct = _clean(x.get("atr_pct"))
+        if not close or not atr_pct:
+            return []
+        lv = all_levels(close, atr_pct * close,
+                        swing_low=_clean(x.get("swing_low_10")),
+                        resistance=_clean(x.get("high_20")))
+        return [{"bucket": int(l.bucket), "horizon": l.horizon,
+                 "entry": _clean(l.entry), "stop": _clean(l.stop),
+                 "target": _clean(l.target), "rr": _clean(l.rr),
+                 "risk_pct": _clean(l.risk_pct), "risk_atr": _clean(l.risk_atr),
+                 "reward_atr": _clean(l.reward_atr),
+                 "stop_basis": l.stop_basis, "target_basis": l.target_basis,
+                 "warning": l.warning} for l in lv]
 
     def _profile(self, x) -> dict:
         return {"close": _clean(x.get("close")), "sector": x.get("sector"),

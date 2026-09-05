@@ -104,3 +104,33 @@ class TestOnDemandOnly:
         before = len(pd.read_parquet(path))
         svc.report("WMT")
         assert len(pd.read_parquet(path)) == before
+
+
+class TestPotentialLevels:
+    """Levels must appear for every in-universe ticker, lead or not — a report that
+    cannot say where the stop would go is not research."""
+
+    def test_levels_are_returned_for_a_non_lead(self, svc):
+        r = svc.report("NVDA")
+        assert r["levels"], "a non-lead still needs potential levels"
+
+    def test_covers_every_batch_horizon(self, svc):
+        assert {l["bucket"] for l in svc.report("NVDA")["levels"]} == {2, 3, 4, 5, 6, 7}
+
+    def test_stop_is_below_entry_and_target_above(self, svc):
+        for l in svc.report("NVDA")["levels"]:
+            assert l["stop"] < l["entry"] < l["target"]
+
+    def test_risk_percent_rises_with_horizon(self, svc):
+        risks = [l["risk_pct"] for l in sorted(svc.report("NVDA")["levels"],
+                                               key=lambda x: x["bucket"])]
+        assert risks == sorted(risks)
+
+    def test_each_level_states_where_it_came_from(self, svc):
+        for l in svc.report("NVDA")["levels"]:
+            assert l["stop_basis"] in ("swing_low", "atr_band")
+            assert l["target_basis"] in ("resistance", "horizon_cap")
+
+    def test_levels_are_json_safe(self, svc):
+        import json
+        json.dumps(svc.report("NVDA")["levels"])
