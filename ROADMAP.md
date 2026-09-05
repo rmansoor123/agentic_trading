@@ -21,6 +21,35 @@ transparent algorithm/model code; same data + config → identical output).
 > in [`docs/DECISIONS.md`](docs/DECISIONS.md). Read that first to know WHY a number is
 > what it is. This file says what exists; that one says what we measured.**
 
+## Session state (2026-09-05)
+
+Data current through **2026-09-04**. 104 live leads. Ledger: 672 journaled over 6 dates.
+687 tests. Nightly runs weekdays 06:00 PT and keeps journaling and stamping on its own.
+
+**Research page (`/research`)** — ask about any symbol and get every setup gate with
+that name's actual value, its rank in each composite model, trade levels when it
+qualifies, and how those setups have performed in the ledger. **On demand only**: a test
+asserts a report writes nothing and does not change the lead count, because reports
+generated in bulk would become a second unvalidated lead list.
+
+**The number that matters: bucket 4 expectancy +0.207R** on 1,153 resolved leads across
+2 years (Jul 2024 - Jun 2026), at the CURRENT configuration. Near the ~+0.2R a desk
+wants, and at settings that were not tuned — the construction parameters are flat, so
+the edge is in the setup rather than in fitting.
+
+**Two changes proposed and both reverted today.** A stop-width change validated on 6
+months (train +0.145 / test +0.141) was overturned by 2 years, where the curve is flat
+from 0.75 to 2.5 ATR. A parameter sweep found nothing stable: every parameter showed the
+same ~0.18R train/test gap, which was a regime difference, not a parameter effect.
+
+Standing rule added: **a train/test split inside one market period is not sufficient.**
+Prefer a longer sample over a cleaner split.
+
+**Open, unchanged:** buckets 5-7 cannot be historically validated (fundamentals are a
+current snapshot); buckets 0-1 produce nothing (`level` fires on every watchlist name
+within 40 seconds of connecting, never tested from 09:30); nothing is sized
+(`leads.risk.account_equity` is null); `/` still serves the legacy composite.
+
 ## Evidence ledger armed (2026-08-30) — the clock is running
 
 `scripts/update_ledger.py` runs nightly after `precompute_leads`. **116 leads journaled
