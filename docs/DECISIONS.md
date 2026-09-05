@@ -39,6 +39,9 @@ Applied to every decision below.
 4. **Rank, do not z-score.** Outlier immunity by construction.
 5. **Record negative results.** A gate measured to add nothing is a finding, and it stays
    in this file and on the glossary page.
+8. **Never judge an exit rule on a sample with many open trades.** The closure rate
+   is itself a function of the parameter being swept — a wider stop resolves fewer
+   trades, and the survivors are the fast winners.
 7. **No regime-conditional behaviour without a walk-forward split.** The derived
    table must agree across folds AND beat the fixed orientation out of sample. On
    2026-08-30 all four candidate factors had stable tables and three still failed.
@@ -371,3 +374,64 @@ weeks, and the 63-day horizon needs a quarter.
 
 **This is the first thing in the system that can measure whether leads make money.**
 Everything before it measured how leads were constructed.
+
+---
+
+## 2026-09-05 — First ledger evidence: bucket 2 stops are too tight (DIAGNOSED, NOT FIXED)
+
+**Evidence:** `scripts/update_ledger.py` over 6 journaled dates (672 leads, 61 closed),
+then `scripts/investigate_stops.py`.
+
+**The finding.** Bucket 2 is the only bucket with a meaningful closed sample and it is
+losing:
+
+```
+bkt  closed  open  hit%  avgW  avgL     expR   totR  stop  targ
+  2      35    49   23%  1.76  0.93   -0.312  -10.9    25     8
+```
+
+Three measurements, taken together, say the direction is right and the trade STRUCTURE
+is wrong:
+
+1. **Stops sit inside daily noise.** Median stop distance 2.88% of price against a
+   median ATR of 3.48% — a stop of **1.00 ATR at the median, and 66% of stops sit
+   INSIDE one ATR**. Ordinary single-day movement reaches them.
+2. **Stops are hit in a median of ONE bar**, targets in two. Trades are dying before the
+   thesis has time to work.
+3. **Forward returns are positive.** Bucket 2's 3-day return is +0.85%, the best of any
+   bucket. The names go the right way; the trades do not survive to see it.
+
+**Maximum adverse excursion is the cleanest number:**
+
+```
+eventual winners (4):  median MAE 0.63 ATR, 75th percentile 0.66
+eventual losers (15):  median MAE 1.40 ATR, 75th percentile 1.70
+```
+
+Winners and losers separate on MAE, which means a stop between them has real
+information — but the winner sample is 4 trades and cannot carry a decision.
+
+**Change: NONE.** The obvious move — widen the stop — is not supported by what the
+sweep actually shows. Expectancy appeared to rise monotonically with stop width, to
++0.426R at 3 ATR. That is an artifact:
+
+```
+stop (ATR)   closed   still open   of 121
+      0.50       73           48      121
+      1.00       44           77      121
+      2.00       15          106      121
+      3.00       11          110      121
+```
+
+A wider stop does not only avoid losses, it stops trades RESOLVING. At 3 ATR only 11 of
+121 have closed, and what closes early is dominated by trades that hit their target
+fast. Expectancy rose by SELECTION, not by skill — the unresolved losers are simply not
+counted yet.
+
+**What would settle it:** re-run the sweep once most trades have closed (a few weeks at
+this horizon), or evaluate on historical leads where every trade has resolved. Until
+then this is a well-supported hypothesis with a measurement that cannot yet test it.
+
+**Standing rule added:** never judge a stop or exit rule on a sample where a large
+share of trades are still open. The closure rate is itself a function of the parameter
+being swept.
