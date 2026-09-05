@@ -39,6 +39,9 @@ Applied to every decision below.
 4. **Rank, do not z-score.** Outlier immunity by construction.
 5. **Record negative results.** A gate measured to add nothing is a finding, and it stays
    in this file and on the glossary page.
+9. **A train/test split inside ONE market period is not sufficient.** Prefer a longer
+   sample over a cleaner split — on 2026-09-05 two results that passed a midpoint
+   split were reversed by widening the window from 6 months to 2 years.
 8. **Never judge an exit rule on a sample with many open trades.** The closure rate
    is itself a function of the parameter being swept — a wider stop resolves fewer
    trades, and the survivors are the fast winners.
@@ -500,3 +503,68 @@ entries were chosen.
 **A memory bug worth recording:** the first backfill re-sliced a 34M-row frame per date
 and reached 16 GB resident and climbing. Pre-slicing per ticker once fixed it. Any
 future point-in-time replay should slice once and reuse.
+
+---
+
+## 2026-09-05 (later) — Wider backfill REVERSES the morning's stop-width change
+
+**Evidence:** `scripts/backfill_leads.py` widened from 12 dates to **50 dates
+(Jul 2024 – Jun 2026)**, giving **2,458 resolved leads** — 1,153 in bucket 4, 100%
+closure at every stop width.
+
+### Stop width: the morning's finding does not hold
+
+| ATR | expR (50 dates, 1,153 leads) | expR (12 dates, 293 leads) |
+|---|---|---|
+| 0.75 | +0.195 | +0.043 |
+| **1.00** | **+0.207 (best)** | −0.030 |
+| 1.50 | +0.200 | +0.143 ← changed to this |
+| 2.00 | +0.178 | +0.198 |
+| 3.00 | +0.145 | +0.151 |
+
+The curve is **flat from 0.75 to 2.5** — every value lands between +0.18 and +0.21R.
+Stop width barely matters for this setup. The 6-month sample said 1.00 ATR was
+*negative* and 1.50 clearly better; on 2 years, 1.00 is the best value and 1.50 is
+within noise of it.
+
+**Change: `min_risk_atr` reverted 1.5 → 0.8.**
+
+This is the second time in one day that a result which passed a train/test split was
+overturned by a wider sample. The morning's split was real — train +0.145, test +0.141
+— but both halves came from the same six months. **A held-out split within one market
+period is not a substitute for a longer sample.**
+
+### Parameter sweep: nothing stable, and the reason is instructive
+
+`scripts/sweep_params.py` swept `min_rr`, `max_reward_atr` and the target multiple with
+a midpoint split. Every parameter showed an identical train/test gap of ~0.18R:
+
+```
+                 train expR   test expR    gap
+min_rr 1.5          +0.036      +0.217    0.181
+max_reward 4.5      +0.036      +0.217    0.181
+target mult 1.0     +0.036      +0.217    0.181
+```
+
+That is not a parameter effect. The test period (Mar 2025 – Jun 2026) was simply a much
+better market for this setup than the train period, and every value inherits the same
+gap. **No changes made.**
+
+Two things the sweep did establish:
+
+* `min_rr` above 1.5 collapses the sample (556 → 41 leads) for no gain. The floor is
+  correctly placed.
+* Targets projected further out scored better in both windows (1.5× → train +0.094,
+  test +0.348), which is worth a separate investigation — but the regime gap makes it
+  untrustworthy from this measurement.
+
+### The number that matters
+
+**Bucket 4 expectancy is +0.207R on 1,153 resolved leads over 2 years, at the current
+configuration.** That is the strongest evidence this system has produced, and it says
+the edge lives in the SETUP rather than in its construction parameters — which are flat
+and therefore have nothing to overfit.
+
+**Standing rule added:** a train/test split inside one market period is not sufficient.
+Prefer a longer sample over a cleaner split; both of today's reversals came from
+splitting a short window rather than lengthening it.

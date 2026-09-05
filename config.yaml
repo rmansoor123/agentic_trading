@@ -180,9 +180,19 @@ leads:
         stop_atr_buffer: 0.25
         measured_move_mult: 1.0
         max_reward_atr: 4.5
-        min_risk_atr: 1.5        # VALIDATED 2026-09-05, was 0.8
+        min_risk_atr: 0.8        # reverted 2026-09-05 — see DECISIONS.md
         max_risk_atr: 3.0
         min_rr: 1.5
+      # STOP WIDTH: REVERTED. The 12-date result below was a single-window artifact.
+      # Re-measured on 1,153 resolved leads over 50 dates (Jul 2024 - Jun 2026):
+      #   0.75 ATR  +0.195      1.50 ATR  +0.200
+      #   1.00 ATR  +0.207  <- best, and where we started
+      #   2.00 ATR  +0.178      3.00 ATR  +0.145
+      # The curve is FLAT from 0.75 to 2.5. Stop width barely matters for this setup;
+      # the 6-month sample that said 1.00 was negative (-0.030R) and 1.50 clearly better
+      # did not survive a wider window. min_risk_atr back to 0.8.
+      #
+      # Superseded, kept for the record:
       # STOP WIDTH VALIDATED 2026-09-05 on 297 resolved backfilled leads (12 dates,
       # Jan-Jun 2026, 99-100%% closure at every width so the comparison is like-for-like).
       #   1.00 ATR (was)  expR -0.030   train -0.024  test -0.036
@@ -214,7 +224,7 @@ leads:
         stop_atr_buffer: 0.25
         measured_move_mult: 1.0
         max_reward_atr: 4.5
-        min_risk_atr: 1.5        # VALIDATED 2026-09-05, was 0.8
+        min_risk_atr: 0.8        # reverted 2026-09-05 — see DECISIONS.md
         max_risk_atr: 3.0
         min_rr: 1.5
 
