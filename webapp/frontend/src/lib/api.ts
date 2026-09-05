@@ -225,6 +225,51 @@ export interface IndicatorCatalogEntry {
 
 export interface ScreenResult { ticker: string; tally: IndicatorTally }
 
+export interface ResearchGate {
+  gate: string; metric: string; op: string
+  threshold: number; value: number | null; passes: boolean | null
+}
+export interface ResearchSetup {
+  bucket: number; setup: string; horizon: string
+  matched: boolean; gates: ResearchGate[]
+  failed_count: number; first_failure: string | null
+}
+export interface ResearchComposite {
+  bucket: number; name: string; horizon?: string; ranked: boolean; reason?: string
+  score?: number; rank?: number; universe?: number; percentile?: number
+  confidence?: number; coverage?: number; agreement?: number; breadth?: number
+  categories?: Record<string, number>
+  top_factors?: { factor: string; value: number }[]
+}
+export interface ResearchReport {
+  ticker: string
+  in_universe: boolean
+  reason?: string
+  as_of?: string
+  regime?: string | null
+  is_lead: boolean
+  profile: {
+    close: number | null; sector: string | null; market_cap: number | null
+    dollar_volume: number | null; atr_pct: number | null; adr_pct: number | null
+    gap_rate: number | null; gap_continuation: number | null
+  }
+  leads: {
+    bucket: number; bucket_name: string; horizon_label: string; setup: string
+    direction: string; strength: number; entry: number; stop: number; target: number
+    rr: number | null; risk_atr: number | null; reward_atr: number | null
+    shares: number | null; risk_dollars: number | null; rationale: string
+  }[]
+  setups: ResearchSetup[]
+  composites: ResearchComposite[]
+  metrics: Record<string, number | string | null>
+  evidence: {
+    available: boolean; note: string
+    setups?: { setup: string; closed: number; still_open: number
+               hit_rate: number | null; expectancy_R: number | null
+               caveat: string | null }[]
+  }
+}
+
 export interface GlossaryMetric {
   label: string
   group: string
@@ -368,6 +413,7 @@ export const api = {
   intradaySetWatchlist: (add: string[] = [], remove: string[] = []) =>
     post<{ watchlist: string[] }>('/intraday/watchlist', { add, remove }),
   glossary: () => get<GlossaryResponse>('/glossary'),
+  research: (ticker: string) => get<ResearchReport>(`/research/${ticker}`),
   reference: () => get<ReferenceResponse>('/reference'),
   decisions: () => get<DecisionsResponse>('/decisions'),
   bucketLeads: (p: { bucket?: number; min_rr?: number; top_n?: number } = {}) => {

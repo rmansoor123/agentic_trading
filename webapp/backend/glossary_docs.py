@@ -399,6 +399,12 @@ REFERENCE_LAYERS = [
     {"what": "What exists and what is planned",
      "where": "ROADMAP.md",
      "detail": "State snapshot and ordered next steps."},
+    {"what": "Research on one symbol",
+     "where": "Research page / GET /api/research/{ticker}",
+     "detail": "On demand only — nothing is precomputed and asking about a ticker does "
+               "not make it a lead. Shows every setup gate with this name's actual "
+               "value, its rank in each composite model, trade levels when it qualifies, "
+               "and how those setups have performed in the ledger."},
     {"what": "Today's leads",
      "where": "Horizons page",
      "detail": "Entry, stop, target, R:R and rationale per lead, by bucket."},

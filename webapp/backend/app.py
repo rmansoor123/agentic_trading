@@ -19,6 +19,7 @@ from intraday_service import IntradayService
 from indicators_service import IndicatorsService
 from scoring_service import ScoringService
 from bucket_leads_service import BucketLeadsService
+from research_service import ResearchService
 
 
 def create_app(data_dir: str | None = None) -> FastAPI:
@@ -28,6 +29,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     indicators = IndicatorsService(data_dir)
     scoring = ScoringService(data_dir)
     bucket_leads = BucketLeadsService(data_dir)
+    research_svc = ResearchService(data_dir)
     app = FastAPI(title="Agentic Trading — Web App", version="0.1.0")
 
     app.add_middleware(
@@ -103,6 +105,15 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     def reference():
         """Map of where each kind of documentation lives."""
         return bucket_leads.reference()
+
+    @app.get("/api/research/{ticker}")
+    def research(ticker: str):
+        """Per-ticker research report — assembled ON REQUEST only.
+
+        Nothing here is precomputed or journaled: asking about a ticker must not turn
+        it into a lead, or reports become a second unvalidated lead list.
+        """
+        return research_svc.report(ticker)
 
     @app.get("/api/glossary")
     def glossary():

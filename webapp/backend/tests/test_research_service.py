@@ -1,0 +1,106 @@
+"""Per-ticker research report.
+
+The on-demand guarantee is the load-bearing property: asking about a ticker must not
+create a lead, journal anything, or otherwise change state. If research writes, reports
+become a second unvalidated lead list competing with the real one.
+"""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from research_service import ResearchService, _clean, _passes   # noqa: E402
+
+DATA = os.environ.get("BARSTORE_DATA_DIR",
+                      os.path.join(os.path.dirname(__file__), "..", "..", "..", "data"))
+
+
+@pytest.fixture(scope="module")
+def svc():
+    return ResearchService(os.path.abspath(DATA))
+
+
+class TestJsonSafety:
+    def test_nan_becomes_null(self):
+        assert _clean(float("nan")) is None
+        assert _clean(float("inf")) is None
+
+    def test_numpy_scalars_are_converted(self):
+        """FastAPI cannot serialise numpy.bool_ or numpy.int64, and its error names
+        neither the field nor the type."""
+        import numpy as np
+        assert _clean(np.bool_(True)) is True
+        assert isinstance(_clean(np.int64(5)), int)
+        assert isinstance(_clean(np.float64(1.5)), float)
+
+    def test_gate_comparison_returns_a_plain_bool(self):
+        import numpy as np
+        assert type(_passes(np.float64(1.0), 2.0, "<=")) is bool
+
+    def test_missing_value_yields_none_not_false(self):
+        """None means 'not computable', which is different from 'failed'."""
+        assert _passes(None, 2.0, "<=") is None
+        assert _passes(float("nan"), 2.0, "<=") is None
+
+
+class TestReport:
+    def test_known_ticker_is_in_universe(self, svc):
+        assert svc.report("NVDA")["in_universe"] is True
+
+    def test_unknown_ticker_explains_the_gate(self, svc):
+        r = svc.report("ZZZZNOTREAL")
+        assert r["in_universe"] is False and "gated universe" in r["reason"]
+
+    def test_ticker_is_case_insensitive(self, svc):
+        assert svc.report("nvda")["ticker"] == "NVDA"
+
+    def test_evaluates_every_setup(self, svc):
+        names = {s["setup"] for s in svc.report("NVDA")["setups"]}
+        assert {"oversold_bounce", "strong_close_continuation",
+                "pullback_in_uptrend", "momentum_continuation",
+                "base_breakout"} <= names
+
+    def test_each_gate_reports_the_actual_value(self, svc):
+        """A failure that says only 'no match' does not tell you what to watch for."""
+        gates = [g for s in svc.report("NVDA")["setups"] for g in s["gates"]]
+        assert gates and all({"metric", "op", "threshold", "value", "passes"} <= set(g)
+                             for g in gates)
+
+    def test_ranks_in_every_composite_bucket(self, svc):
+        buckets = {c["bucket"] for c in svc.report("NVDA")["composites"]}
+        assert buckets == {5, 6, 7}
+
+    def test_composite_rank_is_within_the_universe(self, svc):
+        for c in svc.report("NVDA")["composites"]:
+            if c.get("ranked"):
+                assert 1 <= c["rank"] <= c["universe"]
+
+    def test_reports_all_metrics(self, svc):
+        assert len(svc.report("NVDA")["metrics"]) > 40
+
+    def test_evidence_reports_counts_beside_rates(self, svc):
+        """An expectancy on 3 trades is a number, not evidence — the caller must see
+        which it is."""
+        ev = svc.report("NVDA")["evidence"]
+        if ev.get("available"):
+            assert all("closed" in s for s in ev["setups"])
+
+
+class TestOnDemandOnly:
+    def test_a_report_writes_nothing(self, svc):
+        """Research must not journal, cache, or otherwise create state."""
+        data = os.path.abspath(DATA)
+        before = {f: os.path.getmtime(os.path.join(data, f))
+                  for f in os.listdir(data) if f.endswith(".parquet")}
+        svc.report("NVDA")
+        after = {f: os.path.getmtime(os.path.join(data, f))
+                 for f in os.listdir(data) if f.endswith(".parquet")}
+        assert before == after, "research modified stored data"
+
+    def test_researching_a_ticker_does_not_make_it_a_lead(self, svc):
+        import pandas as pd
+        path = os.path.join(os.path.abspath(DATA), "leads_by_bucket.parquet")
+        before = len(pd.read_parquet(path))
+        svc.report("WMT")
+        assert len(pd.read_parquet(path)) == before

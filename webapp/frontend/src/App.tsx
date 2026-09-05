@@ -4,6 +4,7 @@ import Today from './pages/Today'
 import Analyze from './pages/Analyze'
 import Horizons from './pages/Horizons'
 import Glossary from './pages/Glossary'
+import Research from './pages/Research'
 import Live from './pages/Live'
 import Backtest from './pages/Backtest'
 import Scorecard from './pages/Scorecard'
@@ -18,6 +19,7 @@ export default function App() {
           <Route index element={<Today />} />
           <Route path="horizons" element={<Horizons />} />
           <Route path="glossary" element={<Glossary />} />
+          <Route path="research" element={<Research />} />
           <Route path="analyze" element={<Analyze />} />
           <Route path="live" element={<Live />} />
           <Route path="backtest" element={<Backtest />} />
