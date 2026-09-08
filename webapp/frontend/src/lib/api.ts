@@ -248,6 +248,17 @@ export interface ResearchLevels {
   stop_basis: string; target_basis: string; warning: string | null
 }
 
+export interface ResearchZone {
+  kind: string; low: number; high: number; anchor: string; note: string | null
+}
+export interface ResearchZonePlan {
+  posture: string
+  entry_mid: number; stop_trigger: number; risk_pct: number
+  rr_t1: number | null; rr_t2: number | null
+  warnings: string[]
+  zones: ResearchZone[]
+}
+
 export interface ResearchReport {
   ticker: string
   in_universe: boolean
@@ -267,6 +278,7 @@ export interface ResearchReport {
     shares: number | null; risk_dollars: number | null; rationale: string
   }[]
   levels: ResearchLevels[]
+  zones: ResearchZonePlan | null
   setups: ResearchSetup[]
   composites: ResearchComposite[]
   metrics: Record<string, number | string | null>

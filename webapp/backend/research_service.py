@@ -23,7 +23,7 @@ import pandas as pd
 
 from barstore import horizons as H
 from barstore.config import load_config
-from barstore.levels import all_levels
+from barstore.levels import all_levels, trading_zones
 from barstore.scoring.horizon_models import MODEL_SPECS, DEFAULT_WEIGHTS, score_universe
 from barstore.scoring.regime_specs import spec_for_regime
 from barstore.setups.base import SetupContext
@@ -124,6 +124,7 @@ class ResearchService:
             "is_lead": bool(not mine.empty),
             "leads": [self._lead_row(r) for _, r in mine.iterrows()],
             "levels": self._levels(x),
+            "zones": self._zones(x),
             "setups": self._setups(x, params),
             "composites": self._composites(m, ticker, regime),
             "metrics": {c: _clean(x[c]) for c in m.columns
@@ -151,6 +152,33 @@ class ResearchService:
                  "reward_atr": _clean(l.reward_atr),
                  "stop_basis": l.stop_basis, "target_basis": l.target_basis,
                  "warning": l.warning} for l in lv]
+
+    def _zones(self, x) -> dict | None:
+        """Buy / stop / target ZONES anchored to structure, with the posture named.
+
+        Levels answer "where would the stop be". Zones answer "where would I actually
+        act" — nobody fills a position at one price, and the posture ('buy the zone',
+        'wait for pullback', 'no tradeable zone') is the part a trader reads first.
+        """
+        close = _clean(x.get("close"))
+        atr_pct = _clean(x.get("atr_pct"))
+        if not close or not atr_pct:
+            return None
+        z = trading_zones(close, atr_pct * close,
+                          swing_low=_clean(x.get("swing_low_10")),
+                          high_20=_clean(x.get("high_20")),
+                          ma50=_clean(x.get("ma50")), ma200=_clean(x.get("ma200")),
+                          prior_low=_clean(x.get("pdl")), prior_high=_clean(x.get("pdh")))
+        if z is None:
+            return None
+        return {
+            "posture": z.posture, "entry_mid": _clean(z.entry_mid),
+            "stop_trigger": _clean(z.stop_trigger), "risk_pct": _clean(z.risk_pct),
+            "rr_t1": _clean(z.rr_t1), "rr_t2": _clean(z.rr_t2),
+            "warnings": list(z.warnings),
+            "zones": [{"kind": zz.kind, "low": _clean(zz.low), "high": _clean(zz.high),
+                       "anchor": zz.anchor, "note": zz.note} for zz in z.zones],
+        }
 
     def _profile(self, x) -> dict:
         return {"close": _clean(x.get("close")), "sector": x.get("sector"),

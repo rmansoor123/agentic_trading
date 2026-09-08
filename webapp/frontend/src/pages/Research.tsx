@@ -133,6 +133,67 @@ export default function Research() {
             </div>
           )}
 
+          {/* trading zones — where you would actually act */}
+          {report.zones && (
+            <div>
+              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-500">
+                Trading zones
+              </h2>
+              <Card className="p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={
+                    report.zones.posture === 'buy the zone' ? 'green'
+                      : report.zones.posture === 'wait for pullback' ? 'amber' : 'red'}>
+                    {report.zones.posture}
+                  </Badge>
+                  <span className="text-xs text-gray-600">
+                    mid-zone entry {usd(report.zones.entry_mid, 2)} · risk{' '}
+                    <span className={report.zones.risk_pct > 0.15 ? 'font-medium text-amber-700' : ''}>
+                      {pct(report.zones.risk_pct, 1)}
+                    </span>
+                    {report.zones.rr_t1 != null && <> · R:R {report.zones.rr_t1.toFixed(2)}</>}
+                    {report.zones.rr_t2 != null && <> / {report.zones.rr_t2.toFixed(2)}</>}
+                  </span>
+                </div>
+
+                <div className="mt-3 space-y-1.5">
+                  {report.zones.zones.map((z, i) => {
+                    const tone = z.kind === 'buy' ? 'bg-indigo-50 text-indigo-900'
+                      : z.kind === 'stop' ? 'bg-red-50 text-red-900'
+                      : 'bg-green-50 text-green-900'
+                    const range = Math.abs(z.high - z.low) < 0.005
+                      ? usd(z.low, 2)
+                      : `${usd(z.low, 2)} – ${usd(z.high, 2)}`
+                    return (
+                      <div key={i} className={`flex flex-wrap items-baseline gap-2 rounded-md px-3 py-2 ${tone}`}>
+                        <span className="w-14 text-[11px] font-semibold uppercase">{z.kind}</span>
+                        <span className="font-mono text-sm font-medium">{range}</span>
+                        <span className="text-xs opacity-75">{z.anchor}</span>
+                        {z.note && <span className="text-[11px] opacity-60">— {z.note}</span>}
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {report.zones.warnings.length > 0 && (
+                  <ul className="mt-3 space-y-1">
+                    {report.zones.warnings.map((w) => (
+                      <li key={w} className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{w}</li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="mt-3 text-[11px] leading-relaxed text-gray-400">
+                  Zones, not points — nobody fills a position at one price. The buy zone
+                  spans the nearest support up to spot; the stop sits half an ATR below
+                  that support so ordinary noise does not trigger it. Levels within one
+                  ATR of spot are excluded: yesterday's high is where the stock trades
+                  tomorrow, not resistance.
+                </div>
+              </Card>
+            </div>
+          )}
+
           {/* potential levels — shown whether or not anything matched */}
           {report.levels.length > 0 && (
             <div>

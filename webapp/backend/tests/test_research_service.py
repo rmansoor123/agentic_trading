@@ -134,3 +134,26 @@ class TestPotentialLevels:
     def test_levels_are_json_safe(self, svc):
         import json
         json.dumps(svc.report("NVDA")["levels"])
+
+
+class TestTradingZones:
+    def test_zones_are_present_for_a_non_lead(self, svc):
+        assert svc.report("NVDA")["zones"] is not None
+
+    def test_posture_is_named(self, svc):
+        assert svc.report("NVDA")["zones"]["posture"] in (
+            "buy the zone", "wait for pullback", "no tradeable zone")
+
+    def test_has_a_buy_and_a_stop_zone(self, svc):
+        kinds = {z["kind"] for z in svc.report("NVDA")["zones"]["zones"]}
+        assert {"buy", "stop"} <= kinds
+
+    def test_stop_zone_sits_below_the_buy_zone(self, svc):
+        z = svc.report("NVDA")["zones"]["zones"]
+        buy = next(x for x in z if x["kind"] == "buy")
+        stop = next(x for x in z if x["kind"] == "stop")
+        assert stop["low"] < buy["low"]
+
+    def test_zones_are_json_safe(self, svc):
+        import json
+        json.dumps(svc.report("NVDA")["zones"])

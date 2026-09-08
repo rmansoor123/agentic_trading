@@ -95,3 +95,73 @@ class TestAllLevels:
 
     def test_returns_empty_on_unusable_input(self):
         assert all_levels(0.0, 0.0) == []
+
+
+class TestTradingZones:
+    """Zones are what a trader acts on. Every guard here exists because the real-data
+    run produced a plausible-looking but wrong plan without it."""
+
+    def _z(self, **kw):
+        from barstore.levels import trading_zones
+        base = dict(close=100.0, atr=2.0, swing_low=96.0, high_20=112.0,
+                    ma50=94.0, ma200=88.0, prior_low=99.0, prior_high=101.0)
+        return trading_zones(**{**base, **kw})
+
+    def test_buy_zone_spans_support_to_spot(self):
+        z = self._z()
+        buy = next(x for x in z.zones if x.kind == "buy")
+        assert buy.low == 96.0 and buy.high == 100.0
+
+    def test_stop_sits_below_support_not_on_it(self):
+        """A stop inside the support band is inside daily noise."""
+        z = self._z()
+        stop = next(x for x in z.zones if x.kind == "stop")
+        assert stop.low < 96.0
+
+    def test_levels_inside_one_atr_are_excluded(self):
+        """Yesterday's high is where the stock trades tomorrow, not resistance.
+        Including it made AMZN read 'no tradeable zone' on an R:R of 0.54 when the
+        real figure was near 3."""
+        z = self._z(prior_high=101.0)          # only 0.5 ATR above spot
+        targets = [x for x in z.zones if x.kind == "target"]
+        assert all(t.low > 102.0 for t in targets)
+
+    def test_support_inside_one_atr_is_ignored(self):
+        z = self._z(prior_low=99.5)            # 0.25 ATR below spot
+        buy = next(x for x in z.zones if x.kind == "buy")
+        assert buy.low < 99.0
+
+    def test_a_clustered_support_is_named_as_such(self):
+        """A swing low sitting on a moving average is a stronger floor than either."""
+        z = self._z(swing_low=96.0, ma50=95.5)
+        buy = next(x for x in z.zones if x.kind == "buy")
+        assert "+" in buy.anchor
+
+    def test_extended_price_says_wait_for_pullback(self):
+        z = self._z(close=100.0, swing_low=70.0, ma50=70.0, prior_low=70.0)
+        assert z.posture == "wait for pullback"
+        assert any("above its nearest support" in w for w in z.warnings)
+
+    def test_reward_smaller_than_risk_is_not_tradeable(self):
+        z = self._z(high_20=103.0, ma50=94.0, ma200=88.0, prior_high=103.0)
+        if z.rr_t1 is not None and z.rr_t1 < 1.0:
+            assert z.posture == "no tradeable zone"
+
+    def test_a_name_at_its_high_still_gets_targets(self):
+        """BE closed AT its 20-day high and produced no targets at all before the
+        measured-move fallback. A plan without a target is not a plan."""
+        z = self._z(close=100.0, high_20=100.0, ma50=94.0, ma200=88.0, prior_high=99.0)
+        targets = [x for x in z.zones if x.kind == "target"]
+        assert targets and "measured move" in targets[0].anchor
+
+    def test_a_very_wide_buy_zone_is_flagged(self):
+        z = self._z(close=100.0, swing_low=90.0, ma50=90.0, prior_low=90.0)
+        assert any("scale in" in w for w in z.warnings)
+
+    def test_no_support_at_all_falls_back_to_an_atr_floor(self):
+        z = self._z(swing_low=None, ma50=None, prior_low=None)
+        assert z is not None and "ATR below spot" in z.zones[0].anchor
+
+    def test_unusable_input_returns_none(self):
+        assert self._z(atr=0.0) is None
+        assert self._z(close=0.0) is None
