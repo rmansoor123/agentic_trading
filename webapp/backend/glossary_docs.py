@@ -498,3 +498,189 @@ PARAM_DOCS = {
                           "one position at ten times the size."),
     "top_n":             ("Leads published per bucket", ""),
 }
+
+
+# Every acronym and shorthand the system uses, with what it means AND how this
+# platform uses it — the second half matters more, since a textbook definition of ATR
+# does not tell you that every threshold here is expressed in ATR units.
+ACRONYMS = [
+    # ---- volatility and risk ----
+    {"term": "ATR", "expand": "Average True Range", "group": "volatility",
+     "what": "How much a stock typically moves in a day, in dollars. True range for one "
+             "bar is the largest of high-low, |high - prior close|, and |low - prior "
+             "close| — the last two catch GAPS, which a plain high-low misses. Averaged "
+             "over 14 days.",
+     "how": "The unit almost every threshold is expressed in. A $2 move is a third of a "
+            "normal day on GOOG and three days of range on CRML; ATR makes a threshold "
+            "portable across names. Stops are placed in ATR multiples, targets are "
+            "capped at ATR x sqrt(bars), and levels within one ATR of spot are excluded "
+            "as noise rather than structure.",
+     "example": "GOOG 1.89% = $6.33/day; CRML 9.67% = $0.70 but a tenth of its price."},
+    {"term": "ADR", "expand": "Average Daily Range", "group": "volatility",
+     "what": "Mean (high - low) / close over 20 days. Simpler than ATR — it ignores gaps.",
+     "how": "A sanity check on targets. A 5% objective on a 1.5% ADR name is fantasy; "
+            "the two read together tell you how much of a name's movement happens "
+            "overnight versus during the session.",
+     "example": None},
+    {"term": "R", "expand": "R-multiple", "group": "risk",
+     "what": "Profit or loss measured in units of the trade's own risk. Risking $500 and "
+             "making $1,000 is +2R; being stopped out is -1R.",
+     "how": "The only way to compare trades of different sizes and volatilities. All "
+            "expectancy in this system is quoted in R — bucket 4 runs +0.130R per trade, "
+            "meaning it returns about an eighth of what it risks, per trade, on average.",
+     "example": None},
+    {"term": "R:R", "expand": "Reward-to-Risk ratio", "group": "risk",
+     "what": "(target - entry) / (entry - stop). How much you stand to make against what "
+             "you stand to lose.",
+     "how": "A publication gate — leads below the configured floor are not shown. But R:R "
+            "ALONE IS MEANINGLESS: it must be read against a hit rate. Breakeven hit rate "
+            "is 1/(1+R:R), so a 3:1 setup must be right 25% of the time just to break "
+            "even. This is why risk % is always displayed beside it — 2.5 R:R on a 22% "
+            "stop and 2.5 R:R on a 3% stop are not the same trade.",
+     "example": "Entry 255.22, stop 249.00, target 278.09 -> risk $6.22, reward $22.87, "
+                "R:R 3.68, which needs a 21% hit rate to break even."},
+    {"term": "MAE", "expand": "Maximum Adverse Excursion", "group": "risk",
+     "what": "The furthest a trade goes AGAINST you before it works.",
+     "how": "Used to judge whether a stop is too tight. Measured on bucket 2: eventual "
+            "winners went 0.63 ATR against entry, eventual losers 1.40 ATR — a stop "
+            "between the two carries information, but the winner sample was 4 trades."},
+
+    # ---- trend and momentum ----
+    {"term": "MA / SMA / DMA", "expand": "Moving Average / Simple / Day",
+     "group": "trend",
+     "what": "The average close over N days. '200-DMA' is the 200-day moving average.",
+     "how": "The 50 and 200-day are the trend backbone. Nearly every long setup requires "
+            "price above the 200-DMA with the 50 above the 200 — that gate is what "
+            "separates 'a dip in an uptrend' from 'a falling knife'.",
+     "example": "GOOG sits at $335.31 against a 200-DMA of $334.78 — the whole trade is "
+                "that line."},
+    {"term": "MACD", "expand": "Moving Average Convergence Divergence", "group": "trend",
+     "what": "The gap between a fast and slow moving average, minus its own signal line. "
+             "The stored value is the HISTOGRAM.",
+     "how": "A trend-acceleration gate in the momentum setup. Storing the whole dict "
+            "instead of the histogram once made every setup reading it silently reject."},
+    {"term": "ADX", "expand": "Average Directional Index", "group": "trend",
+     "what": "Trend STRENGTH from 0 to 100, with no direction. Above ~20-25 conventionally "
+             "means trending; below means chopping.",
+     "how": "Gates momentum_continuation — a momentum trade in a range is not a momentum "
+            "trade. NVDA failed on ADX 16.5 against a floor of 20."},
+    {"term": "RSI", "expand": "Relative Strength Index", "group": "oscillator",
+     "what": "0-100, measuring recent gains against recent losses over 14 days. Low is "
+             "conventionally 'oversold', high 'overbought'.",
+     "how": "MEANS OPPOSITE THINGS BY HORIZON, which is why it is namespaced per setup: "
+            "an oversold trigger at bucket 2 (<= 25, OOS-validated) and an exhaustion "
+            "guard at bucket 4 (<= 72). MEASURED to add real edge at bucket 2 and NONE "
+            "at bucket 3."},
+    {"term": "OBV", "expand": "On-Balance Volume", "group": "volume",
+     "what": "A running total that adds the day's volume on up days and subtracts it on "
+             "down days. The stored value is its 20-day slope.",
+     "how": "A volume-confirmation gate. BE is currently ONE gate from a lead, and that "
+            "gate is a negative OBV slope — the price move is not backed by volume."},
+    {"term": "CLV", "expand": "Close Location Value", "group": "bar structure",
+     "what": "Where a bar closed inside its own range, from -1 (on the low) to +1 (on "
+             "the high).",
+     "how": "The strong-close and capitulation gates. MEASURED: essentially flat across "
+            "its whole range on 5 years — it adds no detectable edge, and that finding "
+            "is recorded rather than buried."},
+    {"term": "RVOL", "expand": "Relative Volume", "group": "volume",
+     "what": "Volume so far today against what this name normally trades BY THIS TIME OF "
+             "DAY.",
+     "how": "NOT YET AVAILABLE — it needs a volume-by-time-of-day curve from 1-minute "
+            "history, which is not ingested. The current intraday volume signal assumes "
+            "volume accrues LINEARLY through the session, so it flags every normal open "
+            "as a surge. This is why intraday buckets 0-1 produce nothing."},
+
+    # ---- valuation ----
+    {"term": "P/E", "expand": "Price to Earnings", "group": "valuation",
+     "what": "Share price divided by earnings per share.",
+     "how": "A value factor in buckets 6-7, ranked WITHIN SECTOR so 'cheap' does not "
+            "just mean 'is a bank'. Zero is treated as MISSING, not cheap — 552 of 1,905 "
+            "names arrive with pe = 0 and none negative, i.e. loss-makers stored as zero. "
+            "Left as-is, every loss-making company would rank as infinitely cheap."},
+    {"term": "P/B", "expand": "Price to Book", "group": "valuation",
+     "what": "Price against book value (assets minus liabilities).",
+     "how": "Value factor, sector-neutralised."},
+    {"term": "P/S", "expand": "Price to Sales", "group": "valuation",
+     "what": "Price against revenue per share.",
+     "how": "Value factor. Useful where earnings are negative and P/E is undefined."},
+    {"term": "PEG", "expand": "Price/Earnings to Growth", "group": "valuation",
+     "what": "P/E divided by the earnings growth rate — value adjusted for growth.",
+     "how": "Value factor in bucket 7."},
+    {"term": "EV/EBITDA", "expand": "Enterprise Value to EBITDA", "group": "valuation",
+     "what": "Whole-company value (equity + debt - cash) against earnings before "
+             "interest, tax, depreciation and amortisation.",
+     "how": "Capital-structure-neutral valuation, so a debt-heavy and a debt-free company "
+            "can be compared."},
+    {"term": "ROE", "expand": "Return on Equity", "group": "quality",
+     "what": "Net income divided by shareholder equity — how efficiently a company turns "
+             "capital into profit.",
+     "how": "A quality factor in buckets 5-7. Unlike the ratios above, ZERO and NEGATIVE "
+            "are real values here and are kept."},
+    {"term": "EPS", "expand": "Earnings Per Share", "group": "quality",
+     "what": "Profit attributable to each share.",
+     "how": "Used as growth: next-year estimate against current EPS. AMZN's biggest "
+            "single drag in the position model is eps_growth at -0.87."},
+
+    # ---- measurement and validation ----
+    {"term": "IC", "expand": "Information Coefficient", "group": "validation",
+     "what": "The cross-sectional rank correlation between a factor's value today and "
+             "forward return over the next N days. Computed per date, giving a time "
+             "series. +1 is perfect, 0 is no relationship.",
+     "how": "The only way to ask whether a metric carries information, independent of any "
+            "setup or threshold. Realistic equity factors run 0.02-0.05. EVERY factor in "
+            "this library measures 0.005-0.023 — the library is weak, and that is stated "
+            "rather than hidden."},
+    {"term": "ICIR", "expand": "Information Coefficient Information Ratio",
+     "group": "validation",
+     "what": "mean(IC) / std(IC) — the CONSISTENCY of a factor's relationship rather than "
+             "its size. A factor averaging 0.02 every day beats one averaging 0.05 in "
+             "wild swings.",
+     "how": "The quality metric for a factor. ~0.5 is respectable; every factor here "
+            "measures ~0.1."},
+    {"term": "OOS", "expand": "Out-of-Sample", "group": "validation",
+     "what": "Measured on data that was NOT used to choose the parameter.",
+     "how": "The bar for any change. A threshold chosen on the data it is judged on is "
+            "fitted, not calibrated. Only two thresholds in this system are OOS-validated: "
+            "volume_dryup <= 0.60 and bucket-2 rsi <= 25, both chosen independently by all "
+            "5 walk-forward folds."},
+    {"term": "expectancy", "expand": "Expected R per trade", "group": "validation",
+     "what": "hit_rate x avg_win_R - (1 - hit_rate) x avg_loss_R. What one trade returns "
+             "on average, in units of its own risk.",
+     "how": "The number that decides whether a setup is worth running. Bucket 4 measures "
+            "+0.130R on 1,149 resolved leads; buckets 2 and 3 sit near zero."},
+    {"term": "walk-forward", "expand": "Purged walk-forward validation",
+     "group": "validation",
+     "what": "Fit on one window, measure on the NEXT, repeatedly — with a purge and "
+             "embargo between them because forward returns overlap and adjacent windows "
+             "leak.",
+     "how": "How every threshold change is tested. It has reversed four proposed changes "
+            "so far, including two that had already passed a simpler split."},
+
+    # ---- market and data ----
+    {"term": "SPY", "expand": "S&P 500 ETF", "group": "market",
+     "what": "The benchmark this system measures relative strength against.",
+     "how": "rs_spy is a name's 63-day return minus SPY's. A name rising WITH the market "
+            "is beta, not momentum — that gate is what makes momentum_continuation a "
+            "momentum setup. It was silently null across all 5,936 tickers until an empty "
+            "benchmark table was found and repaired."},
+    {"term": "EOD", "expand": "End of Day", "group": "market",
+     "what": "The daily open/high/low/close/volume bar, published after the close.",
+     "how": "The system's primary data. The nightly ingests the PRIOR session, so leads "
+            "each morning are computed from yesterday's close — correct for trading today."},
+    {"term": "VWAP", "expand": "Volume-Weighted Average Price", "group": "intraday",
+     "what": "The average price paid through a session, weighted by volume at each price.",
+     "how": "An intraday signal (buckets 0-1). NOT PRODUCTION-READY: the current "
+            "calculation includes every print, while exchange VWAP excludes certain trade "
+            "conditions — so it does not match what a broker shows."},
+    {"term": "ORB", "expand": "Opening Range Breakout", "group": "intraday",
+     "what": "A break above or below the high/low of the first 30 minutes.",
+     "how": "An intraday signal that requires a 09:30 start. It is DISARMED on a "
+            "mid-session connect rather than computing a meaningless range from whenever "
+            "the socket happened to attach."},
+    {"term": "regime", "expand": "Market regime", "group": "market",
+     "what": "Trend (price vs the 200-day MA) crossed with volatility (realised vol vs "
+             "its expanding median), giving up/low, up/high, down/low, down/high.",
+     "how": "Stamped on every lead. Factor orientation can depend on it — but only "
+            "ma_cross survived walk-forward validation; three other candidates derived "
+            "the OPPOSITE sign out of sample and were reverted."},
+]

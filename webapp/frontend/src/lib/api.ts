@@ -341,12 +341,18 @@ export interface ReferenceResponse {
 }
 export interface DecisionsResponse { markdown: string; path?: string; error?: string }
 
+export interface Acronym {
+  term: string; expand: string; group: string
+  what: string; how: string; example?: string | null
+}
+
 export interface GlossaryResponse {
   buckets: GlossaryBucket[]
   metrics: Record<string, GlossaryMetric>
   pipeline: { step: string; what: string; why: string }[]
   composite: { what: string; how: string[]; refine: string[] }
   grid: number[]
+  acronyms: Acronym[]
   risk: GlossaryParam[]
   top_n: number | null
 }

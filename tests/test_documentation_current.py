@@ -174,3 +174,55 @@ class TestThresholdsAreBoundToConfig:
         g = BucketLeadsService(os.environ["BARSTORE_DATA_DIR"]).glossary()
         served = {p["key"] for p in g["risk"]}
         assert served == set(_config()["leads"]["risk"])
+
+
+class TestAcronymGlossary:
+    """Every acronym the system uses must be explained, with HOW this platform uses it.
+
+    A textbook definition of ATR does not tell a reader that every threshold here is
+    expressed in ATR units, or that levels within one ATR are excluded as noise.
+    """
+
+    def _acronyms(self):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "webapp", "backend"))
+        from glossary_docs import ACRONYMS
+        return ACRONYMS
+
+    def test_every_entry_has_what_and_how(self):
+        thin = [a["term"] for a in self._acronyms()
+                if not a.get("what") or not a.get("how") or not a.get("expand")]
+        assert thin == [], f"incomplete acronym entries: {thin}"
+
+    def test_covers_the_terms_used_in_the_decision_log(self):
+        """The log is where a reader meets these terms first."""
+        terms = {a["term"] for a in self._acronyms()}
+        for needed in ("ATR", "IC", "ICIR", "R:R", "OOS", "expectancy", "walk-forward"):
+            assert needed in terms, f"'{needed}' appears in the decision log but is undefined"
+
+    def test_covers_the_metrics_shown_on_setups(self):
+        terms = {a["term"] for a in self._acronyms()}
+        for needed in ("RSI", "MACD", "ADX", "OBV", "CLV", "ADR"):
+            assert needed in terms, f"'{needed}' gates a setup but is undefined"
+
+    def test_records_the_unflattering_usages_too(self):
+        """CLV was measured to add nothing and RVOL is unavailable — a glossary that
+        omits that is marketing."""
+        by_term = {a["term"]: a for a in self._acronyms()}
+        assert "no detectable edge" in by_term["CLV"]["how"].lower() or \
+               "none" in by_term["CLV"]["how"].lower()
+        assert "not yet available" in by_term["RVOL"]["how"].lower()
+
+    def test_rr_explains_that_it_needs_a_hit_rate(self):
+        """R:R alone is meaningless — the breakeven relationship is the point."""
+        rr = next(a for a in self._acronyms() if a["term"] == "R:R")
+        assert "breakeven" in rr["how"].lower() and "hit rate" in rr["how"].lower()
+
+    def test_served_by_the_glossary_endpoint(self):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "webapp", "backend"))
+        sys.path.insert(0, os.path.join(ROOT, "src"))
+        os.environ.setdefault("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
+        from bucket_leads_service import BucketLeadsService
+        g = BucketLeadsService(os.environ["BARSTORE_DATA_DIR"]).glossary()
+        assert len(g["acronyms"]) >= 25

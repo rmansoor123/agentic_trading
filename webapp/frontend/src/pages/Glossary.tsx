@@ -261,7 +261,7 @@ function BucketDetail({ b, metrics }: { b: GlossaryBucket; metrics: GlossaryResp
 
 export default function Glossary() {
   const [bucket, setBucket] = useState<number>(3)
-  const [tab, setTab] = useState<'reference' | 'buckets' | 'pipeline' | 'decisions'>('reference')
+  const [tab, setTab] = useState<'reference' | 'terms' | 'buckets' | 'pipeline' | 'decisions'>('reference')
   const { data, loading, error } = useAsync(() => api.glossary(), [])
   const { data: ref } = useAsync(() => api.reference(), [])
   const { data: dec } = useAsync(() => api.decisions(), [])
@@ -277,6 +277,7 @@ export default function Glossary() {
 
       <div className="mb-5 flex flex-wrap gap-2">
         {([['reference', 'Where things live'],
+           ['terms', 'Terms & acronyms'],
            ['buckets', 'Horizons, setups & metrics'],
            ['pipeline', 'How a lead is made'],
            ['decisions', 'Decision log']] as const).map(([t, label]) => (
@@ -314,6 +315,40 @@ export default function Glossary() {
               ))}
             </div>
           </Section>
+        </>
+      )}
+
+      {tab === 'terms' && data && (
+        <>
+          {Object.entries(
+            data.acronyms.reduce((acc, a) => {
+              ;(acc[a.group] ??= []).push(a)
+              return acc
+            }, {} as Record<string, typeof data.acronyms>)
+          ).sort(([a], [b]) => a.localeCompare(b)).map(([group, items]) => (
+            <Section key={group} title={group}>
+              <div className="space-y-3">
+                {items.map((a) => (
+                  <Card key={a.term} className="p-4">
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-mono text-sm font-bold text-indigo-700">{a.term}</span>
+                      <span className="text-sm text-gray-700">{a.expand}</span>
+                    </div>
+                    <div className="mt-1.5 text-xs leading-relaxed text-gray-700">{a.what}</div>
+                    <div className="mt-2 rounded-md bg-gray-50 px-3 py-2 text-xs leading-relaxed text-gray-600">
+                      <span className="font-semibold text-gray-700">How this system uses it: </span>
+                      {a.how}
+                    </div>
+                    {a.example && (
+                      <div className="mt-1.5 text-[11px] italic leading-relaxed text-gray-500">
+                        {a.example}
+                      </div>
+                    )}
+                  </Card>
+                ))}
+              </div>
+            </Section>
+          ))}
         </>
       )}
 
