@@ -33,9 +33,24 @@ _HISTORY_BARS = 400          # enough for a 252-day lookback plus slack
 _MIN_MARKET_CAP = 300e6
 _MIN_DOLLAR_VOLUME = 5e6
 _MIN_PRICE = 5.0
+# A name must have traded RECENTLY. The liquidity gate below takes each ticker's last
+# 20 bars regardless of when they occurred, so a SPAC delisted in 2020 still shows 20
+# bars of healthy volume and passes. Five such names sat in the universe and two
+# produced leads on 2026-09-04: CMII, dead since 2022-02-18, carried a 3-month return
+# of +27,542% from an unadjusted reverse split. delistings.parquet does not catch them.
+_MAX_STALE_DAYS = 10
 
 
-def _gated_universe(store, secs: pd.DataFrame, bars: pd.DataFrame) -> pd.DataFrame:
+def _gated_universe(store, secs: pd.DataFrame, bars: pd.DataFrame,
+                    as_of: str | None = None) -> pd.DataFrame:
+    if as_of:
+        fresh = bars.groupby("ticker")["date"].max()
+        cutoff = (pd.Timestamp(as_of) - pd.Timedelta(days=_MAX_STALE_DAYS)).strftime("%Y-%m-%d")
+        alive = set(fresh[fresh >= cutoff].index)
+        dropped = bars["ticker"].nunique() - len(alive)
+        bars = bars[bars["ticker"].isin(alive)]
+        if dropped:
+            print(f"excluded {dropped} tickers with no bar since {cutoff} (delisted or halted)")
     last = bars.sort_values("date").groupby("ticker").tail(20)
     liq = (last.assign(dv=last["close"] * last["volume"])
                .groupby("ticker")
@@ -77,7 +92,7 @@ def main() -> int:
     if as_of != raw_max:
         print(f"NOTE: {raw_max} is not a trading session (holiday or partial feed) "
               f"— as_of is {as_of}")
-    universe = _gated_universe(store, secs, bars)
+    universe = _gated_universe(store, secs, bars, as_of=as_of)
     tickers = list(universe["ticker"])
     print(f"gated universe: {len(tickers)} of {secs['ticker'].nunique()} securities")
 

@@ -6,6 +6,7 @@ flag classification live in `flags.py`.
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 
@@ -105,7 +106,12 @@ def adx(high: pd.Series, low: pd.Series, close: pd.Series,
     atr = tr.ewm(alpha=1 / period, adjust=False).mean()
     plus_di = 100 * plus_dm.ewm(alpha=1 / period, adjust=False).mean() / atr
     minus_di = 100 * minus_dm.ewm(alpha=1 / period, adjust=False).mean() / atr
-    denom = (plus_di + minus_di).replace(0, pd.NA)
+    # np.nan, NOT pd.NA: pd.NA promotes the Series to object dtype, and the .ewm()
+    # on the next line then raises "No numeric types to aggregate". metrics.compute
+    # catches failures and yields None, so ADX did not compute a weak value — it
+    # CRASHED, silently, for 20.6% of the universe. Every consumer then read the null
+    # as if the gate had passed.
+    denom = (plus_di + minus_di).replace(0, np.nan)
     dx = 100 * (plus_di - minus_di).abs() / denom
     adx_series = dx.ewm(alpha=1 / period, adjust=False).mean()
     val = adx_series.iloc[-1]
@@ -123,7 +129,7 @@ def stochastic(high: pd.Series, low: pd.Series, close: pd.Series,
     h, l, c = h.tail(n), l.tail(n), c.tail(n)
     lowest = l.rolling(k).min()
     highest = h.rolling(k).max()
-    rng = (highest - lowest).replace(0, pd.NA)
+    rng = (highest - lowest).replace(0, np.nan)   # object dtype breaks .rolling() below
     k_series = 100 * (c - lowest) / rng
     d_series = k_series.rolling(d).mean()
     k_val = k_series.iloc[-1]

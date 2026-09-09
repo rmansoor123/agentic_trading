@@ -19,6 +19,7 @@ from intraday_service import IntradayService
 from indicators_service import IndicatorsService
 from scoring_service import ScoringService
 from bucket_leads_service import BucketLeadsService
+from reports_service import ReportsService
 from research_service import ResearchService
 
 
@@ -30,6 +31,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     scoring = ScoringService(data_dir)
     bucket_leads = BucketLeadsService(data_dir)
     research_svc = ResearchService(data_dir)
+    reports_svc = ReportsService(data_dir)
     app = FastAPI(title="Agentic Trading — Web App", version="0.1.0")
 
     app.add_middleware(
@@ -114,6 +116,31 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         it into a lead, or reports become a second unvalidated lead list.
         """
         return research_svc.report(ticker)
+
+    @app.get("/api/reports")
+    def reports_index():
+        """Named reports this platform can run, so they can be asked for by name."""
+        return {"reports": [
+            {"name": "lead_cohort", "title": "Lead Cohort Report",
+             "path": "/api/reports/cohort",
+             "ask_for_it": "run the cohort report",
+             "what": "The day's lead set as a cohort, segmented by market-cap band, "
+                     "with signal quality, trade geometry and fundamentals side by "
+                     "side, plus peer groups per setup.",
+             "options": {
+                 "setup": "narrow to one setup, e.g. momentum_continuation",
+                 "bucket": "narrow to one horizon bucket",
+                 "reference": "comma-separated non-lead tickers to compare against",
+                 "setups_only": "false to include the composite buckets 5-7"}},
+        ]}
+
+    @app.get("/api/reports/cohort")
+    def report_cohort(setup: str | None = None, bucket: int | None = None,
+                      reference: str | None = None, setups_only: bool = True):
+        """Lead Cohort Report — see reports_service for what it is built to show."""
+        refs = [t for t in (reference or "").split(",") if t.strip()]
+        return reports_svc.cohort(setup=setup, bucket=bucket,
+                                  reference=refs, setups_only=setups_only)
 
     @app.get("/api/glossary")
     def glossary():

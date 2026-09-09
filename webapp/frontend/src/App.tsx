@@ -3,6 +3,7 @@ import Layout from './components/Layout'
 import Today from './pages/Today'
 import Analyze from './pages/Analyze'
 import Horizons from './pages/Horizons'
+import Reports from './pages/Reports'
 import Glossary from './pages/Glossary'
 import Research from './pages/Research'
 import Live from './pages/Live'
@@ -18,6 +19,7 @@ export default function App() {
         <Route element={<Layout />}>
           <Route index element={<Today />} />
           <Route path="horizons" element={<Horizons />} />
+          <Route path="reports" element={<Reports />} />
           <Route path="glossary" element={<Glossary />} />
           <Route path="research" element={<Research />} />
           <Route path="analyze" element={<Analyze />} />

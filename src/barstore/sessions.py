@@ -16,6 +16,7 @@ download as readily as a holiday — all of which produce the same defect.
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 # A real session prints for most of the universe. Holidays produce a rounding error's
@@ -41,7 +42,7 @@ def session_coverage(bars: pd.DataFrame) -> pd.Series:
                        .median())
     # A holiday sits inside the window it is compared against and drags the median
     # down slightly; with one closed day in twenty-one the effect is immaterial.
-    return counts / reference.replace(0, pd.NA)
+    return counts / reference.replace(0, np.nan)   # pd.NA would force object dtype
 
 
 def is_session(bars: pd.DataFrame, date: str, min_coverage: float = MIN_COVERAGE) -> bool:

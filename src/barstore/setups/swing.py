@@ -10,17 +10,14 @@ Thresholds are PROVISIONAL until calibrated.
 """
 from __future__ import annotations
 
-from .base import SetupContext, SetupMatch, TradePlan, risk_in_atr
+from .base import SetupContext, SetupMatch, TradePlan, risk_in_atr, metric
 
 _MIN_BARS = 260          # a 252-day lookback plus slack
 
 
 def _f(ctx: SetupContext, name: str) -> float | None:
-    v = ctx.indicators.get(name)
-    try:
-        return None if v is None else float(v)
-    except (TypeError, ValueError):
-        return None
+    """NaN-safe metric read — see base.metric for why NaN must not reach a gate."""
+    return metric(ctx, name)
 
 
 def _min_atr_ok(ctx, p) -> bool:

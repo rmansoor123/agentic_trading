@@ -706,3 +706,80 @@ exact line does not matter. 1,079 junk rows of 34,589,281.
 
 **Correction to the 2026-09-07 audit:** it recorded the benchmark as three days stale.
 That was wrong. The benchmark was correct and current; `bars` was contaminated.
+
+---
+
+## 2026-09-08 — two silent-null defects, and the Lead Cohort Report
+
+Both defects were found by trying to answer one question: how does the strongest lead
+compare to GOOG and AMZN? Neither would have surfaced from a per-ticker page.
+
+### The strongest lead did not exist
+
+FAF's research showed `[FAIL] adx None >= 20.0` on a setup marked MATCHED. Four links:
+
+1. `adx()` built an object-dtype Series via `.replace(0, pd.NA)`, so the following
+   `.ewm()` raised `DataError: No numeric types to aggregate`. `metrics.compute`
+   catches failures, so ADX was stored as **NaN for 388 of 1,887 names (20.6%)**. It
+   did not compute a weak value — it crashed.
+2. `float(nan)` is not `None`, so the `if None in (tt, rs, macd, adx, ...)` guard
+   passed it through.
+3. `nan < 20.0` is **False**, so a reject-if-below-threshold gate cannot reject NaN.
+4. `max(0.0, min(1.0, nan))` is **1.0**, so the missing input scored MAXIMUM strength.
+
+All five leads with a perfect 1.000 strength had NaN ADX; every lead with real data
+scored lower. True values: FAF 12.99, SBRA 10.05, XMTR 13.62 — all below the gate of
+20. VEON (35.0) survived with strength 1.000 → 0.593.
+
+Fixed at three `pd.NA` sites (adx, stochastic, and sessions.py written the same day),
+plus a NaN-safe `base.metric()` accessor and a `SetupMatch` guard that RAISES on a
+non-finite strength rather than clamping it to 1.0. ADX nulls 388 → 0.
+
+**Standing rule added:** a gate must be written so that a missing input FAILS it. A
+reject-if-below comparison cannot do that, because every comparison against NaN is
+False. `micro_swing` was already correct by accident — its checks are
+`not (min <= v <= max)`, which does reject NaN.
+
+### Delisted tickers were producing leads
+
+The universe gate takes each ticker's last 20 bars regardless of WHEN they occurred, so
+a name that stopped trading still shows 20 bars of healthy volume. Five sat in the
+universe and two produced leads: CMII (last bar 2022-02-18, 1,659 days stale) and EMIS
+(2021-02-12, 2,030 days). CMII carried a 3-month return of **+27,542%** from a reverse
+split that was never adjusted, with no corporate action recorded for it.
+`delistings.parquet` holds 2 KB and does not catch them.
+
+Now gated on recency (`_MAX_STALE_DAYS = 10`): 203 tickers excluded, universe 1,887 →
+1,877, both leads gone.
+
+### Consequence for the bucket-4 evidence
+
+`leads._context()` builds indicators from `row.to_dict()` on a pandas Series, so None
+becomes NaN in the BACKFILL path exactly as in the live one. The 1,043 backfilled
+`momentum_continuation` leads therefore include an unknown fraction that rest on a
+crashed ADX — roughly a third of today's did.
+
+**The +0.207R bucket-4 expectancy on 1,153 resolved leads is contaminated and should
+not be quoted until the backfill and stop sweep are re-run.** It may well survive;
+phantom leads are not necessarily losers. But it is not evidence right now.
+
+### The Lead Cohort Report
+
+Named so it can be asked for: **"run the cohort report"**, optionally scoped to a setup
+or given reference tickers. `GET /api/reports/cohort`, page at `/reports`.
+
+It segments the day's leads by market-cap band and puts signal quality, trade geometry
+and fundamentals side by side. Two readings it is built to force:
+
+* **Strength is not comparable across setups.** Each setup scores fit to its own
+  pattern and they gate on different things — `strong_close_continuation` never looks
+  at ADX, so SITM at 0.97 with ADX 14 is not a stronger claim than PLSE at 0.93 with
+  ADX 69. Peers are grouped BY SETUP, never ranked globally.
+* **Signal and geometry diverge.** 9 of the 11 `momentum_continuation` leads sit at
+  R:R exactly 1.50 — the horizon's ATR cap, meaning no tighter structural level was
+  found — while the `strong_close_continuation` group medians 2.00. The strongest
+  signals carry the worst trade geometry.
+
+Distribution on 2026-09-04: 69 of 103 leads under $10B, 8 above $100B. All 11
+`momentum_continuation` leads fall between $1.3B and $54.6B — mega-caps rarely clear
+ADX >= 20 while also outperforming SPY.

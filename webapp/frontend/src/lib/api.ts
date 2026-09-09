@@ -428,6 +428,36 @@ export interface IntradayLead {
   snapshot_json: string
 }
 
+
+// ---- Reports -------------------------------------------------------------
+export interface CohortLead {
+  ticker: string; bucket: number; setup: string; sector: string
+  market_cap: number | null; strength: number | null; rr: number | null
+  entry: number | null; stop: number | null; target: number | null; risk_atr: number | null
+  adx: number | null; rs_spy: number | null; mom_63: number | null; atr_pct: number | null
+  pct_52w: number | null; trend_template: number | null; obv_slope: number | null
+  up_down_vol: number | null; mfi: number | null; profit_margin: number | null
+  roe: number | null; beta: number | null
+}
+export interface CohortBand { band: string; count: number; leads: CohortLead[] }
+export interface CohortPeer {
+  setup: string; count: number; cap_min: number | null; cap_max: number | null
+  cap_median: number | null; median_rr: number; at_atr_cap: number; leads: CohortLead[]
+}
+export interface CohortRef extends Partial<CohortLead> {
+  ticker: string; in_universe: boolean; is_lead?: boolean; cap_band?: string | null
+}
+export interface CohortReport {
+  report: string; title: string; as_of: string; regime: string | null
+  total_leads: number; cohort_size: number
+  distribution: { band: string; by_bucket: Record<string, number>; total: number }[]
+  bands: CohortBand[]; peers: CohortPeer[]; reference: CohortRef[]; notes: string[]
+}
+export interface ReportInfo {
+  name: string; title: string; path: string; ask_for_it: string
+  what: string; options: Record<string, string>
+}
+
 export const api = {
   sectors: () => get<string[]>('/sectors'),
   criteria: () => get<Criteria>('/criteria'),
@@ -452,6 +482,9 @@ export const api = {
   intradayLeads: () => get<IntradayLead[]>('/intraday/leads'),
   intradayPurge: () => post<{ purged: boolean; removed_buffer: boolean }>('/intraday/purge', {}),
   leads: (f: LeadFilters = {}) => get<LeadsResponse>('/leads' + leadsQuery(f)),
+  reports: () => get<{ reports: ReportInfo[] }>('/reports'),
+  cohort: (p: { setup?: string; bucket?: number; reference?: string; setups_only?: boolean } = {}) =>
+    get<CohortReport>('/reports/cohort' + qs(p)),
   meta: () => get<Meta>('/meta'),
   dates: () => get<string[]>('/dates'),
   strategies: () => get<Strategy[]>('/strategies'),

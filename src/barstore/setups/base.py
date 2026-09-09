@@ -8,10 +8,35 @@ recognisable setup?" before asking "is this the highest number?"
 """
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass, field
 from typing import Protocol
 
 import pandas as pd
+
+
+def metric(ctx: "SetupContext", name: str) -> float | None:
+    """Read one indicator, treating a MISSING value as missing.
+
+    NaN is not None, and that difference silently manufactured leads. When a metric
+    computation fails, metrics.parquet stores NaN; a `None in (...)` guard therefore
+    passes it through, every `value < threshold` comparison against NaN is False so
+    the reject-if-below gate never fires, and `max(0.0, min(1.0, nan))` evaluates to
+    1.0 — so a metric that failed to compute produced a MAXIMUM strength score.
+
+    That is how the five highest-ranked leads in the system on 2026-09-04, including
+    the single strongest, came to rest on an ADX that had crashed rather than one that
+    was high. Three of the five had a true ADX under 14 against a gate of 20.
+    """
+    v = ctx.indicators.get(name)
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if not math.isfinite(f) else f
 
 
 def rr_ratio(entry: float, stop: float, target: float, direction: str) -> float | None:
@@ -72,7 +97,15 @@ class SetupMatch:
     detail: dict = field(default_factory=dict)
 
     def __post_init__(self):
-        self.strength = max(0.0, min(1.0, float(self.strength)))
+        # Reject a non-finite strength rather than clamp it. max(0.0, min(1.0, nan))
+        # returns 1.0, which turned "one input was missing" into "the best possible
+        # setup" and sorted those leads to the top of the list.
+        s = float(self.strength)
+        if not math.isfinite(s):
+            raise ValueError(
+                f"{self.setup}: strength is {self.strength!r} — a gate input was "
+                "missing or non-finite; the setup must reject the name instead")
+        self.strength = max(0.0, min(1.0, s))
 
 
 @dataclass
