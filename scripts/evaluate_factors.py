@@ -13,7 +13,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import pandas as pd                                          # noqa: E402
 
-from barstore.calibration import build_panel, attach_forward_returns   # noqa: E402
+from barstore.calibration import (build_panel, attach_forward_returns,   # noqa: E402
+                                  add_professional, PROFESSIONAL_FACTORS)
 from barstore.factoreval import (information_coefficient, decay_curve,  # noqa: E402
                                  quantile_returns, factor_correlation,
                                  redundant_groups)
@@ -36,16 +37,20 @@ def main() -> int:
     cutoff = sorted(bars["date"].unique())[-int(years * 252):][0]
     bars = bars[bars["date"] >= cutoff]
 
-    panel = attach_forward_returns(build_panel(bars), horizons=HORIZONS)
+    bench = store.benchmark("0000-01-01", "9999-12-31", as_of="9999-12-31")
+    panel = attach_forward_returns(add_professional(build_panel(bars), bench),
+                                   horizons=HORIZONS)
     panel = panel.dropna(subset=["atr_pct"]).reset_index(drop=True)
     print(f"panel: {len(panel):,} ticker-days, {panel['date'].nunique():,} dates "
           f"({time.time() - t0:.0f}s)\n")
 
     # price-derived factors present in the historical panel
-    factors = [c for c in ("ret_1d", "ret_2d", "ret_3d", "ret_5d", "ret_10d",
-                           "rsi", "clv", "pullback_20d", "range_contraction",
-                           "volume_dryup", "pct_52w", "ma_cross", "atr_pct")
-               if c in panel.columns]
+    legacy = ("ret_1d", "ret_2d", "ret_3d", "ret_5d", "ret_10d",
+              "rsi", "clv", "pullback_20d", "range_contraction",
+              "volume_dryup", "pct_52w", "ma_cross", "atr_pct")
+    factors = [c for c in legacy + PROFESSIONAL_FACTORS if c in panel.columns]
+    new = [c for c in PROFESSIONAL_FACTORS if c in panel.columns]
+    print(f"factors: {len(factors)} ({len(new)} newly added)\n")
 
     print("=" * 92)
     print("INFORMATION COEFFICIENT BY HORIZON   (realistic equity factor IC is 0.02-0.05)")

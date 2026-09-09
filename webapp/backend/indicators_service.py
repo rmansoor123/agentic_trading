@@ -15,6 +15,7 @@ from barstore.config import load_config
 from barstore.store.barstore import BarStore
 from barstore.indicators import flags
 from barstore.indicators.relative import window_return
+from barstore import sessions
 from service import BadRequest
 
 _CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config.yaml")
@@ -57,10 +58,23 @@ class IndicatorsService:
         except Exception:                            # noqa: BLE001 — code defaults
             self.thresholds = {}
         self._ret_cache: dict[str, float | None] = {}
+        self._session_dates: list[str] | None = None
 
     # ---- window / context helpers ---------------------------------------
     def _dates(self) -> list[str]:
-        return sorted(self.store._read_table("bars")["date"].unique().tolist())
+        """Trading sessions only, most recent last.
+
+        NOT every date in bars. The vendor prints a handful of rows on market holidays
+        — 47 on Labor Day 2026-09-07 — and this helper is where every legacy as_of on
+        the web side comes from, so those rows put a closed market on the Today page
+        while the data underneath was Friday's. Cached: the coverage scan groups the
+        whole bar table and this is called repeatedly per request.
+        """
+        if self._session_dates is None:
+            bars = self.store._read_table("bars")
+            cov = sessions.session_coverage(bars)
+            self._session_dates = sorted(cov[cov >= sessions.MIN_COVERAGE].index.tolist())
+        return self._session_dates
 
     def _as_of(self) -> str:
         dates = self._dates()

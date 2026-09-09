@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from barstore.store.barstore import BarStore
+from barstore import sessions
 from barstore.strategy.runner import StrategyRunner, signal_window_start
 from barstore.strategy.baselines.ma_crossover import MACrossover
 from barstore.strategy.baselines.mean_reversion import MeanReversion
@@ -130,12 +131,15 @@ class EngineService:
         """Dates with enough history for every strategy to be active (momentum
         needs ~126 bars). Drives the Today date-picker."""
         bars = self.store._read_table("bars")
-        all_dates = sorted(bars["date"].unique().tolist())
+        # Sessions only — the date-picker must not offer a market holiday. The vendor
+        # prints a few dozen rows on closed days and they would appear as selectable.
+        cov = sessions.session_coverage(bars)
+        all_dates = sorted(cov[cov >= sessions.MIN_COVERAGE].index.tolist())
         warmup = STRATEGY_CATALOG["momentum"]["params"]["lookback"] + 5
         return all_dates[warmup:] if len(all_dates) > warmup else all_dates
 
     def _check_date(self, as_of: str) -> None:
-        dates = sorted(self.store._read_table("bars")["date"].unique().tolist())
+        dates = self.trading_dates()
         if not dates or as_of < dates[0] or as_of > dates[-1]:
             raise BadRequest(
                 f"as_of '{as_of}' outside store range {dates[0] if dates else '?'}"

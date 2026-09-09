@@ -182,3 +182,160 @@ def baseline(panel: pd.DataFrame, fwd_col: str, stop_atr: float) -> SweepRow | N
     A setup with a 55% hit rate means nothing if the universe also returns 55%.
     """
     return evaluate(panel, fwd_col, stop_atr)
+
+
+# ---- professional metrics, vectorised for the historical panel -----------
+#
+# barstore.indicators.professional computes these one ticker at a time from the tail of
+# its history, which is right for the nightly but far too slow to evaluate across years
+# of cross-sections. These are the same definitions expressed as grouped rolling
+# operations so IC can be measured over the full panel.
+#
+# Two of the 23 are deliberately absent:
+#   * higher_high_count needs swing-point detection, which is a loop, not a roll.
+#   * max_drawdown needs a rolling peak WITHIN each window; drawdown_from_high is
+#     computed instead and the two correlate above 0.9 cross-sectionally.
+# Two more are fundamental rather than price-derived and have no history in bars:
+#   * turnover and shares_change need shares_outstanding, which is a point-in-time
+#     vendor field with no historical series here.
+
+_TD = 252
+
+
+def _roll(df: pd.DataFrame, col: str, window: int, how: str, minp: int | None = None,
+          **kw):
+    """Grouped rolling aggregate — one place so the min_periods rule stays consistent."""
+    g = df.groupby("ticker", sort=False)[col]
+    mp = window if minp is None else minp
+    return g.transform(lambda s: getattr(s.rolling(window, min_periods=mp), how)(**kw))
+
+
+def _roll_pct_below(df: pd.DataFrame, col: str, window: int, minp: int):
+    """Fraction of the window strictly BELOW the window's last value.
+
+    Not rolling().rank(pct=True): that returns (count_below + 1) / n under its tie
+    convention, a constant 1/n above this definition. Harmless to a rank correlation
+    but wrong against the nightly's own value, and a percentile that cannot reach 0 is
+    a percentile with a bug in it.
+    """
+    g = df.groupby("ticker", sort=False)[col]
+    rank_min = g.transform(
+        lambda s: s.rolling(window, min_periods=minp).rank(method="min"))
+    count = g.transform(lambda s: s.rolling(window, min_periods=minp).count())
+    return (rank_min - 1) / count.replace(0, np.nan)
+
+
+def add_professional(df: pd.DataFrame, bench: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Attach the vectorised professional metrics to a panel from build_panel()."""
+    df = df.sort_values(["ticker", "date"]).copy()
+    g = lambda c: df.groupby("ticker", sort=False)[c]                      # noqa: E731
+
+    ret = g("close").pct_change()
+    df["_ret"] = ret
+
+    # ---- risk ----
+    df["realized_vol"] = _roll(df, "_ret", 20, "std") * np.sqrt(_TD)
+    # Percentile of current vol within its own trailing year.
+    df["vol_percentile"] = _roll_pct_below(df, "realized_vol", 252, 60)
+
+    # Downside deviation: mask the non-negative returns to NaN and let rolling skip them,
+    # which is exactly "std of the negative returns inside the window".
+    df["_negret"] = df["_ret"].where(df["_ret"] < 0)
+    df["downside_vol"] = _roll(df, "_negret", 60, "std", minp=5) * np.sqrt(_TD)
+
+    df["_hi252"] = _roll(df, "close", 252, "max", minp=200)
+    df["_lo252"] = _roll(df, "close", 252, "min", minp=200)
+    df["drawdown_from_high"] = df["close"] / df["_hi252"] - 1.0
+    df["dist_52w_high"] = df["drawdown_from_high"]
+    df["dist_52w_low"] = df["close"] / df["_lo252"] - 1.0
+
+    # ---- trend quality ----
+    # Closed-form rolling OLS of log price on time. For a fixed window the x-vector is
+    # constant, so slope and R-squared reduce to rolling sums — no per-window fit.
+    n = 63
+    df["_logc"] = np.log(df["close"].where(df["close"] > 0))
+    df["_pos"] = g("close").cumcount().astype("float64")
+    df["_iy"] = df["_pos"] * df["_logc"]
+    A = _roll(df, "_iy", n, "sum")
+    B = _roll(df, "_logc", n, "sum")
+    start = df["_pos"] - n + 1
+    Sx = n * (n - 1) / 2.0
+    Sxx = (n - 1) * n * (2 * n - 1) / 6.0
+    var_x = Sxx / n - (Sx / n) ** 2
+    cov = (A - start * B) / n - (Sx / n) * (B / n)
+    var_y = _roll(df, "_logc", n, "var") * (n - 1) / n        # population variance
+    df["trend_slope"] = cov / var_x * _TD
+    df["trend_r2"] = (cov ** 2 / (var_x * var_y)).clip(0.0, 1.0)
+
+    df["ma_slope"] = df["ma200"] / g("ma200").shift(21) - 1.0
+
+    # ---- directional index (Wilder's +DI / -DI) ----
+    up = g("high").diff()
+    down = -g("low").diff()
+    df["_pdm"] = np.where((up > down) & (up > 0), up, 0.0)
+    df["_mdm"] = np.where((down > up) & (down > 0), down, 0.0)
+    denom = df["atr"].replace(0, np.nan)
+    df["plus_di"] = 100 * _roll(df, "_pdm", 14, "mean") / denom
+    df["minus_di"] = 100 * _roll(df, "_mdm", 14, "mean") / denom
+    df["di_spread"] = df["plus_di"] - df["minus_di"]
+
+    # ---- volatility structure (the squeeze) ----
+    mid = _roll(df, "close", 20, "mean")
+    sd = _roll(df, "close", 20, "std", ddof=0)
+    df["bollinger_width"] = (2 * 2.0 * sd / mid).where(mid > 0)
+    df["squeeze_percentile"] = _roll_pct_below(df, "bollinger_width", 126, 40)
+
+    # ---- money flow ----
+    tp = (df["high"] + df["low"] + df["close"]) / 3
+    df["_tp"] = tp
+    flow = tp * df["volume"]
+    dtp = g("_tp").diff()
+    df["_posflow"] = flow.where(dtp > 0, 0.0)
+    df["_negflow"] = flow.where(dtp < 0, 0.0)
+    pos = _roll(df, "_posflow", 14, "sum")
+    neg = _roll(df, "_negflow", 14, "sum")
+    df["money_flow_index"] = np.where(neg > 0, 100 - 100 / (1 + pos / neg.replace(0, np.nan)),
+                                      np.where(pos > 0, 100.0, np.nan))
+
+    rng = (df["high"] - df["low"]).replace(0, np.nan)
+    df["_mfv"] = (((df["close"] - df["low"]) - (df["high"] - df["close"])) / rng) * df["volume"]
+    df["chaikin_money_flow"] = (_roll(df, "_mfv", 20, "sum")
+                                / _roll(df, "volume", 20, "sum").replace(0, np.nan))
+
+    df["_upvol"] = df["volume"].where(ret > 0, 0.0)
+    df["_dnvol"] = df["volume"].where(ret < 0, 0.0)
+    df["up_down_volume_ratio"] = (_roll(df, "_upvol", 50, "sum")
+                                  / _roll(df, "_dnvol", 50, "sum").replace(0, np.nan))
+
+    # ---- liquidity ----
+    dollar = (df["close"] * df["volume"]).replace(0, np.nan)
+    df["_amihud1"] = ret.abs() / dollar
+    df["amihud"] = _roll(df, "_amihud1", 21, "mean") * 1e9
+
+    # ---- beta against the benchmark ----
+    if bench is not None and not bench.empty:
+        b = (bench[["date", "close"]].drop_duplicates("date").sort_values("date")
+             .rename(columns={"close": "_bclose"}))
+        df = df.merge(b, on="date", how="left")
+        df = df.sort_values(["ticker", "date"])
+        df["_bret"] = df["_bclose"].pct_change()
+        # Rolling cov/var in closed form: E[xy] - E[x]E[y] over a 252-day window.
+        df["_rrb"] = df["_ret"] * df["_bret"]
+        w = 252
+        exy = _roll(df, "_rrb", w, "mean", minp=60)
+        ex = _roll(df, "_ret", w, "mean", minp=60)
+        ey = _roll(df, "_bret", w, "mean", minp=60)
+        vy = _roll(df, "_bret", w, "var", minp=60)
+        df["beta"] = ((exy - ex * ey) * w / (w - 1)) / vy.replace(0, np.nan)
+
+    return df.drop(columns=[c for c in df.columns if c.startswith("_")])
+
+
+# Every professional metric the panel can produce — the factor list the IC harness reads.
+PROFESSIONAL_FACTORS = (
+    "realized_vol", "vol_percentile", "downside_vol", "drawdown_from_high",
+    "dist_52w_high", "dist_52w_low", "trend_slope", "trend_r2", "ma_slope",
+    "plus_di", "minus_di", "di_spread", "bollinger_width", "squeeze_percentile",
+    "money_flow_index", "chaikin_money_flow", "up_down_volume_ratio", "amihud",
+    "beta",
+)

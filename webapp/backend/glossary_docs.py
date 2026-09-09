@@ -15,6 +15,16 @@ PIPELINE_DOCS = [
      "why": "Excludes ETFs outright, which is what keeps leveraged and inverse products "
             "out of a single-name watchlist however much volume they trade. Roughly "
             "1,905 names survive from ~12,400 securities."},
+    {"step": "Trading-session filter",
+     "what": "Dates are kept only if a meaningful fraction of the universe printed a "
+             "bar (25% of a centred 21-day rolling median).",
+     "why": "The vendor prints on days the market was closed — 47 rows on Labor Day "
+            "2026-09-07, including sub-penny prints and a $8,252 close on a $5 stock. "
+            "That was enough to move max(date) onto a shut market, and max(date) is "
+            "where every as_of came from, so leads carried a date that never traded. "
+            "Coverage rather than a holiday calendar: it needs no extra feed, survives "
+            "half-days, and catches feed outages too. Finds 349 non-sessions across "
+            "1962-2026 and every one is a real market holiday."},
     {"step": "Metric computation",
      "what": "51 metrics per ticker, nightly, derived from the horizon registry.",
      "why": "Adding a metric to a Horizon is enough to get it computed — there is no "
@@ -208,7 +218,17 @@ METRIC_DOCS = {
                        "signal and is not yet available."},
     "close": {"label": "Close", "group": "context", "what": "Latest close.", "why": "Entry reference."},
     "dollar_volume": {"label": "Dollar volume", "group": "context",
-                      "what": "20-day average of close x volume.", "why": "Liquidity gate."},
+                      "what": "20-day average of close x volume.",
+                      "why": "Liquidity gate — and, MEASURED 2026-09-08, the strongest "
+                             "single factor in the system: log(dollar_volume) scores "
+                             "ICIR -0.49 at 63 days against a reference standard of "
+                             "0.5, better than anything else measured here. It had "
+                             "never been evaluated because the IC harness only scored "
+                             "price-derived columns. Negative sign: thinner names "
+                             "returned more. The effect concentrates in the thinner "
+                             "half of the universe and INVERTS inside the most-liquid "
+                             "half, which bounds where it is usable. Not yet on any "
+                             "horizon."},
     "market_cap": {"label": "Market cap", "group": "context", "what": "Shares x price.",
                    "why": "Universe gate."},
     "sector": {"label": "Sector", "group": "context", "what": "GICS-style sector.",
@@ -692,7 +712,10 @@ METRIC_DOCS.update({
              "what": "Sensitivity to the benchmark: cov(name, SPY) / var(SPY) over 252 days.",
              "why": "The most-used risk number on a desk and previously absent. A 2-ATR "
                     "stop on a 0.5-beta name and a 2.0-beta name are different risks at "
-                    "identical ATR. Universe median 0.89; CRML runs 4.24."},
+                    "identical ATR. Universe median 0.89; CRML runs 4.24. MEASURED "
+                    "2026-09-08: ICIR -0.03, i.e. no return signal — which is the "
+                    "EXPECTED result. Beta is a risk measure and is kept for sizing, "
+                    "not ranking."},
     "realized_vol": {"label": "Realised volatility", "group": "risk",
                      "what": "Annualised standard deviation of close-to-close returns over 20 days.",
                      "why": "NOT the same as ATR. ATR averages daily RANGES and includes "
@@ -703,7 +726,9 @@ METRIC_DOCS.update({
                        "what": "Where current 20-day volatility sits in its own 252-day history.",
                        "why": "Absolute volatility says little — 30% is calm for a biotech "
                               "and extreme for a utility. Near zero is the quiet that "
-                              "precedes expansion."},
+                              "precedes expansion. MEASURED 2026-09-08: -0.016 at 63d, "
+                              "ICIR -0.25, hit rate 62% — quiet names outperform, the "
+                              "low-volatility anomaly showing up in percentile form."},
     "downside_vol": {"label": "Downside volatility", "group": "risk",
                      "what": "Annualised deviation of NEGATIVE returns only, over 60 days.",
                      "why": "Investors do not dislike upside dispersion. Separates a name "
@@ -718,22 +743,31 @@ METRIC_DOCS.update({
                                   "opposed to how bad it has ever been."},
     "trend_slope": {"label": "Trend slope (annualised)", "group": "trend quality",
                     "what": "Least-squares slope of LOG price against time over 63 days, annualised.",
-                    "why": "A compounding rate, comparable across price levels."},
+                    "why": "A compounding rate, comparable across price levels. "
+                           "MEASURED 2026-09-08: no edge on its own (ICIR -0.05). Use "
+                           "trend_r2 for the quality read instead."},
     "trend_r2": {"label": "Trend R-squared", "group": "trend quality",
                  "what": "Goodness of fit of that regression: 1 is a perfectly straight "
                          "trend, 0 is noise.",
                  "why": "ma_cross says a trend EXISTS; this says whether it is orderly or "
                         "a stagger. Two names with identical 50/200 spreads can be "
-                        "completely different trades and only this distinguishes them."},
+                        "completely different trades and only this distinguishes them. "
+                        "MEASURED 2026-09-08: IC +0.005 at 21d but PERFECTLY monotone "
+                        "across quintiles (1.00) — weak, and consistent."},
     "ma200_slope": {"label": "200-DMA slope", "group": "trend quality",
                     "what": "21-day rate of change of the 200-day moving average.",
                     "why": "The trend template checks the 200-DMA is rising; this exposes "
-                           "BY HOW MUCH, so a flattening trend differs from an accelerating one."},
+                           "BY HOW MUCH, so a flattening trend differs from an "
+                           "accelerating one. MEASURED 2026-09-08: +0.014 at 63d, ICIR "
+                           "0.13, the best of the trend-quality additions. Note it is "
+                           "0.85 correlated with ma_cross."},
     "plus_di": {"label": "+DI", "group": "trend quality",
                 "what": "The upward directional component of ADX.",
                 "why": "ADX gives strength with NO direction, so a strong downtrend and a "
                        "strong uptrend look identical. The platform gated on ADX alone and "
-                       "could not tell them apart."},
+                       "could not tell them apart. MEASURED 2026-09-08: the whole DI "
+                       "family is 0.83-0.91 correlated with plain RSI — it is RSI "
+                       "wearing a trend label, and carries no independent signal."},
     "minus_di": {"label": "-DI", "group": "trend quality",
                  "what": "The downward directional component of ADX.", "why": "See +DI."},
     "di_spread": {"label": "DI spread", "group": "trend quality",
@@ -743,29 +777,43 @@ METRIC_DOCS.update({
                  "what": "Band width as a fraction of the middle band — the SQUEEZE measure.",
                  "why": "The platform stored %B (position INSIDE the bands) but not width. "
                         "%B cannot tell a coiled spring from a wide drifting range, and the "
-                        "squeeze is the setup."},
+                        "squeeze is the setup. MEASURED 2026-09-08: IC -0.017 at 21d, "
+                        "and its quintile means run the OPPOSITE way (+1.25, perfectly "
+                        "monotone). Both are true — most wide-band names slightly "
+                        "underperform while the few that win, win big. A lottery-shaped "
+                        "payoff: rank on it and size on it are different trades."},
     "squeeze_pct": {"label": "Squeeze percentile", "group": "volatility",
                     "what": "Where band width sits in its own 126-day history.",
                     "why": "A width of 8% means nothing alone. Near zero is the classic "
-                           "volatility-contraction precursor."},
+                           "volatility-contraction precursor. MEASURED 2026-09-08: no "
+                           "edge (ICIR -0.10). The contraction story is not visible in "
+                           "forward returns at 1/5/21/63 days."},
     "mfi": {"label": "Money Flow Index", "group": "volume",
             "what": "Volume-weighted RSI, 0-100, over 14 days.",
             "why": "RSI counts up and down days equally whether they came on heavy or light "
                    "volume. MFI weights each by dollar flow, which separates real "
-                   "accumulation from drift."},
+                   "accumulation from drift. MEASURED 2026-09-08: no edge (ICIR 0.05), "
+                   "and 0.78 correlated with RSI."},
     "cmf": {"label": "Chaikin Money Flow", "group": "volume",
             "what": "Volume weighted by WHERE in its range each bar closed, over 20 days.",
             "why": "Positive means bars close in their upper halves on volume. OBV only "
-                   "knows whether the close was up or down; this knows how convincingly."},
+                   "knows whether the close was up or down; this knows how convincingly. "
+                   "MEASURED 2026-09-08: +0.013 at 1 day, ICIR 0.15, monotone quintiles "
+                   "(1.00) — the best of the money-flow additions, and short-horizon."},
     "up_down_vol": {"label": "Up/down volume ratio", "group": "volume",
                     "what": "Volume on up days divided by volume on down days, over 50 days.",
                     "why": "Above 1 means the name trades more heavily when it rises — a "
-                           "long-standing accumulation measure."},
+                           "long-standing accumulation measure. MEASURED 2026-09-08: no "
+                           "edge (ICIR 0.04)."},
     "amihud": {"label": "Amihud illiquidity", "group": "liquidity",
                "what": "Mean |return| per dollar of volume, scaled — price impact per unit traded.",
-               "why": "An established cross-sectional factor (Amihud 2002) and previously "
-                      "absent. Higher means price moves more for the same money, i.e. "
-                      "thinner than dollar volume alone suggests."},
+               "why": "An established cross-sectional factor (Amihud 2002). MEASURED "
+                      "2026-09-08 AND WITHDRAWN: it scored the best IC in the library "
+                      "(+0.036 at 63d, ICIR 0.34, monotone quintiles) and it is an "
+                      "illusion — amihud is -0.947 rank-correlated with "
+                      "log(dollar_volume), and neutralised against it the IC falls to "
+                      "-0.002 (ICIR -0.02). It adds NOTHING over dollar volume and is "
+                      "on no horizon. Kept as a liquidity read only."},
     "turnover": {"label": "Turnover", "group": "liquidity",
                  "what": "Average daily volume as a fraction of shares outstanding.",
                  "why": "Dollar volume says whether YOU can trade it; turnover says how much "
@@ -774,9 +822,16 @@ METRIC_DOCS.update({
     "dist_52w_high": {"label": "Distance to 52w high", "group": "position",
                       "what": "How far below the 52-week high, as a fraction.",
                       "why": "pct_52w gives position WITHIN the range but not how far either "
-                             "edge is. A name at 0.5 could be 5% from both edges or 40%."},
+                             "edge is. A name at 0.5 could be 5% from both edges or 40%. "
+                             "MEASURED 2026-09-08: rank-correlated 1.00 with "
+                             "drawdown_from_high — the SAME number under two names, "
+                             "pending a decision on which to drop."},
     "dist_52w_low": {"label": "Distance to 52w low", "group": "position",
-                     "what": "How far above the 52-week low.", "why": "See distance to high."},
+                     "what": "How far above the 52-week low.",
+                     "why": "MEASURED 2026-09-08: +0.025 at 63d, ICIR 0.22, quintile "
+                            "monotonicity 0.90 — the strongest of the position "
+                            "additions, and unlike dist_52w_high it is NOT a duplicate "
+                            "(0.36 against drawdown_from_high)."},
     "higher_highs": {"label": "Higher highs net count", "group": "structure",
                      "what": "Swing highs minus swing lows over 20 days.",
                      "why": "A structural trend read no moving average captures: price can "

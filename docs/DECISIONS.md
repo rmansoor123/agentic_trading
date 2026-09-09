@@ -568,3 +568,141 @@ and therefore have nothing to overfit.
 **Standing rule added:** a train/test split inside one market period is not sufficient.
 Prefer a longer sample over a cleaner split; both of today's reversals came from
 splitting a short window rather than lengthening it.
+
+---
+
+## 2026-09-08 — IC on the 19 new professional metrics, and a factor withdrawn
+
+`scripts/evaluate_factors.py 5` over a 2,167,371 ticker-day panel, 1,245 dates.
+Reference bands: real equity factor IC is 0.02–0.05, ICIR ≈ 0.5.
+
+### Getting the measurement to run at all
+
+The professional metrics are computed one ticker at a time from the tail of its
+history, which is right for the nightly and far too slow across years of
+cross-sections. `calibration.add_professional` reimplements 19 of the 23 as grouped
+rolling operations. Two implementations of one definition is the arrangement that has
+silently drifted here four times, so they are pinned together by
+`tests/test_panel_matches_pointwise.py`, which fails if a panel factor is added without
+a pointwise counterpart. Building it immediately caught two:
+
+* `bollinger_width` is defined on the POPULATION stdev; the vectorised version used the
+  sample default — a clean 2.6% bias at n=20.
+* `vol_percentile` and `squeeze_percentile` used `rank(pct=True)`, which returns
+  `(count_below + 1) / n` and therefore can never return 0. "The tightest it has ever
+  been" was unreachable by construction.
+
+Four metrics have no panel form and were not measured: `higher_high_count` needs swing
+detection (a loop, not a roll), `max_drawdown` needs a rolling peak within each window,
+and `turnover`/`shares_change` need `shares_outstanding`, which has no history here.
+
+### What carries information
+
+| factor | best IC | horizon | ICIR | hit% | quintile mono |
+|---|---|---|---|---|---|
+| `amihud` | +0.0358 | 63d | 0.34 | 64% | 0.90 |
+| `dist_52w_low` | +0.0252 | 63d | 0.22 | 59% | 0.90 |
+| `vol_percentile` | −0.0157 | 63d | −0.25 | 62% | −0.30 |
+| `bollinger_width` | −0.0170 | 21d | −0.11 | 55% | 1.00 |
+| `ma_slope` | +0.0141 | 63d | 0.13 | 57% | −0.10 |
+| `chaikin_money_flow` | +0.0134 | 1d | 0.15 | 56% | 1.00 |
+
+**No edge** (ICIR below 0.11, not worth a gate): `trend_slope`, `money_flow_index`,
+`up_down_volume_ratio`, `squeeze_percentile`. `beta` scores ICIR −0.03 and that is the
+expected result — it is a risk measure, not a return factor, and it is kept for sizing.
+
+### amihud: withdrawn
+
+`amihud` was the best factor this project had measured — top IC, monotone quintiles, a
+10.2% top-quintile 63-day return (winsorised), and no correlation above 0.45 with
+anything in the redundancy table.
+
+It is **−0.947 rank-correlated with log(dollar_volume)**, which was never a candidate
+factor because the harness only scored price-derived panel columns.
+
+```
+amihud (raw)                     +0.0358   ICIR  0.34   64%
+log(dollar_volume) alone         -0.0403   ICIR -0.49   65%
+amihud, liquidity-neutralised    -0.0023   ICIR -0.02   46%   <- gone
+amihud, most-liquid half only    -0.0201   ICIR -0.23   54%   <- sign flips
+```
+
+Amihud adds nothing over dollar volume; its entire IC is the illiquidity premium, and
+plain `dollar_volume` measures it better. **Not promoted to any horizon.**
+
+**The finding that replaces it:** `log(dollar_volume)` has **ICIR −0.49**, at the
+reference standard and stronger than anything previously measured in this system. It is
+already stored in `UNIVERSAL_METRICS` and had simply never been evaluated as a factor.
+Its strength concentrates in the thinner half of the universe — inside the most-liquid
+half the effect inverts, which bounds where it is usable.
+
+### A result thrown away for lookahead
+
+A first neutralisation used `market_cap` and reported size-neutralised amihud at IC
+0.1686, ICIR 1.44, 93% hit. That is impossible for equities and it was a bug in the
+test, not a discovery: `market_cap` is a static point-in-time field, so ranking 2021 by
+2026's market cap is direct lookahead — a name is large today because it already rose.
+`log(dollar_volume)`, computed from each date's own bar, is the correct control.
+
+**Standing rule added:** a control variable must be point-in-time. Any static field
+joined on ticker (market cap, sector, shares outstanding) carries the present into the
+past and will manufacture an IC that cannot be traded.
+
+### Redundancy already in the library
+
+* `dist_52w_high` is rank-correlated **1.00** with `drawdown_from_high` — the same
+  number stored under two names.
+* `plus_di` / `minus_di` / `di_spread` are 0.83–0.91 correlated with plain `rsi`. The
+  DI family is RSI wearing a trend label.
+* `atr_pct` / `realized_vol` 0.91; `ma_cross` / `ma_slope` 0.85; `pct_52w` /
+  `drawdown_from_high` 0.90.
+
+Not removed pending a decision — recorded so the composite is not accidentally counting
+one signal several times.
+
+### Contradicted: rank correlation vs mean quintile return
+
+`bollinger_width` has a NEGATIVE IC (−0.0170) and a POSITIVE, perfectly monotone
+quintile spread (+1.25, mono 1.00) at the same horizon, after winsorising. The two
+disagree because they ask different questions: the rank correlation says most wide-band
+names slightly underperform, the quintile mean says the ones that win, win big. The
+volatility family (`atr_pct`, `realized_vol`, `downside_vol`, `bollinger_width`, all
+mutually 0.63–0.91) has a lottery-shaped payoff, so ranking on it is not the same trade
+as sizing on it.
+
+### Reproduce
+
+```
+BARSTORE_DATA_DIR=./data .venv/bin/python scripts/evaluate_factors.py 5
+BARSTORE_DATA_DIR=./data .venv/bin/python -m pytest tests/test_panel_matches_pointwise.py
+```
+
+---
+
+## 2026-09-08 — market-holiday rows were setting `as_of`
+
+2026-09-07 was Labor Day. The vendor still printed 47 rows: sub-penny prints, five with
+zero volume, and WILC at $8,252 against a real price near $5. Twelve thousand names
+print on a normal session.
+
+Those 47 rows moved `bars["date"].max()` onto a closed day, and that maximum is where
+`precompute_metrics` took its `as_of` — so the metrics table, every lead built from it
+and every research report were stamped with a date the market never opened, while
+carrying Friday's prices.
+
+`barstore/sessions.py` decides by COVERAGE rather than a holiday calendar: a session is
+a date on which a meaningful fraction of the universe printed. That needs no extra
+vendor feed, survives half-days (which have full breadth), and catches an outage or a
+truncated download as readily as a holiday — all of which produce the identical defect.
+
+The reference must be LOCAL. A first version compared every date to the present-day
+universe and flagged 12,403 non-sessions, because this store starts in 1962 when a few
+hundred tickers existed against twelve thousand today. A centred 21-day rolling median
+asks the only question that matters: did this date print like the dates around it?
+
+Result: **349 non-sessions across 1962–2026, every one a US market holiday**, all under
+0.5% coverage against a 25% threshold — two orders of magnitude of separation, so the
+exact line does not matter. 1,079 junk rows of 34,589,281.
+
+**Correction to the 2026-09-07 audit:** it recorded the benchmark as three days stale.
+That was wrong. The benchmark was correct and current; `bars` was contaminated.

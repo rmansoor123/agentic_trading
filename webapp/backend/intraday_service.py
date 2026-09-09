@@ -11,6 +11,7 @@ import json
 import os
 
 from barstore.store.barstore import BarStore
+from barstore import sessions
 from barstore.config import load_config
 from barstore.intraday.feed import ReplayFeed, LiveFeed, bars_to_ticks
 from barstore.intraday.state import IntradayState
@@ -96,7 +97,10 @@ class IntradayService:
             return LiveFeed(os.environ.get("EODHD_API_TOKEN", ""), self.watchlist)
         bars = self.store._read_table("bars")
         recent = bars[bars["ticker"].isin(self.watchlist)]
-        last_dates = sorted(recent["date"].unique())[-1:]          # last session
+        # Genuinely the last SESSION: replaying a market holiday would feed a handful
+        # of junk prints as if they were a trading day.
+        last = sessions.last_session(bars)
+        last_dates = [last] if last else sorted(recent["date"].unique())[-1:]
         recent = recent[recent["date"].isin(last_dates)]
         speed = float(self.intraday_cfg.get("replay_speed", 60))
         return ReplayFeed(bars_to_ticks(recent), speed=speed)

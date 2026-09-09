@@ -22,6 +22,7 @@ from barstore import horizons as H                           # noqa: E402
 from barstore import metrics as M                            # noqa: E402
 from barstore.store.barstore import BarStore                 # noqa: E402
 from barstore.indicators.relative import window_return       # noqa: E402
+from barstore import sessions as S                           # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _RS_WINDOW = 63
@@ -61,6 +62,21 @@ def main() -> int:
 
     secs = store._read_table("securities")
     bars = store._read_table("bars")
+
+    # Trim to real trading sessions BEFORE any metric reads a bar. The vendor prints a
+    # few dozen rows on market holidays — 47 on 2026-09-07, including sub-penny prints
+    # and a $8,252 close on a $5 stock. Left in, they corrupt the latest bar for those
+    # names AND move bars["date"].max() onto a day the market was shut, which is where
+    # every downstream `as_of` comes from.
+    raw_max = str(bars["date"].max())
+    bars = S.drop_non_sessions(bars)
+    as_of = S.last_session(bars)
+    if as_of is None:
+        print("ERROR: no date in the store has session-level breadth")
+        return 1
+    if as_of != raw_max:
+        print(f"NOTE: {raw_max} is not a trading session (holiday or partial feed) "
+              f"— as_of is {as_of}")
     universe = _gated_universe(store, secs, bars)
     tickers = list(universe["ticker"])
     print(f"gated universe: {len(tickers)} of {secs['ticker'].nunique()} securities")
@@ -112,7 +128,7 @@ def main() -> int:
             print(f"  {i}/{len(tickers)}...")
 
     df = pd.DataFrame(rows)
-    df["as_of"] = str(bars["date"].max())
+    df["as_of"] = as_of
     out = os.path.join(data_dir, "metrics.parquet")
     df.to_parquet(out, index=False)
 
