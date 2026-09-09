@@ -16,6 +16,7 @@ import pandas as pd
 
 from .indicators import technical as T
 from .indicators import shortterm as S
+from .indicators import professional as P
 from .indicators.relative import rel_strength, window_return
 from .scoring import factors as F
 
@@ -30,6 +31,8 @@ class MetricInput:
     security: dict = field(default_factory=dict)
     bench_return: float | None = None       # benchmark trailing 63d return
     sector_return: float | None = None      # sector-peer average 63d return
+    industry_return: float | None = None    # industry-peer average — finer than sector
+    bench_closes: "pd.Series | None" = None  # benchmark price series, for beta
 
     @property
     def closes(self) -> pd.Series:
@@ -157,6 +160,45 @@ METRIC_FNS = {
                                                 m.sector_return)
                                    if window_return(m.closes, _RS_WINDOW) is not None
                                    and m.sector_return is not None else None),
+
+    # ---- risk (professional set, added 2026-09-08) --------------------
+    "beta":             lambda m: (P.beta(m.closes, m.bench_closes)
+                                   if m.bench_closes is not None else None),
+    "realized_vol":     lambda m: P.realized_vol(m.closes),
+    "vol_percentile":   lambda m: P.vol_percentile(m.closes),
+    "downside_vol":     lambda m: P.downside_vol(m.closes),
+    "max_drawdown":     lambda m: P.max_drawdown(m.closes),
+    "drawdown_from_high": lambda m: P.drawdown_from_high(m.closes),
+
+    # ---- trend quality -----------------------------------------------
+    "trend_slope":      lambda m: (P.trend_slope_r2(m.closes) or {}).get("slope"),
+    "trend_r2":         lambda m: (P.trend_slope_r2(m.closes) or {}).get("r2"),
+    "ma200_slope":      lambda m: P.ma_slope(m.closes, 200),
+    "plus_di":          lambda m: (P.directional_index(m.highs, m.lows, m.closes) or {}).get("plus_di"),
+    "minus_di":         lambda m: (P.directional_index(m.highs, m.lows, m.closes) or {}).get("minus_di"),
+    "di_spread":        lambda m: (P.directional_index(m.highs, m.lows, m.closes) or {}).get("di_spread"),
+
+    # ---- volatility structure ----------------------------------------
+    "bb_width":         lambda m: P.bollinger_width(m.closes),
+    "squeeze_pct":      lambda m: P.squeeze_percentile(m.closes),
+
+    # ---- money flow ---------------------------------------------------
+    "mfi":              lambda m: P.money_flow_index(m.highs, m.lows, m.closes, m.volumes),
+    "cmf":              lambda m: P.chaikin_money_flow(m.highs, m.lows, m.closes, m.volumes),
+    "up_down_vol":      lambda m: P.up_down_volume_ratio(m.closes, m.volumes),
+
+    # ---- liquidity ----------------------------------------------------
+    "amihud":           lambda m: P.amihud_illiquidity(m.closes, m.volumes),
+    "turnover":         lambda m: P.turnover(m.volumes, _sec(m, "shares_outstanding")),
+
+    # ---- structure ----------------------------------------------------
+    "dist_52w_high":    lambda m: (P.distance_from_52w(m.closes) or {}).get("to_high"),
+    "dist_52w_low":     lambda m: (P.distance_from_52w(m.closes) or {}).get("to_low"),
+    "higher_highs":     lambda m: P.higher_high_count(m.highs, m.lows),
+    "rs_industry":      lambda m: (rel_strength(window_return(m.closes, _RS_WINDOW),
+                                                m.industry_return)
+                                   if window_return(m.closes, _RS_WINDOW) is not None
+                                   and m.industry_return is not None else None),
 
     # ---- fundamentals (buckets 5-7) ----------------------------------
     "pe":               lambda m: _sec(m, "pe"),

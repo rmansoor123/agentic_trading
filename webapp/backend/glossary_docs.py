@@ -684,3 +684,107 @@ ACRONYMS = [
             "ma_cross survived walk-forward validation; three other candidates derived "
             "the OPPOSITE sign out of sample and were reverted."},
 ]
+
+# Professional metrics added 2026-09-08 after auditing the library against what a desk
+# expects. The gaps were RISK, TREND QUALITY, MONEY FLOW and LIQUIDITY.
+METRIC_DOCS.update({
+    "beta": {"label": "Beta vs SPY", "group": "risk",
+             "what": "Sensitivity to the benchmark: cov(name, SPY) / var(SPY) over 252 days.",
+             "why": "The most-used risk number on a desk and previously absent. A 2-ATR "
+                    "stop on a 0.5-beta name and a 2.0-beta name are different risks at "
+                    "identical ATR. Universe median 0.89; CRML runs 4.24."},
+    "realized_vol": {"label": "Realised volatility", "group": "risk",
+                     "what": "Annualised standard deviation of close-to-close returns over 20 days.",
+                     "why": "NOT the same as ATR. ATR averages daily RANGES and includes "
+                            "gaps; realised vol is the dispersion of returns, which is what "
+                            "risk models and option prices use. Universe median 36% against "
+                            "an annualised ATR of 55% — the gap IS the gap risk."},
+    "vol_percentile": {"label": "Volatility percentile", "group": "risk",
+                       "what": "Where current 20-day volatility sits in its own 252-day history.",
+                       "why": "Absolute volatility says little — 30% is calm for a biotech "
+                              "and extreme for a utility. Near zero is the quiet that "
+                              "precedes expansion."},
+    "downside_vol": {"label": "Downside volatility", "group": "risk",
+                     "what": "Annualised deviation of NEGATIVE returns only, over 60 days.",
+                     "why": "Investors do not dislike upside dispersion. Separates a name "
+                            "volatile because it rises in bursts from one that collapses."},
+    "max_drawdown": {"label": "Max drawdown (1y)", "group": "risk",
+                     "what": "Deepest peak-to-trough fall over 252 days, as a negative fraction.",
+                     "why": "How much pain the name has actually inflicted. Position sizing "
+                            "should respect it and ATR cannot tell you."},
+    "drawdown_from_high": {"label": "Drawdown from high", "group": "risk",
+                           "what": "Current distance below the running 252-day high.",
+                           "why": "Where the name sits in its own cycle right now, as "
+                                  "opposed to how bad it has ever been."},
+    "trend_slope": {"label": "Trend slope (annualised)", "group": "trend quality",
+                    "what": "Least-squares slope of LOG price against time over 63 days, annualised.",
+                    "why": "A compounding rate, comparable across price levels."},
+    "trend_r2": {"label": "Trend R-squared", "group": "trend quality",
+                 "what": "Goodness of fit of that regression: 1 is a perfectly straight "
+                         "trend, 0 is noise.",
+                 "why": "ma_cross says a trend EXISTS; this says whether it is orderly or "
+                        "a stagger. Two names with identical 50/200 spreads can be "
+                        "completely different trades and only this distinguishes them."},
+    "ma200_slope": {"label": "200-DMA slope", "group": "trend quality",
+                    "what": "21-day rate of change of the 200-day moving average.",
+                    "why": "The trend template checks the 200-DMA is rising; this exposes "
+                           "BY HOW MUCH, so a flattening trend differs from an accelerating one."},
+    "plus_di": {"label": "+DI", "group": "trend quality",
+                "what": "The upward directional component of ADX.",
+                "why": "ADX gives strength with NO direction, so a strong downtrend and a "
+                       "strong uptrend look identical. The platform gated on ADX alone and "
+                       "could not tell them apart."},
+    "minus_di": {"label": "-DI", "group": "trend quality",
+                 "what": "The downward directional component of ADX.", "why": "See +DI."},
+    "di_spread": {"label": "DI spread", "group": "trend quality",
+                  "what": "+DI minus -DI. Positive means buyers are in control.",
+                  "why": "The directional read ADX discards, in one number."},
+    "bb_width": {"label": "Bollinger width", "group": "volatility",
+                 "what": "Band width as a fraction of the middle band — the SQUEEZE measure.",
+                 "why": "The platform stored %B (position INSIDE the bands) but not width. "
+                        "%B cannot tell a coiled spring from a wide drifting range, and the "
+                        "squeeze is the setup."},
+    "squeeze_pct": {"label": "Squeeze percentile", "group": "volatility",
+                    "what": "Where band width sits in its own 126-day history.",
+                    "why": "A width of 8% means nothing alone. Near zero is the classic "
+                           "volatility-contraction precursor."},
+    "mfi": {"label": "Money Flow Index", "group": "volume",
+            "what": "Volume-weighted RSI, 0-100, over 14 days.",
+            "why": "RSI counts up and down days equally whether they came on heavy or light "
+                   "volume. MFI weights each by dollar flow, which separates real "
+                   "accumulation from drift."},
+    "cmf": {"label": "Chaikin Money Flow", "group": "volume",
+            "what": "Volume weighted by WHERE in its range each bar closed, over 20 days.",
+            "why": "Positive means bars close in their upper halves on volume. OBV only "
+                   "knows whether the close was up or down; this knows how convincingly."},
+    "up_down_vol": {"label": "Up/down volume ratio", "group": "volume",
+                    "what": "Volume on up days divided by volume on down days, over 50 days.",
+                    "why": "Above 1 means the name trades more heavily when it rises — a "
+                           "long-standing accumulation measure."},
+    "amihud": {"label": "Amihud illiquidity", "group": "liquidity",
+               "what": "Mean |return| per dollar of volume, scaled — price impact per unit traded.",
+               "why": "An established cross-sectional factor (Amihud 2002) and previously "
+                      "absent. Higher means price moves more for the same money, i.e. "
+                      "thinner than dollar volume alone suggests."},
+    "turnover": {"label": "Turnover", "group": "liquidity",
+                 "what": "Average daily volume as a fraction of shares outstanding.",
+                 "why": "Dollar volume says whether YOU can trade it; turnover says how much "
+                        "of the company changes hands, which is comparable across price "
+                        "levels. Universe median 1.05%/day."},
+    "dist_52w_high": {"label": "Distance to 52w high", "group": "position",
+                      "what": "How far below the 52-week high, as a fraction.",
+                      "why": "pct_52w gives position WITHIN the range but not how far either "
+                             "edge is. A name at 0.5 could be 5% from both edges or 40%."},
+    "dist_52w_low": {"label": "Distance to 52w low", "group": "position",
+                     "what": "How far above the 52-week low.", "why": "See distance to high."},
+    "higher_highs": {"label": "Higher highs net count", "group": "structure",
+                     "what": "Swing highs minus swing lows over 20 days.",
+                     "why": "A structural trend read no moving average captures: price can "
+                            "sit above its 200-DMA while making lower highs."},
+    "rs_industry": {"label": "Relative strength vs industry", "group": "relative",
+                    "what": "63-day return minus the industry-peer average.",
+                    "why": "162 industries against 11 sectors — far finer. Separates a "
+                           "semiconductor from a software name that share 'Technology'. "
+                           "Industries with fewer than 5 members fall back to nothing, "
+                           "since a 2-name peer group is the name itself."},
+})

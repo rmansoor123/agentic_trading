@@ -21,16 +21,22 @@ def _bars(n=300, start=50.0, drift=0.003, seed=1):
     })
 
 
-def _input(bars=None, security=None, bench=0.02, sector=0.01):
-    return M.MetricInput(ticker="TEST", bars=bars if bars is not None else _bars(),
+def _input(bars=None, security=None, bench=0.02, sector=0.01, industry=0.015,
+           bench_closes=True):
+    b = bars if bars is not None else _bars()
+    return M.MetricInput(ticker="TEST", bars=b,
                          security=security or {"sector": "Technology", "market_cap": 5e9,
                                                "pe": 20.0, "pb": 3.0, "ps": 5.0,
                                                "peg": 1.5, "ev_ebitda": 14.0,
                                                "roe": 0.22, "profit_margin": 0.18,
                                                "dividend_yield": 0.01, "eps": 4.0,
                                                "eps_est_next_year": 5.0,
-                                               "analyst_target": 120.0},
-                         bench_return=bench, sector_return=sector)
+                                               "analyst_target": 120.0,
+                                               "shares_outstanding": 1e9},
+                         bench_return=bench, sector_return=sector,
+                         industry_return=industry,
+                         bench_closes=(_bars(len(b), seed=9)["close"]
+                                       if bench_closes else None))
 
 
 class TestRegistryCoversHorizons:
@@ -103,6 +109,16 @@ class TestMissingData:
         assert vals["rs_spy"] is None
         assert vals["rs_sector"] is not None and vals["rsi"] is not None
 
+    def test_absent_benchmark_series_nulls_beta_only(self):
+        """Beta needs the benchmark PRICE PATH, not just its return — a different
+        input from rs_spy, and null for a different reason."""
+        vals = M.compute(_input(bench_closes=False), ["beta", "realized_vol"])
+        assert vals["beta"] is None and vals["realized_vol"] is not None
+
+    def test_turnover_needs_shares_outstanding(self):
+        vals = M.compute(_input(security={"sector": "Tech"}), ["turnover", "amihud"])
+        assert vals["turnover"] is None and vals["amihud"] is not None
+
     def test_a_throwing_metric_does_not_abort_the_batch(self):
         broken = M.MetricInput(ticker="X", bars=pd.DataFrame(
             {"date": [], "open": [], "high": [], "low": [], "close": [], "volume": []}))
@@ -128,3 +144,19 @@ class TestVendorSentinels:
         vals = M.compute(_input(security={"roe": 0.0, "profit_margin": -0.15}),
                          ["roe", "profit_margin"])
         assert vals["roe"] == 0.0 and vals["profit_margin"] == -0.15
+
+
+class TestRegistryAndHorizonsAgree:
+    """A metric registered but never DECLARED is dead code that looks alive.
+
+    `dist_52w_low` had a computation and appeared in no horizon, so it was never
+    computed and every consumer silently got nothing. The reverse (declared but not
+    registered) is already caught; this is the other direction.
+    """
+
+    def test_every_registered_metric_is_declared_somewhere(self):
+        declared = set(H.required_metrics(H.batch_horizons()))
+        # Intraday-only metrics are deliberately unregistered, so compare the other way:
+        # anything with a computation should be wanted by some batch horizon.
+        orphans = sorted(set(M.METRIC_FNS) - declared)
+        assert orphans == [], f"registered but no horizon uses them: {orphans}"

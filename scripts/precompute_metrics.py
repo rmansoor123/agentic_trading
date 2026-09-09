@@ -68,6 +68,8 @@ def main() -> int:
     # Benchmark return once — an empty benchmark nulls rs_spy for the whole run, so
     # say so loudly rather than writing a table with a silently dead column.
     bench = store.benchmark("0000-01-01", "9999-12-31", as_of="9999-12-31")
+    bench_closes = (pd.Series(bench["close"], dtype="float64").tail(_HISTORY_BARS)
+                    if not bench.empty else None)
     bench_return = (window_return(pd.Series(bench["close"], dtype="float64"), _RS_WINDOW)
                     if not bench.empty else None)
     if bench_return is None:
@@ -79,15 +81,20 @@ def main() -> int:
             .tail(_HISTORY_BARS))
     by_ticker = {t: g.reset_index(drop=True) for t, g in hist.groupby("ticker", sort=False)}
 
-    # Sector returns: peer average trailing 63d, so rs_sector is relative to the
-    # ticker's own sector rather than the whole market.
+    # Peer returns at two granularities. Industry (162 groups) is far finer than sector
+    # (11) and separates a semiconductor from a software name that share "Technology".
     sector_of = dict(zip(universe["ticker"], universe["sector"]))
+    industry_of = dict(zip(universe["ticker"], universe.get("industry", universe["sector"])))
     peer: dict[str, list[float]] = {}
+    ipeer: dict[str, list[float]] = {}
     for t, g in by_ticker.items():
         r = window_return(pd.Series(g["close"], dtype="float64"), _RS_WINDOW)
         if r is not None:
             peer.setdefault(sector_of.get(t) or "", []).append(r)
+            ipeer.setdefault(industry_of.get(t) or "", []).append(r)
     sector_return = {k: sum(v) / len(v) for k, v in peer.items() if v}
+    # An industry with too few members is not a peer group, it is the name itself.
+    industry_return = {k: sum(v) / len(v) for k, v in ipeer.items() if len(v) >= 5}
 
     sec_rows = secs.set_index("ticker").to_dict("index")
     rows = []
@@ -97,7 +104,9 @@ def main() -> int:
             continue
         mi = M.MetricInput(ticker=t, bars=g, security=sec_rows.get(t, {}),
                            bench_return=bench_return,
-                           sector_return=sector_return.get(sector_of.get(t) or ""))
+                           sector_return=sector_return.get(sector_of.get(t) or ""),
+                           industry_return=industry_return.get(industry_of.get(t) or ""),
+                           bench_closes=bench_closes)
         rows.append({"ticker": t, **M.compute(mi, names)})
         if i % 400 == 0:
             print(f"  {i}/{len(tickers)}...")

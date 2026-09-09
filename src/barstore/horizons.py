@@ -32,6 +32,13 @@ from dataclasses import dataclass, field
 # Metrics every bucket needs — for sizing, normalisation and gating, never as alpha.
 UNIVERSAL_METRICS: tuple[str, ...] = (
     "atr_pct", "adr_pct", "dollar_volume", "market_cap", "sector", "close",
+    # Risk and liquidity context, added 2026-09-08. Every bucket needs these for the
+    # same reason it needs ATR: they make a threshold interpretable. Beta says whether
+    # a move was the market's or the name's; realised vol is what risk models use
+    # (ATR is a mean of RANGES and includes gaps, which is a different quantity);
+    # amihud and turnover say how much price impact a position will actually cause.
+    "beta", "realized_vol", "vol_percentile", "amihud", "turnover",
+    "drawdown_from_high",
 )
 
 # The standard quant measurement grid, in trading days. Every lead is evaluated at
@@ -95,7 +102,8 @@ HORIZONS: tuple[Horizon, ...] = (
         metrics=("ret_1d", "ret_2d", "ret_3d", "clv", "day_streak",
                  "rsi", "stochastic", "bollinger_pctb", "obv_slope",
                  "gap_pct", "gap_rate", "gap_continuation", "pdh", "pdl", "pdc",
-                 "ma50", "ma200", "ma_cross", "swing_low_10", "high_20"),
+                 "ma50", "ma200", "ma_cross", "swing_low_10", "high_20",
+                 "mfi", "cmf", "up_down_vol"),
         note="Short-term reversal and strong-close continuation. Data complete.",
     ),
     Horizon(
@@ -104,7 +112,8 @@ HORIZONS: tuple[Horizon, ...] = (
         engine="batch", method="setup",
         metrics=("ret_5d", "ret_10d", "pullback_20d", "range_contraction",
                  "volume_dryup", "rsi", "macd", "adx", "ma_cross", "ma50", "ma200",
-                 "swing_low_10", "high_20", "rs_spy", "rs_sector"),
+                 "swing_low_10", "high_20", "rs_spy", "rs_sector",
+                 "bb_width", "squeeze_pct", "mfi", "cmf", "trend_r2"),
         note="Pullback-in-uptrend, breakout-from-contraction. Data complete; BUILT.",
     ),
     Horizon(
@@ -114,7 +123,10 @@ HORIZONS: tuple[Horizon, ...] = (
         metrics=("mom_21", "mom_63", "macd", "ma_cross", "adx", "trend_template",
                  "rs_spy", "rs_sector", "pct_52w", "pullback_20d", "ma50", "ma200",
                  "range_contraction", "volume_dryup", "obv_slope", "clv",
-                 "swing_low_10", "high_20"),
+                 "swing_low_10", "high_20",
+                 "trend_slope", "trend_r2", "di_spread", "plus_di", "minus_di",
+                 "squeeze_pct", "cmf", "rs_industry", "dist_52w_high",
+                 "dist_52w_low", "higher_highs"),
         note="Momentum continuation, base breakout.",
     ),
     Horizon(
@@ -123,7 +135,8 @@ HORIZONS: tuple[Horizon, ...] = (
         engine="batch", method="composite",
         metrics=("mom_12_1", "mom_63", "mom_126", "trend_template", "rs_spy",
                  "rs_sector", "pct_52w", "roe", "profit_margin", "eps_growth",
-                 "analyst"),
+                 "analyst", "trend_slope", "trend_r2", "ma200_slope", "rs_industry",
+                 "max_drawdown", "downside_vol"),
         note="Classic cross-sectional factor horizon. Strongest published evidence.",
     ),
     Horizon(
@@ -131,7 +144,8 @@ HORIZONS: tuple[Horizon, ...] = (
         min_days=63, max_days=126, style="position", stop_atr=(2.0, 4.0),
         engine="batch", method="composite",
         metrics=("mom_126", "mom_12_1", "trend_template", "rs_spy", "roe",
-                 "profit_margin", "eps_growth", "pe", "pb", "analyst"),
+                 "profit_margin", "eps_growth", "pe", "pb", "analyst",
+                 "trend_r2", "ma200_slope", "max_drawdown", "downside_vol"),
         note="Momentum plus quality and profitability.",
     ),
     Horizon(
@@ -139,7 +153,8 @@ HORIZONS: tuple[Horizon, ...] = (
         min_days=126, max_days=None, style="investment", stop_atr=(3.0, 6.0),
         engine="batch", method="composite",
         metrics=("pe", "pb", "ps", "peg", "ev_ebitda", "roe", "profit_margin",
-                 "eps_growth", "dividend_yield", "analyst", "mom_126"),
+                 "eps_growth", "dividend_yield", "analyst", "mom_126",
+                 "max_drawdown", "downside_vol", "trend_r2"),
         note="Value and quality dominate; momentum decays out.",
     ),
 )
