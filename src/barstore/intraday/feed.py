@@ -19,6 +19,16 @@ class Tick:
     ts: float                          # epoch seconds
     price: float
     volume: float
+    # The vendor's own session flag ("regular" / "extended-hours"). The feed was
+    # documented as carrying regular-session data only; it does not — connecting at
+    # 19:40 local returns live extended-hours prints. Without this the first pre-market
+    # tick becomes the session open and the 30-minute opening range is measured across
+    # thin pre-market trade, which makes every ORB signal wrong.
+    market_state: str = "regular"
+
+    @property
+    def is_regular_session(self) -> bool:
+        return self.market_state == "regular"
 
 
 class IntradayFeed(ABC):
@@ -62,8 +72,13 @@ def bars_to_ticks(bars: pd.DataFrame, session_date: str | None = None) -> list[T
 
 
 class LiveFeed(IntradayFeed):
-    """EODHD real-time WebSocket. The socket only carries data during market hours; the
-    message parsing is unit-tested, the live socket is verified in a weekday session."""
+    """EODHD real-time WebSocket.
+
+    It does NOT only carry regular-session data — verified 2026-09-17 at 19:40 local,
+    where it streamed live extended-hours prints. Each Tick therefore carries the
+    vendor's `ms` flag and consumers must decide; IntradayState ignores anything that
+    is not the regular session so the opening range cannot be polluted by pre-market.
+    """
 
     def __init__(self, api_token: str, symbols: list[str],
                  url: str = "wss://ws.eodhistoricaldata.com/ws/us"):
@@ -80,7 +95,8 @@ class LiveFeed(IntradayFeed):
         if "p" not in m or "s" not in m:      # not a trade tick (status/ack/etc.)
             return None
         return Tick(str(m["s"]), float(m.get("t", 0)) / 1000.0,
-                    float(m["p"]), float(m.get("v", 0) or 0))
+                    float(m["p"]), float(m.get("v", 0) or 0),
+                    str(m.get("ms") or "regular"))
 
     async def stream(self):
         import websockets                      # local import: only needed for live mode

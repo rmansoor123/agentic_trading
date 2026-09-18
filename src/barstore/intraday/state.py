@@ -20,6 +20,11 @@ class IntradayState:
         self.or_ready = False
 
     def update(self, tick: Tick) -> None:
+        # Pre- and post-market prints are real trades but they are not the session.
+        # Letting them through sets session_open to the first pre-market tick and
+        # measures the opening range across it — thin, wide, and unrepresentative.
+        if not tick.is_regular_session:
+            return
         if self.session_open is None:
             self.session_open = tick.price
             self.session_open_ts = tick.ts
