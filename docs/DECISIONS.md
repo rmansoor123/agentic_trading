@@ -783,3 +783,68 @@ and fundamentals side by side. Two readings it is built to force:
 Distribution on 2026-09-04: 69 of 103 leads under $10B, 8 above $100B. All 11
 `momentum_continuation` leads fall between $1.3B and $54.6B — mega-caps rarely clear
 ADX >= 20 while also outperforming SPY.
+
+---
+
+## 2026-09-17 — 906 of the most liquid US stocks were never in the universe
+
+Found by a research request for NVO, which came back "not in universe". Its
+`market_cap` was stored as **0.0**, and so were its `pe` and `profit_margin` — the
+fundamentals had simply never been fetched for it.
+
+The universe gate reads `market_cap >= 300e6`. Zero does not read as "unknown" there,
+it reads as "too small", so the name is dropped silently. Checking every liquid,
+current, common stock failing that gate: **906 of them had a market cap of exactly
+zero**, including Oracle, TSM, Eli Lilly, JPMorgan, Exxon, Visa, UnitedHealth, Merck,
+Johnson & Johnson, Mastercard, Coca-Cola, Home Depot, McDonald's and Procter & Gamble.
+
+Essentially the entire NYSE large-cap complex. **Every lead this system has ever
+produced was drawn from a universe missing most of the largest stocks in the market.**
+
+### Why they were never fetched
+
+`refresh_fundamentals_weekly` queues everything with `pe <= 0` and takes `pending[:cap]`
+— the first 3,000 in whatever order the securities table happens to be in. Mega-caps sat
+behind thousands of micro-caps and were never reached. The queue is now ordered by
+20-day dollar volume, most traded first, so the names anyone would actually trade are
+filled before the tail.
+
+Compounding it: the weekly job had never been registered with launchd at all. The plist
+existed in `deploy/` and had simply never been loaded — only `com.agentictrading.nightly`
+was live. Fundamentals had not refreshed since 2026-08-23. Both fixed; the plist also
+needed its `StartCalendarInterval` as an array to match the nightly's working form.
+
+Result: universe **1,871 -> 2,370 names (+27%)**, and NVO is now a bucket-7 lead ranked
+24th of 2,368.
+
+**Standing rule added:** a vendor zero is not a measurement. `pe`, `pb`, `ps`, `peg` and
+`ev_ebitda` already treat zero as missing after the 2026-08 fix; `market_cap` did not,
+and it is the one field that decides whether a name exists at all.
+
+---
+
+## 2026-09-17 — backfill re-run: the bucket-4 edge survives, about a third smaller
+
+The 2026-09-08 entry recorded that the +0.207R bucket-4 expectancy was contaminated by
+the NaN-ADX defect and must not be quoted. Re-run on 50 dates (2024-07-23 to
+2026-06-19), 2,518 leads, with the fix in place:
+
+| bucket | leads | best expectancy | width | closure |
+|---|---|---|---|---|
+| 2 overnight | 1,126 | +0.137R | 1.50 ATR | 100% |
+| 3 micro_swing | 175 | +0.138R | 2.50 ATR | 78% |
+| 4 swing | 1,164 | +0.140R | 2.00 ATR | 100% |
+
+Closure is 100% and flat across widths for buckets 2 and 4, so this is NOT the
+selection effect that made the live ledger read +0.426R at 3 ATR — the comparison is
+like-for-like.
+
+**The edge is real and roughly +0.13R per trade, about two thirds of what was
+previously claimed.** It remains IN-SAMPLE on one replay: the backfill replays current
+setup logic on past dates, and those thresholds were calibrated on overlapping history.
+Walk-forward confirmation on a held-out range is still outstanding before config
+changes.
+
+The sweep prefers wider stops than configured in every bucket (1.50 vs 1.00 at bucket 2,
+2.00 vs 1.00 at bucket 4). **Not changed** — the 2026-09-02 entry records a stop-width
+finding that reversed when the sample widened, and one replay is not enough.

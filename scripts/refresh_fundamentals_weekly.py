@@ -51,6 +51,22 @@ def main() -> int:
         pending = [t for t in pending if t in liquid]
         log.info("liquid-only: %d pending narrowed to %d tradeable tickers",
                  before, len(pending))
+    # Order by DOLLAR VOLUME, most traded first. The queue is sliced to `cap` per run,
+    # so whatever order `pending` arrives in decides who gets fundamentals — and in
+    # store order that meant Oracle, Eli Lilly, JPMorgan, Exxon, Visa, UnitedHealth,
+    # Coca-Cola and most of the NYSE large-cap complex sat unfetched behind thousands
+    # of micro-caps. Their market_cap was stored as 0, which reads as "too small" to
+    # the universe gate rather than "unknown", so 906 of the most liquid names in the
+    # market were silently absent from every lead the system has ever produced.
+    try:
+        bars = store._read_table("bars")
+        recent = bars.sort_values("date").groupby("ticker").tail(20)
+        dv = (recent.assign(_dv=recent["close"] * recent["volume"])
+                    .groupby("ticker")["_dv"].mean())
+        pending.sort(key=lambda t: -float(dv.get(t, 0.0)))
+        log.info("prioritised by dollar volume; first: %s", ", ".join(pending[:8]))
+    except Exception:                       # noqa: BLE001 — ordering is an optimisation
+        log.warning("could not order by dollar volume; using store order")
     batch = pending[:cap]
     log.info("weekly fundamentals: %d pending, refreshing %d this run (~%d API calls)",
              len(pending), len(batch), len(batch) * 10)

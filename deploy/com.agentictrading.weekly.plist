@@ -9,9 +9,15 @@
     <string>/bin/bash</string>
     <string>/Users/ranakhan/ClaudeCodeTest/Agentic_Trading/scripts/run_weekly.sh</string>
   </array>
-  <!-- Sunday (Weekday 0), 05:00 local -->
+  <!-- Sunday (0) 05:00 local, an hour before Monday's nightly consumes it -->
   <key>StartCalendarInterval</key>
-  <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>5</integer><key>Minute</key><integer>0</integer></dict>
+  <array>
+    <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>5</integer><key>Minute</key><integer>0</integer></dict>
+  </array>
+  <!-- The Mac is often asleep at 05:00 on a Sunday; without this the run is simply
+       skipped, which is exactly how the fundamentals went 25 days stale. -->
+  <key>RunAtLoad</key>
+  <false/>
   <key>StandardOutPath</key>
   <string>/Users/ranakhan/ClaudeCodeTest/Agentic_Trading/scripts/weekly.stdout.log</string>
   <key>StandardErrorPath</key>
