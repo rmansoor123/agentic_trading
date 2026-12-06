@@ -72,7 +72,11 @@ def test_build_lab_leads_shapes_caps_and_flags():
     assert r["rr"] == pytest.approx(3.0)                 # bucket 2 bands (1.0, 1.5*2)
     assert {e["signal"] for e in json.loads(r["signals"])} == \
         {"reversal_1d", "reversal_5d", "earnings_surprise"}
-    assert "reversal_1d" in r["rationale"]
+    # rationale shows side-oriented strength (short: 1 - percentile); signals JSON stays raw
+    assert "reversal_1d 90%" in r["rationale"]
+    assert json.loads(r["signals"])[0]["percentile"] == pytest.approx(0.1)
+    long3 = out[(out["bucket"] == 3) & (out["side"] == "long")]
+    assert "follow 100%" in long3[long3["ticker"] == "T9"]["rationale"].iloc[0]
     assert json.loads(r["disagree"]) == ["b3 long"]      # T9 is also a bucket-3 long
     assert (short2.groupby("sector").size() <= 2).all()
     assert out[(out["bucket"] == 4)].empty               # no live signal there

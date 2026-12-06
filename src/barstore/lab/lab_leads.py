@@ -115,7 +115,10 @@ def build_lab_leads(today: pd.DataFrame, live: dict, as_of: str, lab_version: st
                 "atr_pct": float(r.atr_pct), "adr_pct": None,
                 "dollar_volume": getattr(r, "dollar_volume", None),
                 "market_cap": getattr(r, "market_cap", None),
-                "rationale": "; ".join(f"{e['signal']} {e['percentile']:.0%}" for e in explain),
+                "rationale": "; ".join(
+                    f"{e['signal']} "
+                    f"{(e['percentile'] if side == 'long' else 1 - e['percentile']):.0%}"
+                    for e in explain),
                 "side": side, "source": "lab", "lab_version": lab_version,
                 "hold_bars": BUCKET_HORIZONS[bucket][0],
                 "signals": json.dumps(explain), "disagree": "[]",
