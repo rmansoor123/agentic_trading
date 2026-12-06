@@ -46,3 +46,63 @@ def test_coverage_persists_and_accumulates(tmp_path):
     again = EventStore(str(tmp_path))
     assert again.covered("insider") == {"AAPL", "MSFT", "NVDA"}
     assert again.covered("sentiment") == {"AAPL"}
+
+
+def test_complete_tables_persist(tmp_path):
+    es = EventStore(str(tmp_path))
+    assert es.complete() == set()
+    es.mark_complete("earnings")
+    es.mark_covered("insider", ["AAPL"])
+    es.mark_complete("insider")
+    es.mark_complete("earnings")
+    again = EventStore(str(tmp_path))
+    assert again.complete() == {"earnings", "insider"}
+    assert again.covered("insider") == {"AAPL"}
+
+
+def test_fetched_through_persists_per_table(tmp_path):
+    es = EventStore(str(tmp_path))
+    assert es.fetched_through("insider") is None
+    es.set_fetched_through("insider", "2026-12-01")
+    es.set_fetched_through("earnings", "2026-11-30")
+    es.mark_covered("insider", ["AAPL"])
+    again = EventStore(str(tmp_path))
+    assert again.fetched_through("insider") == "2026-12-01"
+    assert again.fetched_through("earnings") == "2026-11-30"
+    assert again.covered("insider") == {"AAPL"}
+
+
+def test_sentiment_fetched_dates_persist_and_update(tmp_path):
+    es = EventStore(str(tmp_path))
+    assert es.sentiment_fetched() == {}
+    es.set_sentiment_fetched(["A", "B"], "2026-12-01")
+    es.set_sentiment_fetched(["B", "C"], "2026-12-04")
+    assert EventStore(str(tmp_path)).sentiment_fetched() == {
+        "A": "2026-12-01", "B": "2026-12-04", "C": "2026-12-04"}
+    assert (tmp_path / "sentiment_fetched.parquet").exists()
+
+
+def test_concurrent_upserts_from_two_stores_keep_every_row(tmp_path):
+    import threading
+
+    errors = []
+
+    def writer(prefix):
+        es = EventStore(str(tmp_path))
+        try:
+            for i in range(40):
+                es.upsert("sentiment", pd.DataFrame([[f"{prefix}{i}", "2024-01-02", 1, 0.1]],
+                                                    columns=TABLES["sentiment"][0]))
+                es.mark_covered("sentiment", [f"{prefix}{i}"])
+        except Exception as e:                    # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=writer, args=(p,)) for p in ("A", "B")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    es = EventStore(str(tmp_path))
+    assert len(es.read("sentiment")) == 80
+    assert len(es.covered("sentiment")) == 80
