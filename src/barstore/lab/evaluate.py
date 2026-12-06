@@ -7,6 +7,7 @@ reported alongside so a signal that only works at one exact holding period is vi
 from __future__ import annotations
 
 import json
+import math
 
 import pandas as pd
 
@@ -18,6 +19,11 @@ from barstore.lab.verdict import PassBar, judge, newey_west_t
 RESULT_COLUMNS = ["signal", "family", "column", "orientation", "bucket", "side", "horizon",
                   "n_dates", "mean", "t", "periods", "positive_periods", "up_mean", "up_n",
                   "down_mean", "down_n", "robustness", "passed", "reasons"]
+
+
+def _finite(x) -> float | None:
+    x = float(x)
+    return x if math.isfinite(x) else None
 
 
 def evaluate_signal(panel: pd.DataFrame, sig: Signal, regime: pd.Series,
@@ -34,15 +40,15 @@ def evaluate_signal(panel: pd.DataFrame, sig: Signal, regime: pd.Series,
     for bucket, (main, robust) in BUCKET_HORIZONS.items():
         for side in SIDES:
             v = judge(leg(main)[side], main, regime, bar)
-            rob = {str(h): {"mean": float(leg(h)[side].mean()),
-                            "t": newey_west_t(leg(h)[side], h)} for h in robust}
+            rob = {str(h): {"mean": _finite(leg(h)[side].mean()),
+                            "t": _finite(newey_west_t(leg(h)[side], h))} for h in robust}
             rows.append({
                 "signal": sig.name, "family": sig.family, "column": sig.column,
                 "orientation": sig.orientation, "bucket": bucket, "side": side,
                 "horizon": main, "n_dates": v.n_dates, "mean": v.mean, "t": v.t,
                 "periods": v.periods, "positive_periods": v.positive_periods,
                 "up_mean": v.up_mean, "up_n": v.up_n, "down_mean": v.down_mean,
-                "down_n": v.down_n, "robustness": json.dumps(rob), "passed": v.passed,
+                "down_n": v.down_n, "robustness": json.dumps(rob, allow_nan=False), "passed": v.passed,
                 "reasons": "; ".join(v.reasons)})
     return rows
 
@@ -62,15 +68,24 @@ def prune_redundant(results: pd.DataFrame, panel: pd.DataFrame, registry: Regist
         for n in names:
             s = registry.get(n)
             oriented[n] = s.orientation * sample[s.column].astype("float64")
-        corr = factor_correlation(oriented, names, min_names=50)
+        cache: dict[tuple[str, str], float | None] = {}
+
+        def rho(a: str, b: str) -> float | None:
+            key = (a, b) if a < b else (b, a)
+            if key not in cache:
+                c = factor_correlation(oriented, [a, b], min_names=50)
+                cache[key] = None if c.empty else float(c.loc[a, b])
+            return cache[key]
+
         kept: list[str] = []
         for n in names:
-            dup = [k for k in kept if not corr.empty and corr.loc[n, k] > threshold]
+            dup = next(((k, r) for k in kept
+                        if (r := rho(n, k)) is not None and r > threshold), None)
             if dup:
                 i = out.index[(out["signal"] == n) & (out["bucket"] == bucket)
                               & (out["side"] == side)][0]
                 out.at[i, "passed"] = False
-                note = f"redundant with {dup[0]} (rho {corr.loc[n, dup[0]]:.2f})"
+                note = f"redundant with {dup[0]} (rho {dup[1]:.2f})"
                 out.at[i, "reasons"] = "; ".join(x for x in (out.at[i, "reasons"], note) if x)
             else:
                 kept.append(n)

@@ -71,3 +71,35 @@ def test_prune_redundant_is_a_no_op_with_one_passer():
                          "side": "long", "passed": True, "t": 5.0, "reasons": ""}])
     out = prune_redundant(res, _panel(n_dates=40), _registry())
     assert out["passed"].tolist() == [True]
+
+
+def _strict(s):
+    def boom(c):
+        raise ValueError(c)
+    return json.loads(s, parse_constant=boom)
+
+
+def test_sparse_passer_does_not_disable_pruning():
+    p = _panel()
+    p["sparse"] = p["b"].where(p["ticker"].str[1:].astype(int) < 30)  # NaN on half the rows
+    r = _registry()
+    r.register(Signal(name="S", family="price_volume", orientation=1, column="sparse",
+                      rationale="test"))
+    res = evaluate_all(p, r)
+    b2 = res[(res["bucket"] == 2) & (res["side"] == "long")].set_index("signal")
+    assert b2.loc["S", "passed"] or "redundant with" in b2.loc["S", "reasons"]  # S was a passer
+    passed = set(b2.index[b2["passed"]])
+    assert len(passed & {"A", "A2"}) == 1
+
+
+def test_robustness_json_is_strict_with_none_for_missing():
+    p = _panel()
+    p["w_fwd_180"] = np.nan  # a robustness horizon with no data at all
+    res = evaluate_all(p, _registry())
+    seen_none = False
+    for s in res["robustness"]:
+        rob = _strict(s)
+        assert "NaN" not in s
+        for v in rob.values():
+            seen_none |= v["mean"] is None or v["t"] is None
+    assert seen_none
