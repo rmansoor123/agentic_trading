@@ -28,7 +28,8 @@ def sessions_of(bench: pd.DataFrame) -> np.ndarray:
 def _map_sessions(dates: pd.Series, sessions: np.ndarray, side: str) -> pd.Series:
     d = dates.astype(str).to_numpy()
     idx = np.searchsorted(sessions, d, side=side)
-    ok = idx < len(sessions)
+    # a date before the first known session cannot be placed in the calendar
+    ok = (idx < len(sessions)) & (d >= sessions[0])
     out = np.full(len(d), None, dtype=object)
     out[ok] = sessions[idx[ok]]
     return pd.Series(out, index=dates.index, dtype=object)
@@ -62,7 +63,12 @@ def asof_sum(keys: pd.DataFrame, events: pd.DataFrame, lag_days: int = 0) -> np.
 
 def window_sum(keys: pd.DataFrame, events: pd.DataFrame, days: int) -> np.ndarray:
     """Per key row: sum of the ticker's event values dated in (t - days, t]."""
-    return asof_sum(keys, events, 0) - asof_sum(keys, events, days)
+    if events.empty or keys.empty:
+        return np.zeros(len(keys))
+    ones = events.assign(value=1.0)
+    count = asof_sum(keys, ones, 0) - asof_sum(keys, ones, days)  # exact for counts
+    total = asof_sum(keys, events, 0) - asof_sum(keys, events, days)
+    return np.where(count == 0, 0.0, total)
 
 
 def earnings_events(earn: pd.DataFrame, sessions: np.ndarray) -> pd.DataFrame:

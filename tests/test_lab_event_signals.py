@@ -15,11 +15,12 @@ def _bench(n=len(SESS)):
 
 
 def test_session_mapping():
-    d = pd.Series(["2024-01-06", "2024-01-08", "2024-12-31", "2025-01-02"])  # Sat, Mon
+    d = pd.Series(["2024-01-06", "2024-01-08", "2024-12-31", "2025-01-02",
+                   "2023-12-29"])  # Sat, Mon, ..., pre-calendar
     assert first_session_on_or_after(d, SESS).tolist() == \
-        ["2024-01-08", "2024-01-08", "2024-12-31", None]
+        ["2024-01-08", "2024-01-08", "2024-12-31", None, None]
     assert first_session_after(d, SESS).tolist() == \
-        ["2024-01-08", "2024-01-09", None, None]
+        ["2024-01-08", "2024-01-09", None, None, None]
 
 
 def test_window_sum_counts_events_in_the_trailing_calendar_window():
@@ -97,3 +98,21 @@ def test_no_earnings_rows_gives_nan_columns():
     p = pd.DataFrame({"ticker": "A", "date": SESS[:5], "close": 10.0})
     out = add_earnings_signals(p, pd.DataFrame(columns=EARN_COLS), _bench(5))
     assert out["eps_surprise"].isna().all() and "days_since_report" in out
+
+
+def test_pre_calendar_report_is_not_placed_on_the_first_session():
+    p = pd.DataFrame({"ticker": "A", "date": SESS[:5], "close": 10.0})
+    earn = pd.DataFrame([["A", "2023-06-01", "2023-03-31", "before", 1.2, 1.0]],
+                        columns=EARN_COLS)
+    out = add_earnings_signals(p, earn, _bench(5))
+    assert out["eps_surprise"].isna().all()
+    assert out["days_since_report"].isna().all()
+
+
+def test_window_sum_is_exactly_zero_for_an_empty_window():
+    keys = pd.DataFrame({"ticker": ["A", "A"], "date": ["2024-03-01", "2024-01-20"]})
+    ev = pd.DataFrame({"ticker": "A", "date": ["2024-01-10", "2024-01-11", "2024-01-12"],
+                       "value": [0.1, 0.2, 0.3]})
+    out = window_sum(keys, ev, days=30)
+    assert out[0] == 0.0
+    assert out[1] == pytest.approx(0.6)
