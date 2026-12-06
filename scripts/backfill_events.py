@@ -3,7 +3,9 @@
 Budgeted and resumable. Before each request it checks what the account has left today
 and stops before cutting into `--reserve` (kept for the nightly jobs). Tickers are
 recorded as covered only once their whole history is stored, so the next run continues
-where this one stopped. Run it again on later days until every table reports complete.
+where this one stopped. Tickers with truncated histories at the 31-day boundary are
+also marked in the separate 'insider_truncated' table for visibility. Run it again on
+later days until every table reports complete.
 
 Costs (measured 2026-12-06): earnings calendar 1 call per request (one year per
 request), insider 10 per request, sentiment 5 per ticker. A full run is ~85k calls.
@@ -89,25 +91,28 @@ def backfill_earnings(es, adapter, budget, start: str, end: str) -> bool:
 
 def _insider_window(adapter, budget, ticker: str, start: str, end: str):
     """All filings for `ticker` in [start, end], halving the window while the vendor's
-    1000-row cap truncates it. None when the budget runs out."""
+    1000-row cap truncates it. Returns (frames, truncated) or None when budget runs out.
+    truncated is True if any window for this ticker stopped at the 31-day boundary."""
     if not budget.spend(COST["insider"]):
         return None
     df = adapter.fetch_insider(start, end, ticker=ticker, limit=INSIDER_LIMIT)
     if len(df) < INSIDER_LIMIT:
-        return [df]
+        return [df], False
     a, b = pd.Timestamp(start), pd.Timestamp(end)
     if (b - a).days <= 31:
         log.warning("insider %s %s..%s still truncated at %d rows", ticker, start, end, len(df))
-        return [df]
+        return [df], True
     mid = (a + (b - a) / 2).date()
     left = _insider_window(adapter, budget, ticker, start, mid.isoformat())
     if left is None:
         return None
+    left_frames, left_truncated = left
     right = _insider_window(adapter, budget, ticker,
                             (mid + pd.Timedelta(days=1)).isoformat(), end)
     if right is None:
         return None
-    return left + right
+    right_frames, right_truncated = right
+    return left_frames + right_frames, left_truncated or right_truncated
 
 
 def _flush(es, name: str, frames: list, done: list) -> None:
@@ -123,19 +128,31 @@ def backfill_insider(es, adapter, budget, tickers, start: str, end: str,
                      batch: int = 100) -> bool:
     covered = es.covered("insider")
     todo = [t for t in tickers if t not in covered]
-    frames, done = [], []
-    for i, t in enumerate(todo, start=1):
-        got = _insider_window(adapter, budget, t, start, end)
-        if got is None:
-            _flush(es, "insider", frames, done)
-            log.info("insider: budget reached after %d of %d tickers", i - 1, len(todo))
-            return False
-        frames.extend(got)
-        done.append(t)
-        if len(done) >= batch:
-            _flush(es, "insider", frames, done)
-            log.info("insider: %d/%d tickers", i, len(todo))
-    _flush(es, "insider", frames, done)
+    frames, done, truncated = [], [], []
+    try:
+        for i, t in enumerate(todo, start=1):
+            got = _insider_window(adapter, budget, t, start, end)
+            if got is None:
+                _flush(es, "insider", frames, done)
+                if truncated:
+                    es.mark_covered("insider_truncated", truncated)
+                log.info("insider: budget reached after %d of %d tickers", i - 1, len(todo))
+                return False
+            frames_data, is_truncated = got
+            frames.extend(frames_data)
+            done.append(t)
+            if is_truncated:
+                truncated.append(t)
+            if len(done) >= batch:
+                _flush(es, "insider", frames, done)
+                if truncated:
+                    es.mark_covered("insider_truncated", truncated)
+                    truncated.clear()
+                log.info("insider: %d/%d tickers", i, len(todo))
+    finally:
+        _flush(es, "insider", frames, done)
+        if truncated:
+            es.mark_covered("insider_truncated", truncated)
     return True
 
 
@@ -144,18 +161,20 @@ def backfill_sentiment(es, adapter, budget, tickers, start: str, end: str,
     covered = es.covered("sentiment")
     todo = [t for t in tickers if t not in covered]
     frames, done = [], []
-    for i in range(0, len(todo), per_call):
-        group = todo[i:i + per_call]
-        if not budget.spend(COST["sentiment"] * len(group)):
-            _flush(es, "sentiment", frames, done)
-            log.info("sentiment: budget reached after %d of %d tickers", i, len(todo))
-            return False
-        frames.append(adapter.fetch_sentiment(group, start, end))
-        done.extend(group)
-        if len(done) >= batch:
-            _flush(es, "sentiment", frames, done)
-            log.info("sentiment: %d/%d tickers", i + len(group), len(todo))
-    _flush(es, "sentiment", frames, done)
+    try:
+        for i in range(0, len(todo), per_call):
+            group = todo[i:i + per_call]
+            if not budget.spend(COST["sentiment"] * len(group)):
+                _flush(es, "sentiment", frames, done)
+                log.info("sentiment: budget reached after %d of %d tickers", i, len(todo))
+                return False
+            frames.append(adapter.fetch_sentiment(group, start, end))
+            done.extend(group)
+            if len(done) >= batch:
+                _flush(es, "sentiment", frames, done)
+                log.info("sentiment: %d/%d tickers", i + len(group), len(todo))
+    finally:
+        _flush(es, "sentiment", frames, done)
     return True
 
 

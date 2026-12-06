@@ -1,3 +1,4 @@
+import pytest
 import pandas as pd
 
 import backfill_events as bf
@@ -94,3 +95,59 @@ def test_target_tickers_are_common_stocks_ordered_by_dollar_volume(tmp_path):
     recent = bars.sort_values("date").groupby("ticker").tail(20)
     dv = (recent["close"] * recent["volume"]).groupby(recent["ticker"]).mean()
     assert out == dv.loc[out].sort_values(ascending=False).index.tolist()
+
+
+def test_insider_marks_truncated_tickers_separately(tmp_path):
+    es = EventStore(str(tmp_path))
+    # Always return 1000 rows (truncated) for a 20-day window
+    a = FakeAdapter(insider_rows=lambda t, s, e: 1000)
+    # This should trigger the 31-day limit and mark as truncated
+    assert bf.backfill_insider(es, a, bf.Budget(a, 0), ["AAA"], "2020-01-01", "2020-01-20")
+    assert es.covered("insider") == {"AAA"}
+    assert es.covered("insider_truncated") == {"AAA"}
+    assert len(es.read("insider")) > 0
+
+
+def test_insider_flushes_on_exception(tmp_path):
+    es = EventStore(str(tmp_path))
+    call_count = [0]
+
+    def counting_insider(start, end, ticker=None, limit=1000):
+        call_count[0] += 1
+        if call_count[0] == 3:  # Raise on 3rd call
+            raise ValueError("API error")
+        return pd.DataFrame([[ticker, start, start, str(i), "x", "Officer", "P", float(i), 1.0]
+                             for i in range(5)], columns=TABLES["insider"][0])
+
+    a = FakeAdapter()
+    a.fetch_insider = counting_insider
+
+    with pytest.raises(ValueError, match="API error"):
+        bf.backfill_insider(es, a, bf.Budget(a, 0), ["A", "B", "C"], "2020-01-01", "2020-12-31")
+
+    # First 2 tickers should be marked covered
+    assert es.covered("insider") == {"A", "B"}
+    assert len(es.read("insider")) > 0
+
+
+def test_sentiment_flushes_on_exception(tmp_path):
+    es = EventStore(str(tmp_path))
+    call_count = [0]
+
+    def counting_sentiment(tickers, start, end):
+        call_count[0] += 1
+        if call_count[0] == 3:  # Raise on 3rd call
+            raise ValueError("API error")
+        return pd.DataFrame([[t, start, 1, 0.1] for t in tickers[:1]],
+                            columns=TABLES["sentiment"][0])
+
+    a = FakeAdapter()
+    a.fetch_sentiment = counting_sentiment
+
+    tickers = [f"T{i}" for i in range(30)]
+    with pytest.raises(ValueError, match="API error"):
+        bf.backfill_sentiment(es, a, bf.Budget(a, 0), tickers, "2020-06-01", "2026-12-04", per_call=10)
+
+    # First 20 tickers should be marked covered (2 batches of 10)
+    assert es.covered("sentiment") == set([f"T{i}" for i in range(20)])
+    assert len(es.read("sentiment")) > 0
