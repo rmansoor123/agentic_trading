@@ -906,3 +906,28 @@ they hold in every one of five 2.6-year periods and in both up and down markets.
   mid-window listings) — affects `evaluate_factors.py` results too.
 - The 2026-08-30 factor evaluation above used RAW unadjusted bars; its numbers include
   split artefacts and should be read with that in mind.
+
+---
+
+## 2026-12-06 — Signal lab Phase 2, first event run: earnings misses pass on the short side
+
+**Evidence:** `scripts/run_signal_lab.py --years 13`, data through 2026-12-03, 564 tests (47 signals
+scored x buckets 2-7 x long/short), 3,276 dates, 5,476 tickers, 677 s, peak memory 6.8 GB.
+Event data: earnings calendar for all US stocks 2010+ (925,751 reports); insider filings
+2010+ for the 951 companies above $10B market cap today (539,998 trades); sentiment scored
+later (backfill 490/951, lab skips a family until its backfill is complete).
+
+**New passes (2):** `earnings_surprise` SHORT — bucket 2 (t 4.26, +0.04%/trade vs average
+stock, +0.07% vs SPY, 5/5 periods) and bucket 3 (t 3.38, +0.08%, +0.14% vs SPY, 5/5). Stocks
+that just missed estimates keep underperforming for 2-5 days. Bucket 4 short near miss (t 2.81,
+negative in down markets). `earnings_surprise_vs_price` is the same signal (rho 0.94, pruned).
+
+**Did not pass:** the long side of earnings surprise (beats; t <= 1.3) — the drift lives in
+misses; `earnings_reaction` (t <= 1.5); `late_in_quarter` / `fresh_report` (t <= 2.2); insider
+buying long (best t 1.94 at bucket 2, 1.76 at bucket 4, positive in 5/5 periods) — measured on
+large caps only, where insider purchases are least informative; re-test after the all-company
+backfill (scheduled after the 2026-12-07 nightly).
+
+**Consequences:** the short lists for buckets 2-3 gain a second, non-price family (earnings),
+which matters for Phase 3's family cap. Long-side leads still have no validated signal.
+Insider and sentiment verdicts are provisional until the all-company backfill completes.
