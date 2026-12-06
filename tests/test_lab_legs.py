@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from barstore.lab.legs import leg_series, signal_ranks
+from barstore.lab.legs import leg_series, leg_vs_benchmark, signal_ranks
 
 
 def _panel(n_dates=3, n_names=50, seed=0, predictive=True):
@@ -75,3 +75,20 @@ def test_thin_dates_are_skipped_and_ranks_ignore_missing_forward_returns():
     p2.loc[0, "w_fwd_1"] = np.nan
     assert signal_ranks(p2, "sig", 1).equals(ranks)
     assert list(leg_series(p, ranks, horizon=1).index) == ["2024-01-01"]
+
+
+def test_leg_vs_benchmark_is_leg_mean_minus_spy_with_the_short_side_flipped():
+    p = _panel(n_dates=3)
+    p.loc[p.index[:5], "sig"] = np.nan
+    ranks = signal_ranks(p, "sig", 1)
+    spy = pd.Series([0.01, -0.02, 0.005], index=["2024-01-01", "2024-01-02", "2024-01-03"])
+    vs = leg_vs_benchmark(p, ranks, 1, spy)
+    for d, grp in p.groupby("date"):
+        r = ranks[grp.index]
+        top = grp.loc[r > 0.8, "w_fwd_1"].mean()
+        bottom = grp.loc[r <= 0.2, "w_fwd_1"].mean()
+        assert vs.loc[d, "long"] == pytest.approx(top - spy[d])
+        assert vs.loc[d, "short"] == pytest.approx(spy[d] - bottom)
+    # a date SPY has no forward return for gives NaN, not a borrowed value
+    vs = leg_vs_benchmark(p, ranks, 1, spy.iloc[:2])
+    assert np.isnan(vs.loc["2024-01-03", "long"])

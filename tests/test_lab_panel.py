@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from barstore.lab.catalog import default_registry
-from barstore.lab.panel import (build_lab_panel, gate_inputs, load_adjusted_bars,
+from barstore.lab.panel import (benchmark_forward_returns, build_lab_panel, gate_inputs, load_adjusted_bars,
                                 market_regime, prepare_returns)
 from barstore.store.barstore import BarStore
 from demo_data import DEMO_TICKERS, generate_demo_store
@@ -125,3 +125,13 @@ def test_build_lab_panel_gates_on_raw_price_and_logs_raw_dollar_volume(demo):
     raw_dv20 = (r["close"] * r["volume"]).rolling(20, min_periods=15).mean()
     d = kept_pre[-1]
     assert nv.loc[d, "log_dollar_volume"] == pytest.approx(np.log(raw_dv20.loc[d]), rel=1e-5)
+
+
+def test_benchmark_forward_returns_enter_next_open_exit_h_closes_later():
+    dates = pd.bdate_range("2024-01-01", periods=6).strftime("%Y-%m-%d")
+    bench = pd.DataFrame({"date": dates, "open": [10, 11, 12, 13, 14, 15.0],
+                          "close": [10.5, 11.5, 12.5, 13.5, 14.5, 15.5]})
+    f = benchmark_forward_returns(bench, (1, 3))
+    assert f.loc[dates[0], 1] == pytest.approx(11.5 / 11 - 1)
+    assert f.loc[dates[0], 3] == pytest.approx(13.5 / 11 - 1)
+    assert np.isnan(f.loc[dates[3], 3]) and np.isnan(f.loc[dates[5], 1])

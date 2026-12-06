@@ -54,6 +54,14 @@ def market_regime(bench: pd.DataFrame, window: int = 63) -> pd.Series:
     return trail.map(lambda x: "up" if x > 0 else "down")
 
 
+def benchmark_forward_returns(bench: pd.DataFrame, horizons) -> pd.DataFrame:
+    """SPY's forward return per date (index) and horizon (column), on the same terms as a
+    stock's: enter at the next open, exit at the close `h` sessions later."""
+    b = bench.drop_duplicates("date").sort_values("date").set_index("date")
+    entry = b["open"].shift(-1)
+    return pd.DataFrame({h: b["close"].shift(-h) / entry - 1.0 for h in horizons})
+
+
 def prepare_returns(panel: pd.DataFrame, horizons, lo: float = 0.01,
                     hi: float = 0.99) -> pd.DataFrame:
     if panel.empty:

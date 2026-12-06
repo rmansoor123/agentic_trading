@@ -115,3 +115,17 @@ def test_robustness_t_uses_the_same_sized_newey_west_as_the_verdict():
     legs = leg_series(p, signal_ranks(p, "b", 1), 10)
     assert json.loads(row["robustness"])["10"]["t"] == pytest.approx(pass_t(legs["long"], 10))
 
+
+def test_mean_vs_spy_is_the_leg_mean_against_spy_over_the_same_window():
+    from barstore.lab.legs import leg_vs_benchmark, signal_ranks
+    p = _panel()
+    dates = sorted(p["date"].unique())
+    spy = pd.DataFrame({h: np.linspace(-0.01, 0.01, len(dates)) for h in ALL_HORIZONS},
+                       index=dates)
+    res = evaluate_all(p, _registry(), spy_fwd=spy)
+    ranks = signal_ranks(p, "b", 1)
+    for side in ("long", "short"):
+        row = res[(res["signal"] == "B") & (res["bucket"] == 3) & (res["side"] == side)].iloc[0]
+        vs = leg_vs_benchmark(p, ranks, 5, spy[5])
+        assert row["mean_vs_spy"] == pytest.approx(vs[side].mean())
+    assert evaluate_all(p, _registry())["mean_vs_spy"].isna().all()   # no SPY given

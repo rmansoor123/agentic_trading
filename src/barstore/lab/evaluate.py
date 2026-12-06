@@ -1,5 +1,8 @@
 """Run the pass bar for every registered signal, at every bucket's horizon, on each side.
 
+Each row also carries mean_vs_spy (spec section 2): the leg's mean forward return minus
+SPY's over the same window (short side sign-flipped), when SPY forward returns are given.
+
 A signal is ranked once per date (from what was known then) and that ranking is reused
 for every horizon. The main horizon decides pass/fail; the robustness horizons are
 reported alongside so a signal that only works at one exact holding period is visible.
@@ -12,13 +15,13 @@ import math
 import pandas as pd
 
 from barstore.factoreval import factor_correlation
-from barstore.lab.legs import leg_series, signal_ranks
+from barstore.lab.legs import leg_series, leg_vs_benchmark, signal_ranks
 from barstore.lab.registry import BUCKET_HORIZONS, SIDES, Registry, Signal
 from barstore.lab.verdict import PassBar, judge, pass_t
 
 RESULT_COLUMNS = ["signal", "family", "column", "orientation", "bucket", "side", "horizon",
                   "n_dates", "mean", "t", "periods", "positive_periods", "up_mean", "up_n",
-                  "down_mean", "down_n", "robustness", "passed", "reasons"]
+                  "down_mean", "down_n", "robustness", "passed", "reasons", "mean_vs_spy"]
 
 
 def _finite(x) -> float | None:
@@ -27,7 +30,10 @@ def _finite(x) -> float | None:
 
 
 def evaluate_signal(panel: pd.DataFrame, sig: Signal, regime: pd.Series,
-                    bar: PassBar = PassBar()) -> list[dict]:
+                    bar: PassBar = PassBar(),
+                    spy_fwd: pd.DataFrame | None = None) -> list[dict]:
+    """`spy_fwd`: SPY forward returns, index date, one column per horizon
+    (panel.benchmark_forward_returns)."""
     ranks = signal_ranks(panel, sig.column, sig.orientation)
     legs: dict[int, pd.DataFrame] = {}
 
@@ -35,6 +41,15 @@ def evaluate_signal(panel: pd.DataFrame, sig: Signal, regime: pd.Series,
         if h not in legs:
             legs[h] = leg_series(panel, ranks, h)
         return legs[h]
+
+    vs_spy: dict[int, pd.DataFrame] = {}
+
+    def spy_mean(h: int, side: str) -> float:
+        if spy_fwd is None or h not in spy_fwd.columns:
+            return float("nan")
+        if h not in vs_spy:
+            vs_spy[h] = leg_vs_benchmark(panel, ranks, h, spy_fwd[h])
+        return float(vs_spy[h][side].mean())
 
     rows = []
     for bucket, (main, robust) in BUCKET_HORIZONS.items():
@@ -49,7 +64,7 @@ def evaluate_signal(panel: pd.DataFrame, sig: Signal, regime: pd.Series,
                 "periods": v.periods, "positive_periods": v.positive_periods,
                 "up_mean": v.up_mean, "up_n": v.up_n, "down_mean": v.down_mean,
                 "down_n": v.down_n, "robustness": json.dumps(rob, allow_nan=False), "passed": v.passed,
-                "reasons": "; ".join(v.reasons)})
+                "reasons": "; ".join(v.reasons), "mean_vs_spy": spy_mean(main, side)})
     return rows
 
 
@@ -93,12 +108,12 @@ def prune_redundant(results: pd.DataFrame, panel: pd.DataFrame, registry: Regist
 
 
 def evaluate_all(panel: pd.DataFrame, registry: Registry, bar: PassBar = PassBar(),
-                 progress=None) -> pd.DataFrame:
+                 progress=None, spy_fwd: pd.DataFrame | None = None) -> pd.DataFrame:
     regime = panel.groupby("date")["regime"].first()
     rows = []
     sigs = registry.all()
     for i, sig in enumerate(sigs, start=1):
-        rows.extend(evaluate_signal(panel, sig, regime, bar))
+        rows.extend(evaluate_signal(panel, sig, regime, bar, spy_fwd))
         if progress:
             progress(i, len(sigs), sig.name)
     results = pd.DataFrame(rows, columns=RESULT_COLUMNS)

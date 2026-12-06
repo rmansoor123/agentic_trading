@@ -21,7 +21,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from barstore import sessions                                    # noqa: E402
 from barstore.lab.catalog import default_registry               # noqa: E402
 from barstore.lab.evaluate import evaluate_all                  # noqa: E402
-from barstore.lab.panel import build_lab_panel, load_adjusted_bars   # noqa: E402
+from barstore.lab.panel import (benchmark_forward_returns, build_lab_panel,  # noqa: E402
+                                load_adjusted_bars)
+from barstore.lab.registry import ALL_HORIZONS                  # noqa: E402
 from barstore.lab.report import (append_status_log, render_summary,  # noqa: E402
                                  save_run, status_changes)
 from barstore.store.barstore import BarStore                    # noqa: E402
@@ -61,7 +63,8 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None,
     progress(f"panel: {len(panel):,} ticker-days, {panel['date'].nunique():,} dates "
              f"({time.time() - t0:.0f}s)")
 
-    results = evaluate_all(panel, reg,
+    spy_fwd = benchmark_forward_returns(bench, ALL_HORIZONS)
+    results = evaluate_all(panel, reg, spy_fwd=spy_fwd,
                            progress=lambda i, n, name: progress(f"  [{i}/{n}] {name}"))
     prev_path = os.path.join(lab_dir, "results.parquet")
     prev = pd.read_parquet(prev_path) if os.path.exists(prev_path) else None

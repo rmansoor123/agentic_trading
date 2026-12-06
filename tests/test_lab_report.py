@@ -11,7 +11,8 @@ def _res(passed_a=True, passed_b=False):
     rows = [
         {**base, "signal": "A", "family": "lottery", "bucket": 2, "side": "short",
          "horizon": 2, "mean": 0.003, "t": 4.1, "positive_periods": 5, "periods": [0.1] * 5,
-         "up_mean": 0.002, "down_mean": 0.004, "passed": passed_a, "reasons": ""},
+         "up_mean": 0.002, "down_mean": 0.004, "passed": passed_a, "reasons": "",
+         "mean_vs_spy": 0.0125},
         {**base, "signal": "B", "family": "price_volume", "bucket": 4, "side": "long",
          "horizon": 21, "mean": 0.001, "t": 2.4, "positive_periods": 3, "periods": [0.1] * 5,
          "up_mean": 0.001, "down_mean": -0.001, "passed": passed_b,
@@ -48,3 +49,10 @@ def test_render_summary_lists_passers_and_near_misses():
     assert "# Signal lab run 2026-12-06" in md
     assert "Bucket 2" in md and "A" in md and "short" in md
     assert "Near misses" in md and "B" in md
+
+
+def test_summary_shows_the_spy_relative_mean_and_it_is_the_last_column():
+    assert RESULT_COLUMNS[-1] == "mean_vs_spy"
+    md = render_summary(_res(), "2026-12-06", {})
+    line = next(x for x in md.splitlines() if "`A`" in x)
+    assert "+0.30% per trade vs average stock" in line and "+1.25% vs SPY" in line

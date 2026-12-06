@@ -68,7 +68,8 @@ def render_summary(results: pd.DataFrame, run_date: str, meta: dict) -> str:
             lines.append(f"- {side}:")
             for r in p.itertuples():
                 lines.append(f"  - `{r.signal}` ({r.family}) t {r.t:.2f}, mean {_pct(r.mean)} "
-                             f"per trade vs average stock, {r.positive_periods}/5 periods, "
+                             f"per trade vs average stock, {_pct(getattr(r, 'mean_vs_spy', None))} vs SPY, "
+                             f"{r.positive_periods}/5 periods, "
                              f"up {_pct(r.up_mean)} / down {_pct(r.down_mean)}")
         lines.append("")
     near = results[~results["passed"] & (results["t"] >= 2.0)].sort_values("t", ascending=False)
