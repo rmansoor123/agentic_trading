@@ -10,11 +10,19 @@ be read on (`avail`), and windows are counted in calendar days ending at t inclu
     scores, only exists then).
   * Insider: the first session on or after the Form 4 filing date (not the trade date).
   * Sentiment: the first session on or after the news date.
+
+Sentiment before SENTIMENT_START is left NaN: the vendor covers too few names to rank
+(AAPL had news on 33 days in 2019, 352 in 2021).
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 import numpy as np
 import pandas as pd
+
+from barstore.events.tables import TABLES, EventStore
+from barstore.lab.price_signals import raw_dollar_volume_20
 
 EARNINGS_CARRY_DAYS = 95
 EARNINGS_COLUMNS_OUT = ("eps_surprise", "eps_surprise_price", "earnings_reaction",
@@ -117,3 +125,98 @@ def add_earnings_signals(p: pd.DataFrame, earn: pd.DataFrame, bench: pd.DataFram
         p[c] = m[c].to_numpy(dtype="float64")
     p["days_since_report"] = (m["_d"] - m["_avail"]).dt.days.to_numpy(dtype="float64")
     return p
+
+
+SENTIMENT_START = "2021-01-01"
+INSIDER_COLUMNS_OUT = ("insider_buyers_30", "insider_buyers_90", "insider_net_buy_90")
+SENTIMENT_COLUMNS_OUT = ("news_tone_7d", "news_attention")
+EVENT_COLUMNS: tuple[str, ...] = (EARNINGS_COLUMNS_OUT + INSIDER_COLUMNS_OUT
+                                  + SENTIMENT_COLUMNS_OUT)
+
+
+def distinct_active(keys: pd.DataFrame, events: pd.DataFrame, days: int) -> np.ndarray:
+    """Per key row: how many distinct owners of the ticker have an event in
+    (t - days, t]. Each event keeps its owner active on [d, d + days); overlapping spans
+    of one owner are merged, then active owners = spans started by t - spans ended by t."""
+    if events.empty or keys.empty:
+        return np.zeros(len(keys))
+    e = events[["ticker", "owner", "date"]].drop_duplicates()
+    e = e.assign(_d=pd.to_datetime(e["date"])).sort_values(["ticker", "owner", "_d"])
+    end = e["_d"] + pd.Timedelta(days=days)
+    prev_end = end.groupby([e["ticker"], e["owner"]], sort=False).shift()
+    span = (prev_end.isna() | (e["_d"] >= prev_end)).cumsum()
+    spans = e.assign(_end=end, _span=span).groupby("_span").agg(
+        ticker=("ticker", "first"), start=("_d", "first"), stop=("_end", "last"))
+    starts = pd.DataFrame({"ticker": spans["ticker"], "date": spans["start"], "value": 1.0})
+    stops = pd.DataFrame({"ticker": spans["ticker"], "date": spans["stop"], "value": 1.0})
+    return asof_sum(keys, starts) - asof_sum(keys, stops)
+
+
+def add_insider_signals(p: pd.DataFrame, ins: pd.DataFrame, bench: pd.DataFrame,
+                        covered: set[str]) -> pd.DataFrame:
+    sessions = sessions_of(bench)
+    i = ins[ins["code"].isin(["P", "S"])].dropna(subset=["filing_date"])
+    i = i.assign(date=first_session_on_or_after(i["filing_date"], sessions)) \
+        .dropna(subset=["date"])
+    value = (i["shares"].astype("float64") * i["price"].astype("float64")).fillna(0.0)
+    signed = pd.DataFrame({"ticker": i["ticker"], "date": i["date"],
+                           "value": np.where(i["code"] == "P", value, -value)})
+    buys = i.loc[i["code"] == "P"].rename(columns={"owner_cik": "owner"})
+    keys = p[["ticker", "date"]]
+    p["insider_buyers_30"] = distinct_active(keys, buys, 30)
+    p["insider_buyers_90"] = distinct_active(keys, buys, 90)
+    dv20 = raw_dollar_volume_20(p)
+    p["insider_net_buy_90"] = window_sum(keys, signed, 90) / (20.0 * dv20.where(dv20 > 0))
+    unknown = ~p["ticker"].isin(covered)
+    p.loc[unknown, list(INSIDER_COLUMNS_OUT)] = np.nan
+    return p
+
+
+def add_sentiment_signals(p: pd.DataFrame, sent: pd.DataFrame, bench: pd.DataFrame,
+                          covered: set[str], start: str = SENTIMENT_START) -> pd.DataFrame:
+    sessions = sessions_of(bench)
+    s = sent.assign(date=first_session_on_or_after(sent["date"], sessions)) \
+        .dropna(subset=["date"])
+    count = pd.DataFrame({"ticker": s["ticker"], "date": s["date"],
+                          "value": s["count"].astype("float64")})
+    weighted = count.assign(value=count["value"] * s["tone"].astype("float64").fillna(0.0))
+    keys = p[["ticker", "date"]]
+    c7 = window_sum(keys, count, 7)
+    prior = window_sum(keys, count, 67) - c7
+    tone = window_sum(keys, weighted, 7) / np.where(c7 > 0, c7, np.nan)
+    p["news_tone_7d"] = tone
+    p["news_attention"] = np.log((1.0 + c7) / (1.0 + prior * 7.0 / 60.0))
+    unknown = ~p["ticker"].isin(covered) | (p["date"] < start)
+    p.loc[unknown, list(SENTIMENT_COLUMNS_OUT)] = np.nan
+    return p
+
+
+@dataclass
+class EventTables:
+    earnings: pd.DataFrame
+    insider: pd.DataFrame
+    sentiment: pd.DataFrame
+    insider_covered: set[str] = field(default_factory=set)
+    sentiment_covered: set[str] = field(default_factory=set)
+
+
+def load_event_tables(data_dir: str) -> EventTables | None:
+    es = EventStore(data_dir)
+    if not any(es.exists(n) for n in TABLES):
+        return None
+    return EventTables(earnings=es.read("earnings"), insider=es.read("insider"),
+                       sentiment=es.read("sentiment"),
+                       insider_covered=es.covered("insider"),
+                       sentiment_covered=es.covered("sentiment"))
+
+
+def add_event_signals(p: pd.DataFrame, events: EventTables,
+                      bench: pd.DataFrame) -> pd.DataFrame:
+    # the insider table can hold millions of rows; keep only this panel's tickers
+    tickers = set(p["ticker"].unique())
+    earn = events.earnings[events.earnings["ticker"].isin(tickers)]
+    ins = events.insider[events.insider["ticker"].isin(tickers)]
+    sent = events.sentiment[events.sentiment["ticker"].isin(tickers)]
+    p = add_earnings_signals(p, earn, bench)
+    p = add_insider_signals(p, ins, bench, events.insider_covered)
+    return add_sentiment_signals(p, sent, bench, events.sentiment_covered)
