@@ -43,10 +43,13 @@ def update_earnings(es, adapter, end: str, days: int = 21) -> int:
 def update_insider(es, adapter, end: str, days: int = 14) -> int:
     frames = []
     for day in pd.bdate_range(_back(end, days), end).strftime("%Y-%m-%d"):
-        df = adapter.fetch_insider(day, day, limit=INSIDER_LIMIT)
-        if len(df) >= INSIDER_LIMIT:
-            log.warning("insider %s truncated at %d rows (vendor cap)", day, len(df))
-        frames.append(df)
+        try:
+            df = adapter.fetch_insider(day, day, limit=INSIDER_LIMIT)
+            if len(df) >= INSIDER_LIMIT:
+                log.warning("insider %s truncated at %d rows (vendor cap)", day, len(df))
+            frames.append(df)
+        except Exception as e:                    # noqa: BLE001
+            log.warning("insider %s fetch failed: %s", day, e)
     if not frames:
         return 0
     return es.upsert("insider", pd.concat(frames, ignore_index=True))
@@ -54,9 +57,38 @@ def update_insider(es, adapter, end: str, days: int = 14) -> int:
 
 def update_sentiment(es, adapter, tickers, end: str, days: int = 10,
                      max_calls: int = 15000, per_call: int = 10) -> int:
-    tickers = list(tickers)[:max_calls // SENTIMENT_COST]
-    frames = [adapter.fetch_sentiment(tickers[i:i + per_call], _back(end, days), end)
-              for i in range(0, len(tickers), per_call)]
+    tickers = list(tickers)
+
+    # Read stored sentiment table and find latest date per ticker
+    stored = es.read("sentiment")
+    if not stored.empty:
+        latest_per_ticker = stored.groupby("ticker")["date"].max()
+    else:
+        latest_per_ticker = pd.Series(dtype="object")
+
+    # Sort tickers: stalest first (tickers with no data first, then by latest date)
+    def sort_key(t):
+        if t not in latest_per_ticker.index:
+            return (pd.Timestamp.min, t)
+        return (pd.Timestamp(latest_per_ticker[t]), t)
+
+    tickers = sorted(tickers, key=sort_key)
+
+    # Apply cap
+    capped_tickers = tickers[:max_calls // SENTIMENT_COST]
+    if len(capped_tickers) < len(tickers):
+        log.info("sentiment cap: refreshing %d of %d tickers", len(capped_tickers), len(tickers))
+
+    # Fetch in batches with per-batch error handling
+    frames = []
+    for i in range(0, len(capped_tickers), per_call):
+        batch = capped_tickers[i:i + per_call]
+        try:
+            df = adapter.fetch_sentiment(batch, _back(end, days), end)
+            frames.append(df)
+        except Exception as e:                    # noqa: BLE001
+            log.warning("sentiment batch %d fetch failed: %s", i // per_call, e)
+
     if not frames:
         return 0
     return es.upsert("sentiment", pd.concat(frames, ignore_index=True))
