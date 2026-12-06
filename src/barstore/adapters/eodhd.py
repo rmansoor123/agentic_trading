@@ -24,6 +24,20 @@ def _norm_type(eodhd_type: str) -> str:
     return "ETF" if "etf" in eodhd_type.lower() else "common"
 
 
+_TIMING = {"BeforeMarket": "before", "AfterMarket": "after"}
+EARNINGS_COLUMNS = ["ticker", "report_date", "period_end", "timing", "actual", "estimate"]
+INSIDER_COLUMNS = ["ticker", "txn_date", "filing_date", "owner_cik", "owner_name",
+                   "relationship", "code", "shares", "price"]
+SENTIMENT_COLUMNS = ["ticker", "date", "count", "tone"]
+
+
+def _num(x) -> float:
+    try:
+        return float(x) if x is not None else float("nan")
+    except (TypeError, ValueError):
+        return float("nan")
+
+
 class EODHDAdapter(DataSourceAdapter):
     def __init__(self, api_token: str, http_get=requests.get):
         self.api_token = api_token
@@ -85,6 +99,65 @@ class EODHDAdapter(DataSourceAdapter):
                 for h in data.values()]
         df = pd.DataFrame(rows, columns=["ticker", "name", "sector", "industry", "weight"])
         return df[df["ticker"] != ""].reset_index(drop=True)
+
+    def fetch_earnings_calendar(self, start: str, end: str) -> pd.DataFrame:
+        """Every US earnings report with report_date in [start, end] — one request, any
+        span (a full year is ~165k rows across all exchanges). `timing` is "before" /
+        "after" the market, or None when the vendor does not say."""
+        data = self._json("calendar/earnings", **{"from": start, "to": end}) or {}
+        rows = []
+        for r in data.get("earnings") or []:
+            code = r.get("code") or ""
+            if not code.endswith(".US"):
+                continue
+            rows.append({"ticker": code[:-3], "report_date": r.get("report_date"),
+                         "period_end": r.get("date"),
+                         "timing": _TIMING.get(r.get("before_after_market")),
+                         "actual": _num(r.get("actual")), "estimate": _num(r.get("estimate"))})
+        df = pd.DataFrame(rows, columns=EARNINGS_COLUMNS)
+        if not df.empty:
+            # Preserve None values in timing column by converting through explicit object Series
+            timing_values = [None if pd.isna(v) else v for v in df["timing"]]
+            df["timing"] = pd.Series(timing_values, index=df.index, dtype='object')
+        return df
+
+    def fetch_insider(self, start: str, end: str, ticker: str | None = None,
+                      limit: int = 1000) -> pd.DataFrame:
+        """Form 4 open-market purchases (code P) and sales (S) with transaction date in
+        [start, end], newest first — for one ticker, or market-wide when `ticker` is None.
+        The vendor caps a response at `limit` (max 1000) and ignores offset, so a result
+        of exactly `limit` rows is truncated; callers split the window."""
+        params = {"from": start, "to": end, "limit": limit}
+        if ticker:
+            params["code"] = f"{ticker}.US"
+        rows = self._json("insider-transactions", **params) or []
+        out = [{"ticker": r.get("code") or "",
+                "txn_date": r.get("transactionDate") or r.get("date"),
+                "filing_date": r.get("reportDate"),
+                "owner_cik": str(r.get("ownerCik") or ""),
+                "owner_name": r.get("ownerName") or "",
+                "relationship": r.get("ownerRelationship") or "",
+                "code": r.get("transactionCode") or "",
+                "shares": _num(r.get("transactionAmount")),
+                "price": _num(r.get("transactionPrice"))} for r in rows]
+        return pd.DataFrame(out, columns=INSIDER_COLUMNS)
+
+    def fetch_sentiment(self, tickers: list[str], start: str, end: str) -> pd.DataFrame:
+        """Daily news count and tone (vendor `normalized`, -1..1) per ticker. Costs 5 calls
+        per ticker whether batched or not; batching only saves round trips."""
+        data = self._json("sentiments", s=",".join(f"{t}.US" for t in tickers),
+                          **{"from": start, "to": end}) or {}
+        if not isinstance(data, dict):
+            return pd.DataFrame(columns=SENTIMENT_COLUMNS)
+        rows = [{"ticker": code[:-3] if code.endswith(".US") else code, "date": r["date"],
+                 "count": int(r.get("count") or 0), "tone": _num(r.get("normalized"))}
+                for code, vals in data.items() for r in (vals or [])]
+        return pd.DataFrame(rows, columns=SENTIMENT_COLUMNS)
+
+    def api_usage(self) -> tuple[int, int]:
+        """(API calls used today, daily limit) for this account."""
+        u = self._json("user")
+        return int(u["apiRequests"]), int(u["dailyRateLimit"])
 
     def fetch_metadata(self, symbol: str) -> dict:
         # Fundamentals is a paid tier on EODHD. If the token lacks access (403)
