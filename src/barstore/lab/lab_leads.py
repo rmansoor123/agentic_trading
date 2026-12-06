@@ -11,6 +11,7 @@ from the bucket's bands, mirrored for shorts.
 from __future__ import annotations
 
 import json
+import logging
 
 import numpy as np
 import pandas as pd
@@ -20,17 +21,33 @@ from barstore.leads import LEAD_COLUMNS, RiskBudget
 from barstore.lab.live import LiveSignal
 from barstore.lab.registry import BUCKET_HORIZONS
 
+log = logging.getLogger(__name__)
+
 LAB_LEAD_COLUMNS = LEAD_COLUMNS + ["side", "source", "lab_version", "hold_bars",
                                    "signals", "disagree"]
 
 
-def score_side(today: pd.DataFrame, signals: list[LiveSignal], side: str) -> pd.DataFrame:
+def score_side(today: pd.DataFrame, signals: list[LiveSignal], side: str,
+               min_names: int = 20) -> pd.DataFrame:
+    """Score each row of `today` (assumed one row per ticker).
+
+    A signal with fewer than `min_names` values contributes NaN for every ticker, as in
+    the lab; a signal whose column is absent is treated as all-NaN (and logged).
+    """
     strengths, families, pct = {}, {}, {}
     for s in signals:
-        v = s.orientation * today[s.column].astype("float64")
+        if s.column in today.columns:
+            v = s.orientation * today[s.column].astype("float64")
+        else:
+            log.warning("live signal %s: column %s missing from today's panel",
+                        s.name, s.column)
+            v = pd.Series(np.nan, index=today.index, dtype="float64")
+        n = int(v.notna().sum())
+        if n < min_names:
+            v = pd.Series(np.nan, index=today.index, dtype="float64")
+            n = 0
         p = v.rank(pct=True)
         pct[s.name] = p
-        n = int(v.notna().sum())
         strengths[s.name] = p if side == "long" else (1.0 - p + 1.0 / n if n else p)
         families.setdefault(s.family, []).append(s.name)
     st = pd.DataFrame(strengths, index=today.index)
@@ -62,12 +79,13 @@ def _bands(bucket: int, levels: dict | None) -> tuple[float, float]:
 
 def build_lab_leads(today: pd.DataFrame, live: dict, as_of: str, lab_version: str,
                     budget: RiskBudget, top_n: int = 20,
-                    levels: dict | None = None) -> pd.DataFrame:
+                    levels: dict | None = None, min_names: int = 20) -> pd.DataFrame:
+    today = today.drop_duplicates("ticker", keep="last").reset_index(drop=True)
     rows = []
     for (bucket, side), signals in sorted(live.items()):
         if not signals:
             continue
-        s = score_side(today, signals, side)
+        s = score_side(today, signals, side, min_names)
         cand = today.assign(score=s["score"], explain=s["explain"]).dropna(subset=["score"])
         cand = cand[(cand["atr_pct"] > 0) & (cand["close"] > 0)]
         cand = cand.sort_values("score", ascending=False).drop_duplicates("ticker")
