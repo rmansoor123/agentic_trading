@@ -13,7 +13,7 @@ Costs (measured 2026-12-06): earnings calendar 1 call per request (one year per
 request), insider 10 per request, sentiment 5 per ticker. A full run is ~85k calls.
 
     BARSTORE_DATA_DIR=./data .venv/bin/python scripts/backfill_events.py \
-        [--reserve 20000] [--only earnings,insider,sentiment]
+        [--reserve 20000] [--only earnings,insider,sentiment] [--min-market-cap 1e10]
 """
 from __future__ import annotations
 
@@ -65,12 +65,17 @@ class Budget:
         return True
 
 
-def target_tickers(store, since: str) -> list[str]:
+def target_tickers(store, since: str, min_market_cap: float = 0.0) -> list[str]:
     """Common stocks with a bar on or after `since`, most traded first (mean dollar volume
     over each ticker's last 20 bars), so an interrupted backfill covers the names that
-    matter most."""
+    matter most. `min_market_cap` keeps only names at least that large today (current
+    vendor market cap) — a quota choice: the lab then judges event signals on today's
+    large caps until the floor is lowered and the rest is backfilled."""
     secs = store._read_table("securities")
-    common = set(secs.loc[secs["type"] == "common", "ticker"])
+    secs = secs[secs["type"] == "common"]
+    if min_market_cap > 0:
+        secs = secs[secs["market_cap"].fillna(0) >= min_market_cap]
+    common = set(secs["ticker"])
     bars = store._read_table("bars")[["ticker", "date", "close", "volume"]]
     bars = bars[bars["ticker"].isin(common)]
     last = bars.groupby("ticker")["date"].max()
@@ -182,19 +187,19 @@ def backfill_sentiment(es, adapter, budget, tickers, start: str, end: str,
 
 
 def run(data_dir: str, adapter, end: str, reserve: int = 20000,
-        only=("earnings", "insider", "sentiment")) -> dict[str, bool]:
+        only=("earnings", "insider", "sentiment"),
+        min_market_cap: float = 0.0) -> dict[str, bool]:
     es = EventStore(data_dir)
     budget = Budget(adapter, reserve)
     status: dict[str, bool] = {}
-    tickers = None
     if "earnings" in only:
         status["earnings"] = backfill_earnings(es, adapter, budget, EARNINGS_FROM, end)
     if "insider" in only:
-        tickers = target_tickers(BarStore(data_dir), TICKERS_SINCE)
+        tickers = target_tickers(BarStore(data_dir), TICKERS_SINCE, min_market_cap)
         status["insider"] = backfill_insider(es, adapter, budget, tickers, INSIDER_FROM, end)
     if "sentiment" in only:
         store = BarStore(data_dir)
-        tickers = target_tickers(store, SENTIMENT_FROM)
+        tickers = target_tickers(store, SENTIMENT_FROM, min_market_cap)
         status["sentiment"] = backfill_sentiment(es, adapter, budget, tickers,
                                                  SENTIMENT_FROM, end)
     for name, complete in status.items():
@@ -209,13 +214,16 @@ def main() -> int:
     reserve = int(args[args.index("--reserve") + 1]) if "--reserve" in args else 20000
     only = tuple(args[args.index("--only") + 1].split(",")) if "--only" in args \
         else ("earnings", "insider", "sentiment")
+    min_cap = float(args[args.index("--min-market-cap") + 1]) \
+        if "--min-market-cap" in args else 0.0
     token = os.environ.get("EODHD_API_TOKEN", "")
     if not token:
         log.error("EODHD_API_TOKEN not set")
         return 2
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
     end = datetime.now(timezone.utc).date().isoformat()
-    status = run(data_dir, EODHDAdapter(api_token=token), end, reserve=reserve, only=only)
+    status = run(data_dir, EODHDAdapter(api_token=token), end, reserve=reserve, only=only,
+                 min_market_cap=min_cap)
     for name, complete in status.items():
         log.info("%s: %s", name, "complete" if complete
                  else "incomplete — budget reached; run again tomorrow")

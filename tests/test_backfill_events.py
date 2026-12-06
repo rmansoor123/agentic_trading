@@ -187,3 +187,23 @@ def test_run_marks_only_finished_tables_complete(tmp_path):
     a.limit = 1_000_000
     assert bf.run(d, a, "2026-12-04", reserve=0, only=("insider",)) == {"insider": True}
     assert EventStore(d).complete() == {"earnings", "insider"}
+
+
+def test_target_tickers_can_require_a_minimum_market_cap(tmp_path):
+    d = str(tmp_path / "data")
+    generate_demo_store(d, seed=5, years=2)
+    store = BarStore(d)
+    secs = store._read_table("securities").copy()
+    big = sorted(secs["ticker"])[:2]
+    secs["market_cap"] = [2e10 if t in big else 5e9 for t in secs["ticker"]]
+    store.write_securities(secs)
+    store = BarStore(d)
+    assert set(bf.target_tickers(store, since="2000-01-01", min_market_cap=1e10)) == set(big)
+    assert len(bf.target_tickers(store, since="2000-01-01")) == len(DEMO_TICKERS)
+
+
+def test_weekly_backfill_keeps_the_market_cap_floor():
+    import os
+    with open(os.path.join(os.path.dirname(bf.__file__), "run_weekly.sh")) as f:
+        weekly = f.read()
+    assert "backfill_events.py --reserve 30000 --min-market-cap 10000000000" in weekly
