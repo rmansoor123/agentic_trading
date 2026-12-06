@@ -1,0 +1,96 @@
+import pandas as pd
+
+import backfill_events as bf
+from barstore.events.tables import TABLES, EventStore
+from barstore.store.barstore import BarStore
+from demo_data import DEMO_TICKERS, generate_demo_store
+
+
+class FakeAdapter:
+    def __init__(self, limit=100_000, insider_rows=None):
+        self.used, self.limit, self.calls = 0, limit, []
+        self.insider_rows = insider_rows or (lambda t, s, e: 3)
+
+    def api_usage(self):
+        return self.used, self.limit
+
+    def fetch_earnings_calendar(self, start, end):
+        self.used += 1
+        self.calls.append(("earnings", start, end))
+        return pd.DataFrame([["AAA", start, start, "before", 1.0, 0.9]],
+                            columns=TABLES["earnings"][0])
+
+    def fetch_insider(self, start, end, ticker=None, limit=1000):
+        self.used += 10
+        self.calls.append(("insider", ticker, start, end))
+        n = self.insider_rows(ticker, start, end)
+        return pd.DataFrame([[ticker, start, start, str(i), "x", "Officer", "P", float(i), 1.0]
+                             for i in range(n)], columns=TABLES["insider"][0])
+
+    def fetch_sentiment(self, tickers, start, end):
+        self.used += 5 * len(tickers)
+        self.calls.append(("sentiment", tuple(tickers), start, end))
+        return pd.DataFrame([[t, start, 1, 0.1] for t in tickers[:1]],
+                            columns=TABLES["sentiment"][0])
+
+
+def test_budget_stops_before_the_reserve():
+    a = FakeAdapter(limit=1000)
+    a.used = 950
+    b = bf.Budget(a, reserve=30)
+    assert b.spend(10) and b.spend(10)
+    assert not b.spend(1)
+
+
+def test_earnings_backfill_requests_one_year_at_a_time(tmp_path):
+    es, a = EventStore(str(tmp_path)), FakeAdapter()
+    assert bf.backfill_earnings(es, a, bf.Budget(a, 0), "2010-01-01", "2012-03-31")
+    assert [c[1:] for c in a.calls] == [("2010-01-01", "2010-12-31"),
+                                        ("2011-01-01", "2011-12-31"),
+                                        ("2012-01-01", "2012-03-31")]
+    assert len(es.read("earnings")) == 3
+
+
+def test_insider_splits_truncated_windows(tmp_path):
+    es = EventStore(str(tmp_path))
+    span = lambda s, e: (pd.Timestamp(e) - pd.Timestamp(s)).days
+    a = FakeAdapter(insider_rows=lambda t, s, e: 1000 if span(s, e) > 3000 else 5)
+    assert bf.backfill_insider(es, a, bf.Budget(a, 0), ["AAA"], "2010-01-01", "2026-12-04")
+    assert len(a.calls) == 7                     # 1 full + 2 halves + 4 quarters
+    assert len(es.read("insider")) == 20         # only the 4 untruncated windows kept
+    assert es.covered("insider") == {"AAA"}
+
+
+def test_insider_resumes_after_the_budget_runs_out(tmp_path):
+    es = EventStore(str(tmp_path))
+    a = FakeAdapter(limit=25)                    # room for two 10-call requests
+    assert not bf.backfill_insider(es, a, bf.Budget(a, 0), ["A", "B", "C"],
+                                   "2020-01-01", "2020-12-31")
+    assert es.covered("insider") == {"A", "B"}
+    a.limit = 1000
+    assert bf.backfill_insider(es, a, bf.Budget(a, 0), ["A", "B", "C"],
+                               "2020-01-01", "2020-12-31")
+    assert [c[1] for c in a.calls] == ["A", "B", "C"]
+    assert es.covered("insider") == {"A", "B", "C"}
+
+
+def test_sentiment_batches_and_covers_tickers_without_news(tmp_path):
+    es, a = EventStore(str(tmp_path)), FakeAdapter()
+    tickers = [f"T{i}" for i in range(12)]
+    assert bf.backfill_sentiment(es, a, bf.Budget(a, 0), tickers, "2020-06-01", "2026-12-04",
+                                 per_call=10)
+    assert [len(c[1]) for c in a.calls] == [10, 2]
+    assert es.covered("sentiment") == set(tickers)
+    assert len(es.read("sentiment")) == 2
+
+
+def test_target_tickers_are_common_stocks_ordered_by_dollar_volume(tmp_path):
+    d = str(tmp_path / "data")
+    generate_demo_store(d, seed=5, years=2)
+    store = BarStore(d)
+    out = bf.target_tickers(store, since="2000-01-01")
+    assert out and set(out) <= set(DEMO_TICKERS)
+    bars = store._read_table("bars")
+    recent = bars.sort_values("date").groupby("ticker").tail(20)
+    dv = (recent["close"] * recent["volume"]).groupby(recent["ticker"]).mean()
+    assert out == dv.loc[out].sort_values(ascending=False).index.tolist()
