@@ -3,8 +3,8 @@
 
 Weekly (run_weekly.sh). Writes data/lab/results.parquet, data/lab/runs/<date>.parquet,
 data/lab/runs/<date>.md and appends status changes to data/lab/status_log.parquet.
-No API calls. Default 13 years of evaluation history: bucket 7 (252-day horizon)
-needs ~11.2 years to clear the history guard (see barstore.lab.verdict).
+No API calls; reads the event tables when they exist. Default 13 years of evaluation
+history: bucket 7 (252-day horizon) needs ~11.2 years to clear the history guard (see barstore.lab.verdict).
 
     BARSTORE_DATA_DIR=./data .venv/bin/python scripts/run_signal_lab.py [--years 13] [--limit N]
 """
@@ -19,7 +19,9 @@ import pandas as pd
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from barstore import sessions                                    # noqa: E402
-from barstore.lab.catalog import default_registry               # noqa: E402
+from barstore.events.tables import EventStore                   # noqa: E402
+from barstore.lab.catalog import TABLE_FAMILY, default_registry, full_registry  # noqa: E402
+from barstore.lab.event_signals import load_event_tables  # noqa: E402
 from barstore.lab.evaluate import evaluate_all                  # noqa: E402
 from barstore.lab.panel import (benchmark_forward_returns, build_lab_panel,  # noqa: E402
                                 load_adjusted_bars, load_benchmark)
@@ -56,10 +58,30 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None,
     bars = load_adjusted_bars(store, tickers, load_start, end, sessions=set(days))
     bench = load_benchmark(store, load_start, end, sessions=set(days))
 
-    reg = default_registry()
+    events = load_event_tables(data_dir)
+    if events is not None:
+        # score a family only once its backfill finished: a half-covered table would
+        # rank the covered names against an arbitrary subset of the market
+        complete = EventStore(data_dir).complete()
+        families = {TABLE_FAMILY[t] for t in TABLE_FAMILY if t in complete}
+        skipped = sorted(set(TABLE_FAMILY.values()) - families)
+        if skipped:
+            progress(f"event families skipped (backfill incomplete): {', '.join(skipped)}")
+        if not families:
+            events = None
+    if events is None:
+        reg = default_registry()
+        progress("no event tables — price signals only (run scripts/backfill_events.py)")
+    else:
+        reg = full_registry(families=families)
+        progress(f"event families scored: {', '.join(sorted(families))}")
+        progress(f"event tables: {len(events.earnings):,} earnings, "
+                 f"{len(events.insider):,} insider ({len(events.insider_covered):,} tickers), "
+                 f"{len(events.sentiment):,} sentiment ({len(events.sentiment_covered):,} tickers)")
     progress(f"building panel ({len(bars):,} bars)")
     panel = build_lab_panel(bars, bench, reg.columns(), min_price=min_price,
-                            min_dollar_volume=min_dollar_volume, keep_from=eval_start)
+                            min_dollar_volume=min_dollar_volume, keep_from=eval_start,
+                            events=events)
     del bars                              # cut peak memory before evaluation
     progress(f"panel: {len(panel):,} ticker-days, {panel['date'].nunique():,} dates "
              f"({time.time() - t0:.0f}s)")

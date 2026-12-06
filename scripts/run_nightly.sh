@@ -9,6 +9,8 @@ export BARSTORE_DATA_DIR="$(pwd)/data"
 LOG="$(pwd)/scripts/nightly.log"
 echo "=== $(date) nightly start ===" >> "$LOG"
 .venv/bin/python scripts/update_daily.py         >> "$LOG" 2>&1
+# signal-lab event data: earnings calendar, insider filings, news sentiment (lab Phase 2)
+.venv/bin/python scripts/update_events.py        >> "$LOG" 2>&1
 .venv/bin/python scripts/refresh_report.py       >> "$LOG" 2>&1
 .venv/bin/python scripts/precompute_indicators.py >> "$LOG" 2>&1
 # /market page: ETF returns + SPY attribution by sector and stock

@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from barstore.calibration import add_professional, attach_forward_returns, build_panel
+from barstore.lab.event_signals import EventTables, add_event_signals
 from barstore.lab.price_signals import add_lab_signals, raw_dollar_volume_20
 from barstore.lab.registry import ALL_HORIZONS
 
@@ -93,7 +94,8 @@ def prepare_returns(panel: pd.DataFrame, horizons, lo: float = 0.01,
 def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
                     horizons=ALL_HORIZONS, min_price: float = 5.0,
                     min_dollar_volume: float = 1e6, chunk: int = 500,
-                    keep_from: str | None = None) -> pd.DataFrame:
+                    keep_from: str | None = None,
+                    events: EventTables | None = None) -> pd.DataFrame:
     """`keep_from`: drop rows dated before it (the warm-up) chunk by chunk, so the full
     pre-trim panel is never held. Signals and forward returns are computed per ticker
     first and winsorising is per date, so this equals trimming the finished panel."""
@@ -108,6 +110,8 @@ def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
             continue
         p = add_professional(p, bench)
         p = add_lab_signals(p, bench)
+        if events is not None:
+            p = add_event_signals(p, events, bench)
         p = attach_forward_returns(p, horizons)
         missing = [c for c in columns if c not in p.columns]
         if missing:
