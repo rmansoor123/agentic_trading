@@ -35,9 +35,14 @@ direction (short: spy_fwd - raw_fwd).
 next open to the close `hold_bars` sessions later (lab rows only; legacy rows have no
 hold_bars and get NaN), in the trade's direction, and its excess vs the benchmark.
 
-Bars should be adjusted (splits and dividends, as of the latest bar) so a split inside a
-hold is not read as a move; `rebase_levels` puts the journal's as-traded entry/stop/target
-on the same basis.
+Two price bases, as of the latest bar, so a split inside a hold is not read as a move:
+
+* HORIZON returns (fwd/excess, fwd_hold/excess_hold) use TOTAL-RETURN bars (splits and
+  dividends) — the lab's returns and the total-return benchmark.
+* The TRADE simulation uses SPLIT-ONLY bars (`trade_bars_by_ticker`). Stop and target
+  are as-traded prices put on today's split basis by `rebase_levels`; comparing them to
+  dividend-adjusted bars would drift longs toward their stop (and shorts toward their
+  target) with every later dividend, and restate closed trades nightly.
 """
 from __future__ import annotations
 
@@ -116,8 +121,7 @@ def rebase_levels(journal: pd.DataFrame, splits: pd.DataFrame,
     of bars adjusted as of `end`: divide by the product of split ratios (`value`, new
     shares per old) for each split of that ticker with ex_date in (as_of, end].
 
-    Splits only. The adjusted bars also carry dividend adjustment, which shifts older
-    prices by a fraction of a percent; that is accepted — it is the basis the lab uses.
+    Splits only — the trade simulation runs on split-only bars, the same basis.
     """
     j = journal.copy()
     if j.empty or splits is None or splits.empty:
@@ -228,8 +232,13 @@ def simulate_trade(bars: pd.DataFrame, as_of: str, entry_ref: float,
 
 def evaluate(journal: pd.DataFrame, bars_by_ticker: dict,
              benchmark: pd.DataFrame | None = None, grid=GRID,
-             max_bars: int = 63) -> pd.DataFrame:
+             max_bars: int = 63, trade_bars_by_ticker: dict | None = None) -> pd.DataFrame:
     """Stamp outcomes onto journaled leads. Rows without enough history are skipped.
+
+    `bars_by_ticker` drive the horizon returns (total-return adjusted). When
+    `trade_bars_by_ticker` is given, the stop/target/horizon trade simulation uses those
+    bars instead (split-only adjusted, the basis of the rebased levels); a ticker missing
+    from it falls back to its `bars_by_ticker` bars.
 
     Skipped rather than zero-filled: a lead published yesterday has no 21-day outcome,
     and recording one as 0 would drag every aggregate toward zero as the ledger grows.
@@ -251,7 +260,11 @@ def evaluate(journal: pd.DataFrame, bars_by_ticker: dict,
         sign = -1.0 if is_short else 1.0
         hb = r.get("hold_bars")
         hold = int(hb) if hb is not None and pd.notna(hb) and hb > 0 else max_bars
-        trade = simulate_trade(bars, r["as_of"], r["entry"], r["stop"], r["target"],
+        trade_bars = (trade_bars_by_ticker.get(r["ticker"])
+                      if trade_bars_by_ticker is not None else None)
+        if trade_bars is None or trade_bars.empty:
+            trade_bars = bars
+        trade = simulate_trade(trade_bars, r["as_of"], r["entry"], r["stop"], r["target"],
                                direction, hold)
         row = {
             "as_of": r["as_of"], "ticker": r["ticker"], "bucket": r["bucket"],

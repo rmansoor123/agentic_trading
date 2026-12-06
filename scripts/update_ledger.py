@@ -21,6 +21,7 @@ import pandas as pd                                          # noqa: E402
 from barstore.ledger import (journal_leads, evaluate, summarize,   # noqa: E402
                              decay_by_horizon, normalize_journal, rebase_levels,
                              JOURNAL_COLUMNS)
+from barstore.adjust.engine import adjust_bars               # noqa: E402
 from barstore.store.barstore import BarStore                 # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,19 +37,34 @@ def _code_version() -> str:
         return ""
 
 
-def outcome_inputs(store: BarStore, journal: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Adjusted bars per journaled ticker (as of the latest bar, so a split inside a hold
-    is not a move) and the journal with its as-traded levels rebased to that basis."""
+def outcome_inputs(store: BarStore, journal: pd.DataFrame
+                   ) -> tuple[pd.DataFrame, dict, dict]:
+    """Bars per journaled ticker, adjusted as of the latest bar so a split inside a hold
+    is not a move, on two bases:
+
+    * total-return (splits + dividends) — for horizon returns, matching the lab and the
+      total-return benchmark; identical to `store.history(t, start, end, as_of=end)`;
+    * split-only — for the stop/target trade simulation, the basis of the journal's
+      as-traded levels once `rebase_levels` puts them on today's split basis.
+
+    Returns (rebased journal, total-return bars, split-only bars)."""
     end = str(store._read_table("bars")["date"].max())
     start = (pd.Timestamp(journal["as_of"].min()) - pd.Timedelta(days=5)).strftime("%Y-%m-%d")
-    by_ticker = {}
-    for t in sorted(set(journal["ticker"])):
-        h = store.history(t, start, end, as_of=end)
-        if not h.empty:
-            by_ticker[t] = h.reset_index(drop=True)
+    tickers = sorted(set(journal["ticker"]))
     ca = store._read_table("corporate_actions")
+    ca = ca[ca["ticker"].isin(tickers) & (ca["ex_date"] <= end)]   # filtered once
+    acts = {t: g for t, g in ca.groupby("ticker")}
+    none = ca.iloc[0:0]
+    by_ticker, trade_by_ticker = {}, {}
+    for t in tickers:
+        raw = store.history(t, start, end, as_of=end, adjusted=False)
+        if raw.empty:
+            continue
+        a = acts.get(t, none)
+        by_ticker[t] = adjust_bars(raw, a, end).reset_index(drop=True)
+        trade_by_ticker[t] = adjust_bars(raw, a[a["type"] == "split"], end).reset_index(drop=True)
     splits = ca[(ca["type"] == "split") & ca["ticker"].isin(by_ticker)]
-    return rebase_levels(journal, splits, end=end), by_ticker
+    return rebase_levels(journal, splits, end=end), by_ticker, trade_by_ticker
 
 
 def main() -> int:
@@ -93,10 +109,11 @@ def main() -> int:
           f"({combined['as_of'].nunique()} distinct as_of dates)")
 
     # ---- stamp outcomes ------------------------------------------------
-    rebased, by_ticker = outcome_inputs(store, combined)
+    rebased, by_ticker, trade_by_ticker = outcome_inputs(store, combined)
     bench = store.benchmark("0000-01-01", _FAR, as_of=_FAR)
 
-    outcomes = evaluate(rebased, by_ticker, benchmark=bench)
+    outcomes = evaluate(rebased, by_ticker, benchmark=bench,
+                        trade_bars_by_ticker=trade_by_ticker)
     if not outcomes.empty:
         outcomes["book"] = (outcomes["source"] + ":b" + outcomes["bucket"].astype(int).astype(str)
                             + ":" + outcomes["direction"])

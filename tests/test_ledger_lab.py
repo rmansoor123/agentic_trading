@@ -161,3 +161,76 @@ def test_rebase_ignores_splits_on_or_before_as_of():
     out = rebase_levels(j, _splits([["A", "2024-01-01", "split", 2.0],
                                     ["A", "2023-06-01", "split", 3.0]]))
     assert out.loc[0, ["entry", "stop", "target"]].tolist() == [100.0, 97.0, 109.0]
+
+
+# ---- trade simulation on split-only bars; horizon returns on total-return bars ----
+from barstore.adjust.engine import adjust_bars  # noqa: E402
+
+_DATES = ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05",
+          "2024-01-08"]
+
+
+def _ohlc(rows):
+    return pd.DataFrame([{"date": d, "open": o, "high": h, "low": lo, "close": c,
+                          "volume": 1e6} for d, (o, h, lo, c) in zip(_DATES, rows)])
+
+
+def _long_lead(entry, stop, target, hold=5):
+    j = journal_leads(_lead("long", "lab", hold, stop, target), "2024-01-02")
+    j["entry"] = entry
+    return j
+
+
+def test_dividend_after_as_of_does_not_stop_out_the_trade():
+    # As traded: entry 100 on 01-02, the stock never trades below 93.5; stop 92.
+    raw = _ohlc([(100, 100.1, 99.9, 100), (100, 101, 99.5, 100.5),
+                 (100.5, 101.5, 100, 101), (101, 102, 100.5, 102),
+                 (94, 95, 93.5, 94.5),                        # ex 10.2 dividend 01-05
+                 (94.5, 95.5, 94, 95)])
+    actions = pd.DataFrame([{"ticker": "A", "ex_date": "2024-01-05", "type": "dividend",
+                             "value": 10.2}])                 # ratio (102-10.2)/102 = 0.9
+    end = _DATES[-1]
+    total = adjust_bars(raw, actions, end)                    # pre-ex prices * 0.9
+    split_only = adjust_bars(raw, actions[actions["type"] == "split"], end)
+    j = _long_lead(100.0, 92.0, 120.0)
+
+    # Total-return bars alone gap the entry (90) through the as-traded stop (92).
+    assert evaluate(j, {"A": total}).iloc[0]["exit_reason"] == "gap_through_stop"
+
+    r = evaluate(j, {"A": total}, trade_bars_by_ticker={"A": split_only}).iloc[0]
+    assert r["exit_reason"] == "horizon" and r["bars_held"] == 5
+    assert r["exit_px"] == pytest.approx(95.0)
+    assert r["realized_return"] == pytest.approx(-0.05)
+    assert r["r_multiple"] == pytest.approx(-0.05 * 100 / 8)
+    assert not r["worked"]
+    # Horizon returns stay on the total-return series.
+    assert r["entry_px"] == pytest.approx(90.0)
+    assert r["fwd_1d"] == pytest.approx(100.5 / 100 - 1)
+    assert r["fwd_5d"] == pytest.approx(95.0 / 90.0 - 1)
+    assert r["fwd_hold"] == pytest.approx(95.0 / 90.0 - 1)
+
+
+def test_split_after_as_of_trade_matches_the_as_traded_outcome():
+    # Economic (as-traded, no split) path; the stock touches the 109 target on day 4.
+    traded = _ohlc([(100, 100.1, 99.9, 100), (100, 101, 99.5, 100.5),
+                    (100.5, 103, 100, 102), (102, 105, 101, 104),
+                    (104, 110, 103, 108), (108, 109, 106, 107)])
+    raw = traded.copy()
+    post = raw["date"] >= "2024-01-05"                       # 2:1 split ex 01-05
+    raw.loc[post, ["open", "high", "low", "close"]] /= 2.0
+    actions = pd.DataFrame([{"ticker": "A", "ex_date": "2024-01-05", "type": "split",
+                             "value": 2.0}])
+    end = _DATES[-1]
+    split_only = adjust_bars(raw, actions[actions["type"] == "split"], end)
+    j = _long_lead(100.0, 97.0, 109.0, hold=5)
+    rebased = rebase_levels(j, actions, end=end)
+    assert rebased.loc[0, ["entry", "stop", "target"]].tolist() == [50.0, 48.5, 54.5]
+
+    want = evaluate(j, {"A": traded}).iloc[0]                 # as traded, no split
+    got = evaluate(rebased, {"A": adjust_bars(raw, actions, end)},
+                   trade_bars_by_ticker={"A": split_only}).iloc[0]
+    assert got["exit_reason"] == want["exit_reason"] == "target"
+    assert got["bars_held"] == want["bars_held"] == 4
+    assert got["realized_return"] == pytest.approx(want["realized_return"])
+    assert got["r_multiple"] == pytest.approx(want["r_multiple"])
+    assert got["exit_px"] == pytest.approx(want["exit_px"] / 2.0)
