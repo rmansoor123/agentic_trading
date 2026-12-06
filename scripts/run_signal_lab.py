@@ -3,9 +3,10 @@
 
 Weekly (run_weekly.sh). Writes data/lab/results.parquet, data/lab/runs/<date>.parquet,
 data/lab/runs/<date>.md and appends status changes to data/lab/status_log.parquet.
-No API calls.
+No API calls. Default 13 years of evaluation history: bucket 7 (252-day horizon)
+needs ~11.2 years to clear the history guard (see barstore.lab.verdict).
 
-    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/run_signal_lab.py [--years 10] [--limit N]
+    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/run_signal_lab.py [--years 13] [--limit N]
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LOOKBACK_SESSIONS = 300        # warm-up for 252-day rolling metrics
 
 
-def run(data_dir: str, years: float = 10.0, limit: int | None = None,
+def run(data_dir: str, years: float = 13.0, limit: int | None = None,
         min_price: float = 5.0, min_dollar_volume: float = 1e6,
         out_dir: str | None = None, progress=print) -> dict:
     t0 = time.time()
@@ -81,7 +82,7 @@ def run(data_dir: str, years: float = 10.0, limit: int | None = None,
 
 def main() -> int:
     args = sys.argv[1:]
-    years = float(args[args.index("--years") + 1]) if "--years" in args else 10.0
+    years = float(args[args.index("--years") + 1]) if "--years" in args else 13.0
     limit = int(args[args.index("--limit") + 1]) if "--limit" in args else None
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
     out = run(data_dir, years=years, limit=limit)

@@ -15,3 +15,19 @@ def test_run_end_to_end_on_the_demo_store(tmp_path):
     assert os.path.exists(os.path.join(data, "lab", "results.parquet"))
     assert os.path.exists(out["summary_path"])
     assert out["summary"].startswith("# Signal lab run")
+
+
+def test_default_history_is_13_years_so_bucket_7_can_pass(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_run(data_dir, years, limit):
+        seen["years"] = years
+        return {"summary": ""}
+
+    monkeypatch.setattr(run_signal_lab, "run", fake_run)
+    monkeypatch.setattr(run_signal_lab.sys, "argv", ["run_signal_lab.py"])
+    monkeypatch.setenv("BARSTORE_DATA_DIR", str(tmp_path))
+    assert run_signal_lab.main() == 0
+    assert seen["years"] == 13.0
+    weekly = open(os.path.join(os.path.dirname(run_signal_lab.__file__), "run_weekly.sh")).read()
+    assert "run_signal_lab.py --years 13" in weekly
