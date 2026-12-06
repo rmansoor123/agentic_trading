@@ -19,7 +19,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import pandas as pd                                          # noqa: E402
 
 from barstore.ledger import (journal_leads, evaluate, summarize,   # noqa: E402
-                             decay_by_horizon, normalize_journal, JOURNAL_COLUMNS)
+                             decay_by_horizon, normalize_journal, rebase_levels,
+                             JOURNAL_COLUMNS)
 from barstore.store.barstore import BarStore                 # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,6 +34,21 @@ def _code_version() -> str:
                               capture_output=True, text=True, timeout=5).stdout.strip()
     except Exception:                                        # noqa: BLE001
         return ""
+
+
+def outcome_inputs(store: BarStore, journal: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Adjusted bars per journaled ticker (as of the latest bar, so a split inside a hold
+    is not a move) and the journal with its as-traded levels rebased to that basis."""
+    end = str(store._read_table("bars")["date"].max())
+    start = (pd.Timestamp(journal["as_of"].min()) - pd.Timedelta(days=5)).strftime("%Y-%m-%d")
+    by_ticker = {}
+    for t in sorted(set(journal["ticker"])):
+        h = store.history(t, start, end, as_of=end)
+        if not h.empty:
+            by_ticker[t] = h.reset_index(drop=True)
+    ca = store._read_table("corporate_actions")
+    splits = ca[(ca["type"] == "split") & ca["ticker"].isin(by_ticker)]
+    return rebase_levels(journal, splits, end=end), by_ticker
 
 
 def main() -> int:
@@ -77,13 +93,10 @@ def main() -> int:
           f"({combined['as_of'].nunique()} distinct as_of dates)")
 
     # ---- stamp outcomes ------------------------------------------------
-    tickers = set(combined["ticker"])
-    bars = store._read_table("bars")
-    bars = bars[bars["ticker"].isin(tickers)].sort_values(["ticker", "date"])
-    by_ticker = {t: g.reset_index(drop=True) for t, g in bars.groupby("ticker", sort=False)}
+    rebased, by_ticker = outcome_inputs(store, combined)
     bench = store.benchmark("0000-01-01", _FAR, as_of=_FAR)
 
-    outcomes = evaluate(combined, by_ticker, benchmark=bench)
+    outcomes = evaluate(rebased, by_ticker, benchmark=bench)
     if not outcomes.empty:
         outcomes["book"] = (outcomes["source"] + ":b" + outcomes["bucket"].astype(int).astype(str)
                             + ":" + outcomes["direction"])
@@ -99,7 +112,7 @@ def main() -> int:
         print(f"\ndone in {time.time() - t0:.0f}s")
         return 0
 
-    print("\nEXPECTANCY BY BUCKET (closed trades only)")
+    print("\nEXPECTANCY BY BOOK (source:bucket:side) (closed trades only)")
     s = summarize(outcomes, by="book")
     print(f"  {'book':<18}{'closed':>8}{'open':>6}{'hit%':>7}{'avgW':>7}{'avgL':>7}"
           f"{'expR':>8}{'totR':>8}{'stop':>6}{'targ':>6}{'time':>6}")

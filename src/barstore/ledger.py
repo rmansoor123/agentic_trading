@@ -30,6 +30,14 @@ Both are recorded. Reporting only the first would flatter the system.
 Returns are in the TRADE's direction: fwd/excess for a short are negated, so a short
 whose stock falls is positive, and excess is measured against the benchmark in the same
 direction (short: spy_fwd - raw_fwd).
+
+`fwd_hold` / `excess_hold` are the number the lab validated: the stop-free return from the
+next open to the close `hold_bars` sessions later (lab rows only; legacy rows have no
+hold_bars and get NaN), in the trade's direction, and its excess vs the benchmark.
+
+Bars should be adjusted (splits and dividends, as of the latest bar) so a split inside a
+hold is not read as a move; `rebase_levels` puts the journal's as-traded entry/stop/target
+on the same basis.
 """
 from __future__ import annotations
 
@@ -52,6 +60,7 @@ OUTCOME_COLUMNS = (
     ["as_of", "ticker", "bucket", "setup", "regime", "direction", "source", "entry_px"]
     + [f"fwd_{h}d" for h in GRID]
     + [f"excess_{h}d" for h in GRID]
+    + ["fwd_hold", "excess_hold"]
     + ["exit_reason", "exit_px", "bars_held", "realized_return", "r_multiple", "worked"]
 )
 
@@ -101,6 +110,37 @@ def journal_leads(leads: pd.DataFrame, journaled_at: str,
     return out[JOURNAL_COLUMNS]
 
 
+def rebase_levels(journal: pd.DataFrame, splits: pd.DataFrame,
+                  end: str | None = None) -> pd.DataFrame:
+    """Put journaled entry/stop/target (set on as-traded prices on `as_of`) on the basis
+    of bars adjusted as of `end`: divide by the product of split ratios (`value`, new
+    shares per old) for each split of that ticker with ex_date in (as_of, end].
+
+    Splits only. The adjusted bars also carry dividend adjustment, which shifts older
+    prices by a fraction of a percent; that is accepted — it is the basis the lab uses.
+    """
+    j = journal.copy()
+    if j.empty or splits is None or splits.empty:
+        return j
+    sp = splits
+    if "type" in sp.columns:
+        sp = sp[sp["type"] == "split"]
+    if end is not None:
+        sp = sp[sp["ex_date"] <= end]
+    by_ticker = {t: g for t, g in sp.groupby("ticker")}
+    factors = []
+    for t, as_of in zip(j["ticker"], j["as_of"]):
+        g = by_ticker.get(t)
+        f = float(g.loc[g["ex_date"] > as_of, "value"].astype(float).prod()) \
+            if g is not None else 1.0
+        factors.append(f)
+    factors = np.asarray(factors, dtype=float)
+    for col in ("entry", "stop", "target"):
+        if col in j.columns:
+            j[col] = j[col].astype(float) / factors
+    return j
+
+
 def _forward_bars(bars: pd.DataFrame, as_of: str) -> pd.DataFrame:
     """Bars strictly AFTER the signal date, oldest first.
 
@@ -126,6 +166,15 @@ def horizon_returns(bars: pd.DataFrame, as_of: str, grid=GRID) -> dict:
         out[f"fwd_{h}d"] = (float(fut.iloc[h - 1]["close"]) / entry - 1.0
                             if entry and len(fut) >= h else None)
     return out
+
+
+def hold_return(bars: pd.DataFrame, as_of: str, hold: int) -> float | None:
+    """Raw return from the next open to the close `hold` bars later; None until then."""
+    fut = _forward_bars(bars, as_of)
+    if hold < 1 or len(fut) < hold:
+        return None
+    entry = float(fut.iloc[0]["open"])
+    return float(fut.iloc[hold - 1]["close"]) / entry - 1.0 if entry else None
 
 
 def simulate_trade(bars: pd.DataFrame, as_of: str, entry_ref: float,
@@ -219,6 +268,16 @@ def evaluate(journal: pd.DataFrame, bars_by_ticker: dict,
             row[f"fwd_{g}d"] = fwd
             b = bench_h.get(f"fwd_{g}d")
             row[f"excess_{g}d"] = (fwd - sign * b) if (fwd is not None and b is not None) else None
+        fwd_hold = excess_hold = np.nan
+        if hb is not None and pd.notna(hb) and hb > 0:
+            raw = hold_return(bars, r["as_of"], int(hb))
+            if raw is not None:
+                fwd_hold = sign * raw
+                b = (hold_return(benchmark, r["as_of"], int(hb))
+                     if benchmark is not None and not benchmark.empty else None)
+                if b is not None:
+                    excess_hold = fwd_hold - sign * b
+        row["fwd_hold"], row["excess_hold"] = fwd_hold, excess_hold
         row["worked"] = (trade.r_multiple > 0) if trade.r_multiple is not None else None
         rows.append(row)
     return pd.DataFrame(rows, columns=OUTCOME_COLUMNS)

@@ -116,3 +116,48 @@ def test_short_evaluate_exact_realized_return_and_nan_direction_is_long():
     j2 = journal_leads(_lead("long", "lab", 2, 97.0, 109.0), "2024-01-02")
     j2["direction"] = np.nan
     assert evaluate(j2, {"A": _bars(closes)}).iloc[0]["direction"] == "long"
+
+
+def test_fwd_hold_is_the_stop_free_return_over_hold_bars_in_trade_direction():
+    closes = [100, 98, 96, 95, 94, 94] + [94] * 70
+    spy = _bars([100, 101, 102] + [102] * 73)              # SPY +2% over the 2-bar hold
+    j = journal_leads(_lead("short", "lab", 2, 97.0, 91.0), "2024-01-02")   # stop 97 < entry: stopped at once
+    r = evaluate(j, {"A": _bars(closes)}, benchmark=spy).iloc[0]
+    assert r["fwd_hold"] == pytest.approx(-(96 / 100 - 1))    # close[2] = 96, entry open 100
+    assert r["excess_hold"] == pytest.approx(0.02 - (-0.04))  # short: spy_fwd - raw_fwd
+    cols = list(OUTCOME_COLUMNS)
+    assert cols.index("fwd_hold") == cols.index("excess_63d") + 1
+    assert cols.index("excess_hold") == cols.index("fwd_hold") + 1
+
+
+def test_fwd_hold_nan_for_legacy_rows_and_incomplete_windows():
+    closes = [100, 98, 96, 95, 94, 94] + [94] * 70
+    legacy = journal_leads(_lead("long", "legacy", np.nan, 97.0, 109.0), "2024-01-02")
+    r = evaluate(legacy, {"A": _bars(closes)}, benchmark=_bars([100] * 76)).iloc[0]
+    assert np.isnan(r["fwd_hold"]) and np.isnan(r["excess_hold"])
+    young = journal_leads(_lead("short", "lab", 5, 103.0, 91.0), "2024-01-02")
+    r = evaluate(young, {"A": _bars([100, 99, 98])}).iloc[0]   # only 2 forward bars
+    assert np.isnan(r["fwd_hold"]) and np.isnan(r["excess_hold"])
+
+
+from barstore.ledger import rebase_levels  # noqa: E402
+
+
+def _splits(rows):
+    return pd.DataFrame(rows, columns=["ticker", "ex_date", "type", "value"])
+
+
+def test_rebase_halves_levels_for_a_split_after_as_of():
+    j = journal_leads(_lead("long", "lab", 2, 97.0, 109.0), "2024-01-02")
+    out = rebase_levels(j, _splits([["A", "2024-01-10", "split", 2.0],
+                                    ["A", "2024-01-05", "dividend", 0.5],
+                                    ["B", "2024-01-10", "split", 4.0]]))
+    assert out.loc[0, ["entry", "stop", "target"]].tolist() == [50.0, 48.5, 54.5]
+    assert j.loc[0, "entry"] == 100.0                          # input untouched
+
+
+def test_rebase_ignores_splits_on_or_before_as_of():
+    j = journal_leads(_lead("long", "lab", 2, 97.0, 109.0), "2024-01-02")
+    out = rebase_levels(j, _splits([["A", "2024-01-01", "split", 2.0],
+                                    ["A", "2023-06-01", "split", 3.0]]))
+    assert out.loc[0, ["entry", "stop", "target"]].tolist() == [100.0, 97.0, 109.0]
