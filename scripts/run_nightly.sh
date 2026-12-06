@@ -29,4 +29,12 @@ echo "=== $(date) nightly start ===" >> "$LOG"
 # threshold 300 reflects ~227 closed-end funds/preferreds in the CEF/preferred tail
 .venv/bin/python scripts/audit_coverage.py --max-missing 300 >> "$LOG" 2>&1 \
   || echo "WARNING: coverage audit failed — run scripts/ingest_missing.py" >> "$LOG"
+# one-time: extend the event-history backfill from the >$10B names to every company, then
+# re-run the lab on the full set. Armed by data/expand_event_backfill.flag (2026-12-06); the
+# flag stays until the backfill reports complete, so a short quota day resumes next night.
+if [ -f data/expand_event_backfill.flag ]; then
+  .venv/bin/python scripts/backfill_events.py --reserve 5000 >> "$LOG" 2>&1 \
+    && rm -f data/expand_event_backfill.flag \
+    && .venv/bin/python scripts/run_signal_lab.py --years 13 >> "$LOG" 2>&1
+fi
 echo "=== $(date) nightly done ===" >> "$LOG"

@@ -227,7 +227,7 @@ def main() -> int:
     for name, complete in status.items():
         log.info("%s: %s", name, "complete" if complete
                  else "incomplete — budget reached; run again tomorrow")
-    return 0
+    return 0 if all(status.values()) else 3     # 3: resumable, not yet complete
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@
     The vendor caps a response at 1000 rows; a capped day is logged as truncated.
   * sentiment: covered tickers with a bar in the last 30 days (not only today's liquid
     universe), least recently fetched first, capped at EVENTS_SENTIMENT_MAX_CALLS
-    (default 15000; 5 calls per ticker). Each batch reads from its oldest fetch date
+    (default 30000 = 6,000 tickers; 5 calls per ticker). Each batch reads from its oldest fetch date
     minus 3 days.
 
 Catch-up: earnings and insider remember the end date of the last run with no failed
@@ -83,7 +83,7 @@ def update_insider(es, adapter, end: str, days: int = 35) -> int:
     return n
 
 
-def update_sentiment(es, adapter, tickers, end: str, max_calls: int = 15000,
+def update_sentiment(es, adapter, tickers, end: str, max_calls: int = 30000,
                      per_call: int = 10) -> int:
     """Refresh the least recently fetched tickers first (never fetched since the
     backfill first, then by fetch date, then ticker); each batch reads from its oldest
@@ -131,7 +131,7 @@ def run(data_dir: str, adapter, end: str) -> dict[str, int]:
             log.warning("%s refresh failed: %s", name, e)
     try:
         tickers = sorted(es.covered("sentiment") & trading_tickers(BarStore(data_dir), end))
-        cap = int(os.environ.get("EVENTS_SENTIMENT_MAX_CALLS", "15000"))
+        cap = int(os.environ.get("EVENTS_SENTIMENT_MAX_CALLS", "30000"))
         out["sentiment"] = update_sentiment(es, adapter, tickers, end, max_calls=cap)
     except Exception as e:                        # noqa: BLE001
         log.warning("sentiment refresh failed: %s", e)

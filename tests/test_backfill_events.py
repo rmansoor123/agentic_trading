@@ -202,8 +202,30 @@ def test_target_tickers_can_require_a_minimum_market_cap(tmp_path):
     assert len(bf.target_tickers(store, since="2000-01-01")) == len(DEMO_TICKERS)
 
 
-def test_weekly_backfill_keeps_the_market_cap_floor():
+def test_weekly_backfill_covers_every_company():
     import os
     with open(os.path.join(os.path.dirname(bf.__file__), "run_weekly.sh")) as f:
         weekly = f.read()
-    assert "backfill_events.py --reserve 30000 --min-market-cap 10000000000" in weekly
+    assert "backfill_events.py --reserve 30000 >>" in weekly
+    assert "--min-market-cap" not in weekly
+
+
+def test_main_exit_code_says_whether_the_backfill_is_complete(monkeypatch, tmp_path):
+    monkeypatch.setenv("EODHD_API_TOKEN", "tok")
+    monkeypatch.setenv("BARSTORE_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(bf.sys, "argv", ["backfill_events.py"])
+    monkeypatch.setattr(bf, "run", lambda *a, **k: {"earnings": True, "insider": False})
+    assert bf.main() == 3
+    monkeypatch.setattr(bf, "run", lambda *a, **k: {"earnings": True, "insider": True})
+    assert bf.main() == 0
+
+
+def test_nightly_expands_the_backfill_once_then_reruns_the_lab():
+    import os
+    with open(os.path.join(os.path.dirname(bf.__file__), "run_nightly.sh")) as f:
+        sh = f.read()
+    step = sh[sh.index("expand_event_backfill.flag ]"):]
+    assert "backfill_events.py --reserve 5000 >>" in step
+    assert step.index("backfill_events.py") < step.index("rm -f data/expand_event_backfill.flag") \
+        < step.index("run_signal_lab.py --years 13")
+    assert "--min-market-cap" not in step
