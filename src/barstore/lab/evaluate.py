@@ -1,0 +1,90 @@
+"""Run the pass bar for every registered signal, at every bucket's horizon, on each side.
+
+A signal is ranked once per date (from what was known then) and that ranking is reused
+for every horizon. The main horizon decides pass/fail; the robustness horizons are
+reported alongside so a signal that only works at one exact holding period is visible.
+"""
+from __future__ import annotations
+
+import json
+
+import pandas as pd
+
+from barstore.factoreval import factor_correlation
+from barstore.lab.legs import leg_series, signal_ranks
+from barstore.lab.registry import BUCKET_HORIZONS, SIDES, Registry, Signal
+from barstore.lab.verdict import PassBar, judge, newey_west_t
+
+RESULT_COLUMNS = ["signal", "family", "column", "orientation", "bucket", "side", "horizon",
+                  "n_dates", "mean", "t", "periods", "positive_periods", "up_mean", "up_n",
+                  "down_mean", "down_n", "robustness", "passed", "reasons"]
+
+
+def evaluate_signal(panel: pd.DataFrame, sig: Signal, regime: pd.Series,
+                    bar: PassBar = PassBar()) -> list[dict]:
+    ranks = signal_ranks(panel, sig.column, sig.orientation)
+    legs: dict[int, pd.DataFrame] = {}
+
+    def leg(h: int) -> pd.DataFrame:
+        if h not in legs:
+            legs[h] = leg_series(panel, ranks, h)
+        return legs[h]
+
+    rows = []
+    for bucket, (main, robust) in BUCKET_HORIZONS.items():
+        for side in SIDES:
+            v = judge(leg(main)[side], main, regime, bar)
+            rob = {str(h): {"mean": float(leg(h)[side].mean()),
+                            "t": newey_west_t(leg(h)[side], h)} for h in robust}
+            rows.append({
+                "signal": sig.name, "family": sig.family, "column": sig.column,
+                "orientation": sig.orientation, "bucket": bucket, "side": side,
+                "horizon": main, "n_dates": v.n_dates, "mean": v.mean, "t": v.t,
+                "periods": v.periods, "positive_periods": v.positive_periods,
+                "up_mean": v.up_mean, "up_n": v.up_n, "down_mean": v.down_mean,
+                "down_n": v.down_n, "robustness": json.dumps(rob), "passed": v.passed,
+                "reasons": "; ".join(v.reasons)})
+    return rows
+
+
+def prune_redundant(results: pd.DataFrame, panel: pd.DataFrame, registry: Registry,
+                    threshold: float = 0.8, sample_every: int = 5) -> pd.DataFrame:
+    """Within each bucket/side, a passing signal correlated above `threshold` (oriented
+    rank correlation) with a stronger passing signal is marked redundant."""
+    out = results.copy()
+    dates = sorted(panel["date"].unique())[::sample_every]
+    sample = panel[panel["date"].isin(set(dates))]
+    for (bucket, side), grp in out[out["passed"]].groupby(["bucket", "side"]):
+        if len(grp) < 2:
+            continue
+        names = grp.sort_values("t", ascending=False)["signal"].tolist()
+        oriented = pd.DataFrame({"date": sample["date"]})
+        for n in names:
+            s = registry.get(n)
+            oriented[n] = s.orientation * sample[s.column].astype("float64")
+        corr = factor_correlation(oriented, names, min_names=50)
+        kept: list[str] = []
+        for n in names:
+            dup = [k for k in kept if not corr.empty and corr.loc[n, k] > threshold]
+            if dup:
+                i = out.index[(out["signal"] == n) & (out["bucket"] == bucket)
+                              & (out["side"] == side)][0]
+                out.at[i, "passed"] = False
+                note = f"redundant with {dup[0]} (rho {corr.loc[n, dup[0]]:.2f})"
+                out.at[i, "reasons"] = "; ".join(x for x in (out.at[i, "reasons"], note) if x)
+            else:
+                kept.append(n)
+    return out
+
+
+def evaluate_all(panel: pd.DataFrame, registry: Registry, bar: PassBar = PassBar(),
+                 progress=None) -> pd.DataFrame:
+    regime = panel.groupby("date")["regime"].first()
+    rows = []
+    sigs = registry.all()
+    for i, sig in enumerate(sigs, start=1):
+        rows.extend(evaluate_signal(panel, sig, regime, bar))
+        if progress:
+            progress(i, len(sigs), sig.name)
+    results = pd.DataFrame(rows, columns=RESULT_COLUMNS)
+    return prune_redundant(results, panel, registry)
