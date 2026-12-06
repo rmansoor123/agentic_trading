@@ -1,0 +1,99 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from barstore.lab.event_signals import (add_earnings_signals, earnings_events,
+                                        first_session_after, first_session_on_or_after,
+                                        window_sum)
+
+SESS = pd.bdate_range("2024-01-01", "2024-12-31").strftime("%Y-%m-%d").to_numpy()
+EARN_COLS = ["ticker", "report_date", "period_end", "timing", "actual", "estimate"]
+
+
+def _bench(n=len(SESS)):
+    return pd.DataFrame({"date": SESS[:n], "open": 100.0, "close": np.full(n, 100.0)})
+
+
+def test_session_mapping():
+    d = pd.Series(["2024-01-06", "2024-01-08", "2024-12-31", "2025-01-02"])  # Sat, Mon
+    assert first_session_on_or_after(d, SESS).tolist() == \
+        ["2024-01-08", "2024-01-08", "2024-12-31", None]
+    assert first_session_after(d, SESS).tolist() == \
+        ["2024-01-08", "2024-01-09", None, None]
+
+
+def test_window_sum_counts_events_in_the_trailing_calendar_window():
+    keys = pd.DataFrame({"ticker": ["A", "A", "A", "B"],
+                         "date": ["2024-01-10", "2024-01-16", "2024-01-20", "2024-01-10"]})
+    ev = pd.DataFrame({"ticker": ["A", "A", "B"],
+                       "date": ["2024-01-10", "2024-01-12", "2024-01-01"],
+                       "value": [1.0, 2.0, 5.0]})
+    # A@01-10: (01-03, 01-10] -> 1;  A@01-16: (01-09, 01-16] -> 3
+    # A@01-20: (01-13, 01-20] -> 0;  B@01-10: (01-03, 01-10] -> 0
+    assert window_sum(keys, ev, days=7).tolist() == [1.0, 3.0, 0.0, 0.0]
+
+
+def test_window_sum_with_no_events_is_zero():
+    keys = pd.DataFrame({"ticker": ["A"], "date": ["2024-01-10"]})
+    ev = pd.DataFrame(columns=["ticker", "date", "value"])
+    assert window_sum(keys, ev, days=7).tolist() == [0.0]
+
+
+def test_after_market_and_unknown_timing_are_read_the_next_session():
+    earn = pd.DataFrame([["A", "2024-01-15", "2023-12-31", "after", 1.0, 1.0],
+                         ["B", "2024-01-15", "2023-12-31", None, 1.0, 1.0],
+                         ["C", "2024-01-15", "2023-12-31", "before", 1.0, 1.0],
+                         ["D", "2024-01-13", "2023-12-31", "before", 1.0, 1.0]],  # Saturday
+                        columns=EARN_COLS)
+    ev = earnings_events(earn, SESS).set_index("ticker")["avail"]
+    assert ev.to_dict() == {"A": "2024-01-16", "B": "2024-01-16", "C": "2024-01-15",
+                            "D": "2024-01-15"}
+
+
+def _earnings_panel():
+    # SESS[10] = 2024-01-15 (Mon), SESS[11] = 01-16, SESS[29] = 02-09, SESS[30] = 02-12
+    close = np.full(len(SESS), 100.0)
+    close[11:30] = 110.0
+    close[30:] = 99.0
+    p = pd.DataFrame({"ticker": "A", "date": SESS, "close": close})
+    earn = pd.DataFrame([["A", "2024-01-15", "2023-12-31", "after", 1.2, 1.0],
+                         ["A", "2024-02-12", "2024-01-31", "before", 0.9, 1.0]],
+                        columns=EARN_COLS)
+    out = add_earnings_signals(p, earn, _bench()).set_index("date")
+    return out
+
+
+def test_earnings_signals_values_and_no_lookahead():
+    out = _earnings_panel()
+    # report day of an after-market report: not readable yet
+    assert np.isnan(out.loc["2024-01-15", "eps_surprise"])
+    r = out.loc["2024-01-16"]
+    assert r["eps_surprise"] == pytest.approx(0.2)
+    assert r["eps_surprise_price"] == pytest.approx(0.2 / 110.0)
+    assert r["earnings_reaction"] == pytest.approx(0.10)
+    assert r["days_since_report"] == 0
+    assert out.loc["2024-02-09", "days_since_report"] == 24
+    assert out.loc["2024-02-09", "eps_surprise"] == pytest.approx(0.2)
+    r = out.loc["2024-02-12"]                        # before-market: readable same day
+    assert r["eps_surprise"] == pytest.approx(-0.1)
+    assert r["earnings_reaction"] == pytest.approx(99.0 / 110.0 - 1.0)
+
+
+def test_earnings_signals_expire_after_the_carry_window():
+    out = _earnings_panel()
+    assert out.loc["2024-05-16", "eps_surprise"] == pytest.approx(-0.1)  # 94 days
+    assert np.isnan(out.loc["2024-05-20", "eps_surprise"])               # 98 days
+
+
+def test_tiny_estimates_are_floored():
+    p = pd.DataFrame({"ticker": "A", "date": SESS[:5], "close": 10.0})
+    earn = pd.DataFrame([["A", "2024-01-02", "2023-12-31", "before", 0.05, 0.0]],
+                        columns=EARN_COLS)
+    out = add_earnings_signals(p, earn, _bench(5))
+    assert out["eps_surprise"].iloc[1] == pytest.approx(5.0)
+
+
+def test_no_earnings_rows_gives_nan_columns():
+    p = pd.DataFrame({"ticker": "A", "date": SESS[:5], "close": 10.0})
+    out = add_earnings_signals(p, pd.DataFrame(columns=EARN_COLS), _bench(5))
+    assert out["eps_surprise"].isna().all() and "days_since_report" in out
