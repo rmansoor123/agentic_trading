@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from typing import Literal
 
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,6 +20,7 @@ from intraday_service import IntradayService
 from indicators_service import IndicatorsService
 from scoring_service import ScoringService
 from bucket_leads_service import BucketLeadsService
+from lab_leads_service import LabLeadsService
 from reports_service import ReportsService
 from research_service import ResearchService
 from market_service import MarketService
@@ -32,6 +34,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     indicators = IndicatorsService(data_dir)
     scoring = ScoringService(data_dir)
     bucket_leads = BucketLeadsService(data_dir)
+    lab_leads = LabLeadsService(data_dir)
     research_svc = ResearchService(data_dir)
     reports_svc = ReportsService(data_dir)
     market = MarketService(data_dir)
@@ -163,6 +166,18 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         sector_list = [s for s in sectors.split(",") if s] if sectors else None
         return bucket_leads.leads(bucket=bucket, sectors=sector_list,
                                   min_rr=min_rr, top_n=top_n)
+
+    @app.get("/api/lab/buckets")
+    def lab_bucket_list(side: Literal["long", "short"] = "short"):
+        """Horizon buckets with their live lab signals and lead counts for one side."""
+        return {"buckets": lab_leads.buckets(side)}
+
+    @app.get("/api/leads/lab")
+    def leads_from_lab(bucket: int | None = None,
+                       side: Literal["long", "short"] = "short",
+                       top_n: int = Query(50, ge=1, le=500)):
+        """Nightly lab leads: built only from signals that passed the lab's bar."""
+        return lab_leads.leads(bucket=bucket, side=side, top_n=top_n)
 
     @app.get("/api/leads")
     def leads(as_of: str | None = None, mcap_min: float | None = None,

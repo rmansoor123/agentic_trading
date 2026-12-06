@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, type BucketLead, type BucketInfo } from '../lib/api'
+import { api, type LabLead, type LabBucketInfo } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { usd, num } from '../lib/format'
 import { Card, PageHeader, Badge, Spinner, ErrorBanner, Empty } from '../components/ui'
@@ -12,9 +12,18 @@ function rrTone(rr: number | null): 'green' | 'amber' | 'gray' {
   return 'gray'
 }
 
-function LeadCard({ lead }: { lead: BucketLead }) {
-  const risk = lead.entry - lead.stop
-  const reward = lead.target - lead.entry
+function ordinal(p: number): string {
+  const n = Math.round(p)
+  const v = n % 100
+  const suf = v >= 11 && v <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'
+  return `${n}${suf}`
+}
+
+type Side = 'long' | 'short'
+
+function LeadCard({ lead }: { lead: LabLead }) {
+  const risk = Math.abs(lead.entry - lead.stop)
+  const reward = Math.abs(lead.target - lead.entry)
   // Proportional risk/reward bar — the shape of the trade, readable without arithmetic.
   const total = risk + reward
   const riskPct = total > 0 ? (risk / total) * 100 : 50
@@ -25,12 +34,13 @@ function LeadCard({ lead }: { lead: BucketLead }) {
         <div>
           <div className="flex items-center gap-2">
             <span className="text-base font-semibold text-gray-900">{lead.ticker}</span>
-            <Badge tone="indigo">{lead.direction}</Badge>
+            <Badge tone={lead.direction === 'short' ? 'red' : 'green'}>{lead.direction}</Badge>
             <Badge tone={rrTone(lead.rr)}>R:R {lead.rr?.toFixed(2) ?? '—'}</Badge>
           </div>
           <div className="mt-0.5 text-xs text-gray-500">
             {lead.setup.replace(/_/g, ' ')}
             {lead.sector ? ` · ${lead.sector}` : ''}
+            {lead.hold_bars != null && ` · holds ~${lead.hold_bars} days`}
           </div>
         </div>
         <div className="text-right">
@@ -63,6 +73,20 @@ function LeadCard({ lead }: { lead: BucketLead }) {
         <span>reward {usd(reward, 2)}/sh · {lead.reward_atr?.toFixed(2) ?? '—'} ATR</span>
       </div>
 
+      {(lead.signals.length > 0 || lead.disagree.length > 0) && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          {lead.signals.map((s) => (
+            <span key={s.signal} className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600">
+              {s.signal} {ordinal(lead.side === 'short' ? 100 - s.percentile * 100 : s.percentile * 100)}
+              {lead.side === 'short' ? ' short rank' : ''}
+            </span>
+          ))}
+          {lead.disagree.length > 0 && (
+            <Badge tone="amber">horizons disagree: {lead.disagree.join(', ')}</Badge>
+          )}
+        </div>
+      )}
+
       {lead.shares != null ? (
         <div className="mt-3 rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-600">
           <span className="font-medium text-gray-800">{num(lead.shares)} shares</span>
@@ -82,48 +106,97 @@ function LeadCard({ lead }: { lead: BucketLead }) {
 }
 
 export default function Horizons() {
-  const [bucket, setBucket] = useState<number>(3)
-  const { data, loading, error } = useAsync(
-    () => api.bucketLeads({ bucket, top_n: 50 }), [bucket])
+  const [side, setSide] = useState<Side>('short')
+  const [picked, setPicked] = useState<number | null>(null)
 
-  const buckets: BucketInfo[] = data?.buckets ?? []
+  // Both sides' bucket summaries: drive the tab counts and the default bucket.
+  const shortB = useAsync(() => api.labBuckets('short'), [])
+  const longB = useAsync(() => api.labBuckets('long'), [])
+  const sideBuckets: LabBucketInfo[] = (side === 'short' ? shortB.data : longB.data)?.buckets ?? []
+  const count = (b: { data: { buckets: LabBucketInfo[] } | null }) =>
+    b.data ? b.data.buckets.reduce((n, x) => n + x.lead_count, 0) : null
+
+  // Default: first bucket with live signals on this side (fallback bucket 3).
+  const bucket = picked ?? sideBuckets.find((b) => b.live_signals.length > 0)?.id ?? 3
+
+  const { data, loading, error } = useAsync(
+    () => api.labLeads({ bucket, side, top_n: 50 }), [bucket, side])
+
+  const buckets: LabBucketInfo[] = sideBuckets.length > 0 ? sideBuckets : data?.side === side ? data.buckets : []
   const active = buckets.find((b) => b.id === bucket)
+  const noSignal = active != null && active.live_signals.length === 0
+
+  const switchSide = (s: Side) => { setSide(s); setPicked(null) }
 
   return (
     <div>
       <PageHeader
         title="Horizons"
-        subtitle="Leads by holding period — each one a constructed trade, not a score"
+        subtitle="Leads by holding period, built from the signal lab's validated signals"
       />
 
-      {/* Bucket selector. Empty buckets stay visible with their reason, so the page
-          never implies a horizon is unsupported when it is merely not built yet. */}
-      <div className="mb-5 flex flex-wrap gap-2">
+      <div className="mb-3 flex gap-2">
+        {(['short', 'long'] as Side[]).map((s) => {
+          const c = count(s === 'short' ? shortB : longB)
+          const on = s === side
+          return (
+            <button
+              key={s}
+              onClick={() => switchSide(s)}
+              className={`rounded-lg border px-4 py-1.5 text-sm font-medium capitalize transition ${
+                on ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                   : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
+              }`}
+            >
+              {s} <span className="ml-1 text-xs text-gray-400">{c ?? '…'}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="mb-3 flex flex-wrap gap-2">
         {buckets.map((b) => {
           const on = b.id === bucket
-          const has = b.lead_count > 0
+          const none = b.live_signals.length === 0
           return (
             <button
               key={b.id}
-              onClick={() => setBucket(b.id)}
+              onClick={() => setPicked(b.id)}
               className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
                 on ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200 bg-white hover:border-gray-300'
-              } ${has ? '' : 'opacity-60'}`}
+              } ${none ? 'opacity-60' : ''}`}
             >
               <div className={`font-semibold ${on ? 'text-indigo-700' : 'text-gray-800'}`}>
                 {b.name.replace(/_/g, ' ')}
               </div>
               <div className="text-gray-400">{b.label}</div>
               <div className="mt-0.5 text-gray-500">
-                {has ? `${b.lead_count} leads` : 'none'}
+                {none ? 'no signal' : `${b.lead_count} leads`}
               </div>
             </button>
           )
         })}
       </div>
 
-      {active?.note && active.lead_count === 0 && (
-        <Card className="mb-5 px-4 py-3 text-sm text-gray-600">{active.note}</Card>
+      {active && !noSignal && (
+        <div className="mb-5 text-xs text-gray-500">
+          Signals:{' '}
+          {active.live_signals.map((s, i) => (
+            <span key={s.name}>
+              {i > 0 && ' · '}
+              {s.name} (t {s.t.toFixed(1)})
+            </span>
+          ))}
+        </div>
+      )}
+      {active && noSignal && (
+        <Card className="mb-5 px-4 py-3 text-sm text-gray-600">
+          <div className="font-medium text-gray-800">{active.note || 'No validated signal yet'}</div>
+          <div className="mt-1">
+            The signal lab has not found a signal that passes its out-of-sample bar for this
+            holding period and side. Leads appear here automatically when one does.
+          </div>
+        </Card>
       )}
 
       {loading && <Spinner />}
@@ -131,17 +204,17 @@ export default function Horizons() {
 
       {data && !loading && (
         <>
-          <div className="mb-3 text-xs text-gray-400">
-            as of {data.as_of ?? '—'} · {data.total} lead{data.total === 1 ? '' : 's'}
-            {active && ` · ${active.method} · ${active.style}`}
-          </div>
           {data.leads.length === 0 ? (
-            <Empty message="No setups matched in this bucket for the latest session." />
+            !noSignal && <Empty message="No leads in this bucket for the latest session." />
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {data.leads.map((l) => <LeadCard key={`${l.bucket}-${l.ticker}`} lead={l} />)}
             </div>
           )}
+          <div className="mt-4 text-xs text-gray-400">
+            as of {data.as_of ?? '—'} · lab {data.lab_version ?? '—'} · {data.total} lead{data.total === 1 ? '' : 's'}
+            {data.results_changed && ' · lab re-run since these leads — refreshed tonight'}
+          </div>
         </>
       )}
     </div>

@@ -19,7 +19,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import pandas as pd                                          # noqa: E402
 
 from barstore.ledger import (journal_leads, evaluate, summarize,   # noqa: E402
-                             decay_by_horizon, JOURNAL_COLUMNS)
+                             decay_by_horizon, normalize_journal, rebase_levels,
+                             JOURNAL_COLUMNS)
+from barstore.adjust.engine import adjust_bars               # noqa: E402
 from barstore.store.barstore import BarStore                 # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -35,29 +37,69 @@ def _code_version() -> str:
         return ""
 
 
+def outcome_inputs(store: BarStore, journal: pd.DataFrame
+                   ) -> tuple[pd.DataFrame, dict, dict]:
+    """Bars per journaled ticker, adjusted as of the latest bar so a split inside a hold
+    is not a move, on two bases:
+
+    * total-return (splits + dividends) — for horizon returns, matching the lab and the
+      total-return benchmark; identical to `store.history(t, start, end, as_of=end)`;
+    * split-only — for the stop/target trade simulation, the basis of the journal's
+      as-traded levels once `rebase_levels` puts them on today's split basis.
+
+    Returns (rebased journal, total-return bars, split-only bars)."""
+    end = str(store._read_table("bars")["date"].max())
+    start = (pd.Timestamp(journal["as_of"].min()) - pd.Timedelta(days=5)).strftime("%Y-%m-%d")
+    tickers = sorted(set(journal["ticker"]))
+    ca = store._read_table("corporate_actions")
+    ca = ca[ca["ticker"].isin(tickers) & (ca["ex_date"] <= end)]   # filtered once
+    acts = {t: g for t, g in ca.groupby("ticker")}
+    none = ca.iloc[0:0]
+    by_ticker, trade_by_ticker = {}, {}
+    for t in tickers:
+        raw = store.history(t, start, end, as_of=end, adjusted=False)
+        if raw.empty:
+            continue
+        a = acts.get(t, none)
+        by_ticker[t] = adjust_bars(raw, a, end).reset_index(drop=True)
+        trade_by_ticker[t] = adjust_bars(raw, a[a["type"] == "split"], end).reset_index(drop=True)
+    splits = ca[(ca["type"] == "split") & ca["ticker"].isin(by_ticker)]
+    return rebase_levels(journal, splits, end=end), by_ticker, trade_by_ticker
+
+
 def main() -> int:
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
     store = BarStore(data_dir)
     t0 = time.time()
 
-    leads_path = os.path.join(data_dir, "leads_by_bucket.parquet")
-    if not os.path.exists(leads_path):
+    legacy_path = os.path.join(data_dir, "leads_by_bucket.parquet")
+    lab_path = os.path.join(data_dir, "lab_leads.parquet")
+    if not (os.path.exists(legacy_path) or os.path.exists(lab_path)):
         print("no leads to journal — run scripts/precompute_leads.py first")
         return 1
-    leads = pd.read_parquet(leads_path)
 
     journal_path = os.path.join(data_dir, "lead_journal.parquet")
-    existing = (pd.read_parquet(journal_path) if os.path.exists(journal_path)
+    existing = (normalize_journal(pd.read_parquet(journal_path))
+                if os.path.exists(journal_path)
                 else pd.DataFrame(columns=JOURNAL_COLUMNS))
 
     today = pd.Timestamp.now().strftime("%Y-%m-%d")
-    fresh = journal_leads(leads, journaled_at=today, code_version=_code_version())
+    version = _code_version()
+    parts = []
+    for path, source in ((legacy_path, "legacy"), (lab_path, "lab")):
+        if os.path.exists(path):
+            part = journal_leads(pd.read_parquet(path), journaled_at=today,
+                                 code_version=version, source=source)
+            if not part.empty:
+                parts.append(part)
+    fresh = (pd.concat(parts, ignore_index=True) if parts
+             else pd.DataFrame(columns=JOURNAL_COLUMNS))
 
     # Idempotent: re-running on the same as_of must not duplicate rows, since the
     # nightly may run more than once and a duplicated lead would double-count in every
     # aggregate afterwards.
     if not existing.empty:
-        key = ["as_of", "ticker", "bucket", "setup"]
+        key = ["as_of", "ticker", "bucket", "setup", "direction", "source"]
         seen = set(map(tuple, existing[key].values))
         mask = [tuple(r) not in seen for r in fresh[key].values]
         fresh = fresh[mask]
@@ -67,13 +109,14 @@ def main() -> int:
           f"({combined['as_of'].nunique()} distinct as_of dates)")
 
     # ---- stamp outcomes ------------------------------------------------
-    tickers = set(combined["ticker"])
-    bars = store._read_table("bars")
-    bars = bars[bars["ticker"].isin(tickers)].sort_values(["ticker", "date"])
-    by_ticker = {t: g.reset_index(drop=True) for t, g in bars.groupby("ticker", sort=False)}
+    rebased, by_ticker, trade_by_ticker = outcome_inputs(store, combined)
     bench = store.benchmark("0000-01-01", _FAR, as_of=_FAR)
 
-    outcomes = evaluate(combined, by_ticker, benchmark=bench)
+    outcomes = evaluate(rebased, by_ticker, benchmark=bench,
+                        trade_bars_by_ticker=trade_by_ticker)
+    if not outcomes.empty:
+        outcomes["book"] = (outcomes["source"] + ":b" + outcomes["bucket"].astype(int).astype(str)
+                            + ":" + outcomes["direction"])
     out_path = os.path.join(data_dir, "lead_outcomes.parquet")
     outcomes.to_parquet(out_path, index=False)
     closed = int(outcomes["r_multiple"].notna().sum()) if not outcomes.empty else 0
@@ -82,29 +125,29 @@ def main() -> int:
 
     if closed == 0:
         print("\nNo closed trades yet. Expectancy needs leads whose stop, target or")
-        print("63-bar horizon has been reached — the first will close within days.")
+        print("holding horizon (63 bars for legacy leads) has been reached — the first will close within days.")
         print(f"\ndone in {time.time() - t0:.0f}s")
         return 0
 
-    print("\nEXPECTANCY BY BUCKET (closed trades only)")
-    s = summarize(outcomes, by="bucket")
-    print(f"  {'bkt':>4}{'closed':>8}{'open':>6}{'hit%':>7}{'avgW':>7}{'avgL':>7}"
+    print("\nEXPECTANCY BY BOOK (source:bucket:side) (closed trades only)")
+    s = summarize(outcomes, by="book")
+    print(f"  {'book':<18}{'closed':>8}{'open':>6}{'hit%':>7}{'avgW':>7}{'avgL':>7}"
           f"{'expR':>8}{'totR':>8}{'stop':>6}{'targ':>6}{'time':>6}")
     for _, r in s.iterrows():
-        print(f"  {int(r['bucket']):>4}{int(r['closed']):>8}{int(r['open']):>6}"
+        print(f"  {r['book']:<18}{int(r['closed']):>8}{int(r['open']):>6}"
               f"{r['hit_rate']*100:>6.0f}%{r['avg_win_R']:>7.2f}{r['avg_loss_R']:>7.2f}"
               f"{r['expectancy_R']:>+8.3f}{r['total_R']:>+8.1f}"
               f"{int(r['stopped']):>6}{int(r['targeted']):>6}{int(r['timed_out']):>6}")
 
     print("\nRETURN BY HORIZON (every lead measured at every horizon)")
-    d = decay_by_horizon(outcomes)
+    d = decay_by_horizon(outcomes, by="book")
     if not d.empty:
         cols = [c for c in d.columns if c.endswith("d") and not c.endswith("_n")]
-        print(f"  {'bkt':>4}{'n':>6}" + "".join(f"{c:>9}" for c in cols))
+        print(f"  {'book':<18}{'n':>6}" + "".join(f"{c:>9}" for c in cols))
         for _, r in d.iterrows():
             cells = "".join(f"{(r[c]*100 if pd.notna(r[c]) else float('nan')):>8.2f}%"
                             for c in cols)
-            print(f"  {int(r['bucket']):>4}{int(r['n']):>6}{cells}")
+            print(f"  {r['book']:<18}{int(r['n']):>6}{cells}")
         print("\n  A bucket whose best horizon is not the one it targets is filed wrong.")
 
     print(f"\ndone in {time.time() - t0:.0f}s")

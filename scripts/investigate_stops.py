@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import numpy as np                                           # noqa: E402
 import pandas as pd                                          # noqa: E402
 
-from barstore.ledger import simulate_trade                   # noqa: E402
+from barstore.ledger import normalize_journal, simulate_trade  # noqa: E402
 from barstore.store.barstore import BarStore                 # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,7 +32,9 @@ def main() -> int:
     store = BarStore(data_dir)
 
     journal = pd.read_parquet(os.path.join(data_dir, "lead_journal.parquet"))
-    j = journal[journal["bucket"] == bucket].copy()
+    j = normalize_journal(journal)
+    j = j[j["source"] == "legacy"]   # legacy long leads only: re-simulates every row as a long
+    j = j[j["bucket"] == bucket].copy()
     if j.empty:
         print(f"no journaled leads for bucket {bucket}")
         return 1
