@@ -26,6 +26,10 @@ Two evaluation methods, because they answer different questions:
   be a loss because it was stopped out on day 2.
 
 Both are recorded. Reporting only the first would flatter the system.
+
+Returns are in the TRADE's direction: fwd/excess for a short are negated, so a short
+whose stock falls is positive, and excess is measured against the benchmark in the same
+direction (short: spy_fwd - raw_fwd).
 """
 from __future__ import annotations
 
@@ -41,10 +45,11 @@ JOURNAL_COLUMNS = [
     "journaled_at", "as_of", "regime", "bucket", "bucket_name", "ticker", "sector",
     "setup", "direction", "strength", "entry", "stop", "target", "rr",
     "risk_atr", "reward_atr", "atr_pct", "dollar_volume", "market_cap", "code_version",
+    "source", "lab_version", "hold_bars", "signals",
 ]
 
 OUTCOME_COLUMNS = (
-    ["as_of", "ticker", "bucket", "setup", "regime", "direction", "entry_px"]
+    ["as_of", "ticker", "bucket", "setup", "regime", "direction", "source", "entry_px"]
     + [f"fwd_{h}d" for h in GRID]
     + [f"excess_{h}d" for h in GRID]
     + ["exit_reason", "exit_px", "bars_held", "realized_return", "r_multiple", "worked"]
@@ -61,17 +66,36 @@ class TradeResult:
     r_multiple: float | None
 
 
+_PROVENANCE_DEFAULTS = {"source": "legacy", "lab_version": "", "hold_bars": np.nan,
+                        "signals": ""}
+
+
+def normalize_journal(journal: pd.DataFrame) -> pd.DataFrame:
+    """Old journal rows predate lab leads: they are legacy, with no lab provenance."""
+    j = journal.copy()
+    for col, default in _PROVENANCE_DEFAULTS.items():
+        if col not in j.columns:
+            j[col] = default
+        elif col == "source":
+            j[col] = j[col].fillna("legacy").replace("", "legacy")
+    return j
+
+
 def journal_leads(leads: pd.DataFrame, journaled_at: str,
-                  code_version: str = "") -> pd.DataFrame:
+                  code_version: str = "", source: str | None = None) -> pd.DataFrame:
     """Shape published leads for the journal. Append-only; never rewrite a row.
 
     `journaled_at` is when we recorded it, `as_of` is the data date it was computed
     from — different fields on purpose, since a weekend rebuild journals Friday's leads.
+    `source` overrides the leads' own `source` column; leads without one are legacy.
     """
     if leads is None or leads.empty:
         return pd.DataFrame(columns=JOURNAL_COLUMNS)
+    leads = normalize_journal(leads)
     out = pd.DataFrame({c: leads.get(c) for c in JOURNAL_COLUMNS
                         if c not in ("journaled_at", "code_version")})
+    if source is not None:
+        out["source"] = source
     out["journaled_at"] = journaled_at
     out["code_version"] = code_version
     return out[JOURNAL_COLUMNS]
@@ -161,6 +185,7 @@ def evaluate(journal: pd.DataFrame, bars_by_ticker: dict,
     Skipped rather than zero-filled: a lead published yesterday has no 21-day outcome,
     and recording one as 0 would drag every aggregate toward zero as the ledger grows.
     """
+    journal = normalize_journal(journal)
     rows = []
     for _, r in journal.iterrows():
         bars = bars_by_ticker.get(r["ticker"])
@@ -171,21 +196,27 @@ def evaluate(journal: pd.DataFrame, bars_by_ticker: dict,
             continue
         bench_h = (horizon_returns(benchmark, r["as_of"], grid)
                    if benchmark is not None and not benchmark.empty else {})
+        direction = str(r.get("direction") or "long").lower()
+        sign = -1.0 if direction in ("short", "sell") else 1.0
+        hb = r.get("hold_bars")
+        hold = int(hb) if hb is not None and pd.notna(hb) and hb > 0 else max_bars
         trade = simulate_trade(bars, r["as_of"], r["entry"], r["stop"], r["target"],
-                               r.get("direction", "long"), max_bars)
+                               direction, hold)
         row = {
             "as_of": r["as_of"], "ticker": r["ticker"], "bucket": r["bucket"],
             "setup": r.get("setup"), "regime": r.get("regime"),
-            "direction": r.get("direction", "long"), "entry_px": h["entry_px"],
+            "direction": direction, "source": r.get("source") or "legacy",
+            "entry_px": h["entry_px"],
             "exit_reason": trade.exit_reason, "exit_px": trade.exit_px,
             "bars_held": trade.bars_held, "realized_return": trade.realized_return,
             "r_multiple": trade.r_multiple,
         }
         for g in grid:
-            fwd = h.get(f"fwd_{g}d")
+            raw = h.get(f"fwd_{g}d")
+            fwd = sign * raw if raw is not None else None
             row[f"fwd_{g}d"] = fwd
             b = bench_h.get(f"fwd_{g}d")
-            row[f"excess_{g}d"] = (fwd - b) if (fwd is not None and b is not None) else None
+            row[f"excess_{g}d"] = (fwd - sign * b) if (fwd is not None and b is not None) else None
         row["worked"] = (trade.r_multiple > 0) if trade.r_multiple is not None else None
         rows.append(row)
     return pd.DataFrame(rows, columns=OUTCOME_COLUMNS)
@@ -221,8 +252,8 @@ def summarize(outcomes: pd.DataFrame, by: str = "bucket") -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def decay_by_horizon(outcomes: pd.DataFrame, grid=GRID) -> pd.DataFrame:
-    """Mean forward return at each grid point, per bucket.
+def decay_by_horizon(outcomes: pd.DataFrame, grid=GRID, by: str = "bucket") -> pd.DataFrame:
+    """Mean forward return at each grid point, per `by` group (default bucket).
 
     Every lead is measured at every horizon, so this shows whether a bucket's edge
     actually lives at the horizon it claims — the thing the buckets assume and have
@@ -231,8 +262,8 @@ def decay_by_horizon(outcomes: pd.DataFrame, grid=GRID) -> pd.DataFrame:
     if outcomes.empty:
         return pd.DataFrame()
     rows = []
-    for bucket, g in outcomes.groupby("bucket"):
-        row = {"bucket": bucket, "n": len(g)}
+    for key, g in outcomes.groupby(by):
+        row = {by: key, "n": len(g)}
         for h in grid:
             col = f"fwd_{h}d"
             vals = g[col].dropna()
