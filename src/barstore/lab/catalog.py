@@ -94,13 +94,22 @@ EVENT_SIGNAL_NAMES: tuple[str, ...] = (
     + tuple(x for up, down, *_ in _EVENT_BOTH_WAYS.values() for x in (up, down)))
 
 
-def full_registry() -> Registry:
-    """Phase-1 signals plus the Phase-2 event signals."""
+# event table -> signal family it feeds
+TABLE_FAMILY = {"earnings": "earnings", "insider": "insider", "sentiment": "sentiment"}
+
+
+def full_registry(families: set[str] | None = None) -> Registry:
+    """Phase-1 signals plus the Phase-2 event signals — only those whose family is in
+    `families` when given (Phase-1 signals always)."""
     reg = default_registry()
     for name, column, orientation, family, why in _EVENT_ONE_WAY:
+        if families is not None and family not in families:
+            continue
         reg.register(Signal(name=name, family=family, orientation=orientation,
                             column=column, rationale=why))
     for column, (up, down, family, why) in _EVENT_BOTH_WAYS.items():
+        if families is not None and family not in families:
+            continue
         reg.register(Signal(name=up, family=family, orientation=1, column=column,
                             rationale=why + " (higher is better)"))
         reg.register(Signal(name=down, family=family, orientation=-1, column=column,

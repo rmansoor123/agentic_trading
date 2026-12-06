@@ -195,6 +195,9 @@ def run(data_dir: str, adapter, end: str, reserve: int = 20000,
         tickers = target_tickers(store, SENTIMENT_FROM)
         status["sentiment"] = backfill_sentiment(es, adapter, budget, tickers,
                                                  SENTIMENT_FROM, end)
+    for name, complete in status.items():
+        if complete:                 # the lab scores a family only once this is set
+            es.mark_complete(name)
     return status
 
 

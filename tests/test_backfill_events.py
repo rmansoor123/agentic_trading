@@ -175,3 +175,15 @@ def test_budget_rechecks_usage_by_calls_spent_not_requests():
     assert a2.reads == 1
     assert b2.spend(10)                  # the next request re-reads the account's usage
     assert a2.reads == 2
+
+
+def test_run_marks_only_finished_tables_complete(tmp_path):
+    d = str(tmp_path / "data")
+    generate_demo_store(d, seed=5, years=2)
+    a = FakeAdapter(limit=100)                  # earnings fits; insider runs out of budget
+    status = bf.run(d, a, "2026-12-04", reserve=0, only=("earnings", "insider"))
+    assert status == {"earnings": True, "insider": False}
+    assert EventStore(d).complete() == {"earnings"}
+    a.limit = 1_000_000
+    assert bf.run(d, a, "2026-12-04", reserve=0, only=("insider",)) == {"insider": True}
+    assert EventStore(d).complete() == {"earnings", "insider"}

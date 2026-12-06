@@ -32,3 +32,9 @@ def test_default_history_is_13_years_so_bucket_7_can_pass(monkeypatch, tmp_path)
     assert seen["years"] == 13.0
     weekly = open(os.path.join(os.path.dirname(run_signal_lab.__file__), "run_weekly.sh")).read()
     assert "run_signal_lab.py --years 13" in weekly
+
+
+def test_weekly_refreshes_event_tables_before_the_lab():
+    weekly = open(os.path.join(os.path.dirname(run_signal_lab.__file__), "run_weekly.sh")).read()
+    assert "scripts/backfill_events.py --reserve 30000" in weekly
+    assert weekly.index("backfill_events.py") < weekly.index("run_signal_lab.py")

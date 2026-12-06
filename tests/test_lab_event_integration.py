@@ -51,8 +51,44 @@ def test_build_lab_panel_carries_event_columns(tmp_path):
 
 def test_run_scores_event_signals_when_tables_exist(tmp_path):
     d, _, _ = _demo_with_events(tmp_path)
+    EventStore(d).mark_complete("earnings")
+    EventStore(d).mark_complete("insider")
     out = run_signal_lab.run(d, years=2, min_price=1.0, min_dollar_volume=0.0,
                              progress=lambda *a: None)
     res = out["results"]
-    assert len(res) == len(full_registry()) * 12
+    assert len(res) == len(full_registry(families={"earnings", "insider"})) * 12
     assert {"earnings_surprise", "insider_net_buying"} <= set(res["signal"])
+
+
+def test_full_registry_can_be_limited_to_families():
+    base = default_registry()
+    earn = full_registry(families={"earnings"})
+    assert len(earn) == len(base) + 5
+    assert {"earnings_surprise", "earnings_surprise_vs_price", "earnings_reaction",
+            "late_in_quarter", "fresh_report"} <= {s.name for s in earn.all()}
+    assert len(full_registry(families=set())) == len(base)
+    assert len(full_registry()) == len(base) + 12
+
+
+def test_run_skips_families_whose_backfill_is_incomplete(tmp_path):
+    d, _, _ = _demo_with_events(tmp_path)
+    es = EventStore(d)
+    es.mark_complete("earnings")                # insider covered but backfill unfinished
+    msgs = []
+    out = run_signal_lab.run(d, years=2, min_price=1.0, min_dollar_volume=0.0,
+                             progress=msgs.append)
+    sigs = set(out["results"]["signal"])
+    assert "earnings_surprise" in sigs and "fresh_report" in sigs
+    insider_or_sentiment = {n for n in EVENT_SIGNAL_NAMES
+                            if full_registry().get(n).family in ("insider", "sentiment")}
+    assert not sigs & insider_or_sentiment
+    assert len(out["results"]) == len(full_registry(families={"earnings"})) * 12
+    text = "\n".join(map(str, msgs))
+    assert "backfill incomplete" in text and "insider" in text
+
+
+def test_run_with_no_complete_table_scores_price_signals_only(tmp_path):
+    d, _, _ = _demo_with_events(tmp_path)
+    out = run_signal_lab.run(d, years=2, min_price=1.0, min_dollar_volume=0.0,
+                             progress=lambda *a: None)
+    assert len(out["results"]) == len(default_registry()) * 12
