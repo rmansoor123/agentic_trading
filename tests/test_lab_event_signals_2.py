@@ -55,6 +55,7 @@ def test_insider_signals():
     assert math.isnan(a.loc["2024-01-05", "insider_net_buy_90"])   # < 15 sessions of volume
     b = out[out["ticker"] == "B"]
     assert (b["insider_buyers_90"] == 0).all() and (b["insider_buyers_30"] == 0).all()
+    assert b["insider_net_buy_90"].isna().all()      # covered, no insider activity: unranked
     c = out[out["ticker"] == "C"]
     assert c[["insider_buyers_30", "insider_buyers_90", "insider_net_buy_90"]].isna().all().all()
 
@@ -140,3 +141,24 @@ def test_add_event_signals_uses_the_split_table():
     s = pd.DataFrame([["A", "2024-03-01", 2.0]], columns=["ticker", "ex_date", "value"])
     assert run(s).loc["2024-01-16", "eps_surprise_price"] == pytest.approx(0.5 / 5.0)
     assert EventTables(earnings=earn, insider=_ins([]), sentiment=earn).splits.empty
+
+
+def test_insider_net_buy_is_nan_without_activity_and_negative_for_a_sale():
+    ins = _ins([("A", "2024-01-10", "1", "S", 10_000, 10.0)])
+    out = add_insider_signals(_panel(("A", "B")), ins, _bench(), covered={"A", "B"})
+    a = out[out["ticker"] == "A"].set_index("date")
+    assert a.loc["2024-02-01", "insider_net_buy_90"] == pytest.approx(-100_000 / 2e7)
+    assert math.isnan(a.loc["2024-01-09", "insider_net_buy_90"])   # before the filing
+    assert (a["insider_buyers_90"] == 0).all()
+    assert out.loc[out["ticker"] == "B", "insider_net_buy_90"].isna().all()
+
+
+def test_buyers_without_a_cik_are_told_apart_by_name():
+    ins = pd.DataFrame([["A", "2024-01-10", "2024-01-10", "", "Jane Doe", "Director", "P",
+                         100.0, 10.0],
+                        ["A", "2024-01-11", "2024-01-11", "", "John Roe", "Officer", "P",
+                         100.0, 10.0],
+                        ["A", "2024-01-12", "2024-01-12", "", "Jane Doe", "Director", "P",
+                         100.0, 10.0]], columns=INS_COLS)
+    out = add_insider_signals(_panel(("A",)), ins, _bench(), covered={"A"})
+    assert out.set_index("date").loc["2024-01-15", "insider_buyers_30"] == 2

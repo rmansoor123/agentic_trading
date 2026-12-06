@@ -193,12 +193,20 @@ def add_insider_signals(p: pd.DataFrame, ins: pd.DataFrame, bench: pd.DataFrame,
     value = (i["shares"].astype("float64") * i["price"].astype("float64")).fillna(0.0)
     signed = pd.DataFrame({"ticker": i["ticker"], "date": i["date"],
                            "value": np.where(i["code"] == "P", value, -value)})
-    buys = i.loc[i["code"] == "P"].rename(columns={"owner_cik": "owner"})
+    # owner identity: the CIK, or the name when the filing carries no CIK
+    cik = i["owner_cik"].fillna("").astype(str)
+    owner = cik.where(cik != "", "name:" + i["owner_name"].fillna("").astype(str))
+    is_buy = i["code"] == "P"
+    buys = i.loc[is_buy].assign(owner=owner[is_buy])
     keys = p[["ticker", "date"]]
     p["insider_buyers_30"] = distinct_active(keys, buys, 30)
     p["insider_buyers_90"] = distinct_active(keys, buys, 90)
     dv20 = raw_dollar_volume_20(p)
-    p["insider_net_buy_90"] = window_sum(keys, signed, 90) / (20.0 * dv20.where(dv20 > 0))
+    net = window_sum(keys, signed, 90) / (20.0 * dv20.where(dv20 > 0))
+    # ranks net buying among names with insider activity: no P/S filing in the window
+    # is NaN here (the buyer counts keep their 0)
+    active = window_sum(keys, signed.assign(value=1.0), 90) > 0
+    p["insider_net_buy_90"] = net.where(active)
     unknown = ~p["ticker"].isin(covered)
     p.loc[unknown, list(INSIDER_COLUMNS_OUT)] = np.nan
     return p

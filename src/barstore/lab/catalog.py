@@ -76,7 +76,7 @@ _EVENT_ONE_WAY = [
      "insider purchases predict returns (Lakonishok & Lee 2001)"),
     ("insider_buying_90d", "insider_buyers_90", 1, "insider", "clustered insider buying"),
     ("insider_net_buying", "insider_net_buy_90", 1, "insider",
-     "net open-market purchases vs trading volume"),
+     "net open-market buying vs trading volume, among names with insider activity"),
 ]
 # column -> (name if +1, name if -1, family, rationale)
 _EVENT_BOTH_WAYS = {
