@@ -1,0 +1,90 @@
+"""The lab panel: one row per (ticker, date) inside the tradeable universe, carrying
+every signal column and the forward return at every bucket horizon.
+
+Built from split- and dividend-ADJUSTED bars. The panel is computed in ticker chunks
+(rolling metrics are per ticker) and reduced to universe rows and the needed columns as
+float32 straight away, so 10 years of the full market fits in memory.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from barstore.calibration import add_professional, attach_forward_returns, build_panel
+from barstore.lab.price_signals import add_lab_signals
+from barstore.lab.registry import ALL_HORIZONS
+
+_BAR_COLS = ["ticker", "date", "open", "high", "low", "close", "volume"]
+
+
+def load_adjusted_bars(store, tickers, start: str, end: str,
+                       sessions: set[str] | None = None) -> pd.DataFrame:
+    frames = []
+    for t in tickers:
+        h = store.history(t, start, end, as_of=end)
+        if not h.empty:
+            frames.append(h[_BAR_COLS])
+    if not frames:
+        return pd.DataFrame(columns=_BAR_COLS)
+    bars = pd.concat(frames, ignore_index=True)
+    if sessions is not None:
+        bars = bars[bars["date"].isin(sessions)]
+    return bars.reset_index(drop=True)
+
+
+def market_regime(bench: pd.DataFrame, window: int = 63) -> pd.Series:
+    """'up' where SPY's trailing `window`-session return is positive, else 'down'."""
+    b = bench.drop_duplicates("date").sort_values("date").set_index("date")["close"]
+    trail = (b / b.shift(window) - 1).dropna()
+    return trail.map(lambda x: "up" if x > 0 else "down")
+
+
+def prepare_returns(panel: pd.DataFrame, horizons, lo: float = 0.01,
+                    hi: float = 0.99) -> pd.DataFrame:
+    if panel.empty:
+        for h in horizons:
+            panel[f"w_fwd_{h}"] = pd.Series(dtype="float32")
+            panel[f"mkt_{h}"] = pd.Series(dtype="float32")
+        return panel
+    for h in horizons:
+        col = f"fwd_{h}d"
+        q = panel.groupby("date")[col].quantile([lo, hi]).unstack()
+        low = panel["date"].map(q[lo])
+        high = panel["date"].map(q[hi])
+        w = panel[col].clip(lower=low, upper=high).astype("float32")
+        panel[f"w_fwd_{h}"] = w
+        panel[f"mkt_{h}"] = w.groupby(panel["date"]).transform("mean").astype("float32")
+    return panel
+
+
+def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
+                    horizons=ALL_HORIZONS, min_price: float = 5.0,
+                    min_dollar_volume: float = 1e6, chunk: int = 500) -> pd.DataFrame:
+    fwd_cols = [f"fwd_{h}d" for h in horizons]
+    keep = ["ticker", "date", *columns, *fwd_cols]
+    tickers = bars["ticker"].unique()
+    parts = []
+    for i in range(0, len(tickers), chunk):
+        b = bars[bars["ticker"].isin(tickers[i:i + chunk])]
+        p = build_panel(b)
+        if p.empty:
+            continue
+        p = add_professional(p, bench)
+        p = add_lab_signals(p, bench)
+        p = attach_forward_returns(p, horizons)
+        missing = [c for c in columns if c not in p.columns]
+        if missing:
+            raise KeyError(f"panel has no column(s) {missing}")
+        dv = (p["close"] * p["volume"])
+        dv20 = dv.groupby(p["ticker"], sort=False).transform(
+            lambda s: s.rolling(20, min_periods=15).mean())
+        universe = (p["close"] >= min_price) & (dv20 >= min_dollar_volume)
+        p = p.loc[universe, keep]
+        num = [c for c in keep if c not in ("ticker", "date")]
+        p[num] = p[num].astype("float32")
+        parts.append(p)
+    if not parts:
+        return pd.DataFrame(columns=["regime", *keep])
+    panel = pd.concat(parts, ignore_index=True)
+    panel["regime"] = panel["date"].map(market_regime(bench))
+    return prepare_returns(panel, horizons)
