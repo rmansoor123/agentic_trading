@@ -146,3 +146,27 @@ def test_splits_on_or_before_the_report_do_not_rescale():
                             ["A", "2024-01-15", 5.0]],   # ex-date == avail: already traded
                            columns=SPLIT_COLS)
     assert _split_case(earlier) == pytest.approx(0.5 / 100.0)
+
+
+def test_scheduled_reports_without_an_actual_are_not_events():
+    p = pd.DataFrame({"ticker": "A", "date": SESS, "close": 100.0, "raw_close": 100.0})
+    earn = pd.DataFrame([["A", "2024-01-15", "2023-12-31", "before", 1.2, 1.0],
+                         ["A", "2024-04-15", "2024-03-31", "before", np.nan, 1.1]],
+                        columns=EARN_COLS)
+    assert earnings_events(earn, SESS)["avail"].tolist() == ["2024-01-15"]
+    out = add_earnings_signals(p, earn, _bench()).set_index("date")
+    assert out.loc["2024-04-15", "days_since_report"] == 91
+    assert out.loc["2024-04-15", "eps_surprise"] == pytest.approx(0.2)
+
+
+def test_sentiment_starts_once_the_attention_baseline_is_covered():
+    from barstore.lab.event_signals import SENTIMENT_START, add_sentiment_signals
+    assert SENTIMENT_START == "2021-03-15"
+    sess = pd.bdate_range("2021-03-10", "2021-03-17").strftime("%Y-%m-%d").to_numpy()
+    p = pd.DataFrame({"ticker": "A", "date": sess, "close": 10.0})
+    sent = pd.DataFrame([["A", "2021-03-10", 1, 0.5]],
+                        columns=["ticker", "date", "count", "tone"])
+    out = add_sentiment_signals(p, sent, pd.DataFrame({"date": sess, "close": 1.0}),
+                                covered={"A"}).set_index("date")
+    assert np.isnan(out.loc["2021-03-12", "news_attention"])
+    assert not np.isnan(out.loc["2021-03-15", "news_attention"])

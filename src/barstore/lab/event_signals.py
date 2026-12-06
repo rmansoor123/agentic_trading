@@ -20,7 +20,8 @@ EPS on the old basis, so the weekly job refetches the earnings calendar before e
 lab run (scripts/run_weekly.sh).
 
 Sentiment before SENTIMENT_START is left NaN: the vendor covers too few names to rank
-(AAPL had news on 33 days in 2019, 352 in 2021).
+before 2021 (AAPL had news on 33 days in 2019, 352 in 2021), and news_attention needs
+67 days of covered history for its baseline.
 """
 from __future__ import annotations
 
@@ -89,7 +90,9 @@ def window_sum(keys: pd.DataFrame, events: pd.DataFrame, days: int) -> np.ndarra
 
 
 def earnings_events(earn: pd.DataFrame, sessions: np.ndarray) -> pd.DataFrame:
-    e = earn.dropna(subset=["report_date"])
+    # a row without an actual (scheduled, not yet reported, or a stale moved date) is
+    # not an event
+    e = earn.dropna(subset=["report_date", "actual"])
     if e.empty:
         return pd.DataFrame(columns=["ticker", "avail", "actual", "estimate"])
     before = e["timing"].eq("before").to_numpy()
@@ -159,7 +162,7 @@ def add_earnings_signals(p: pd.DataFrame, earn: pd.DataFrame, bench: pd.DataFram
     return p
 
 
-SENTIMENT_START = "2021-01-01"
+SENTIMENT_START = "2021-03-15"   # 2021 coverage + 67 days of attention baseline
 INSIDER_COLUMNS_OUT = ("insider_buyers_30", "insider_buyers_90", "insider_net_buy_90")
 SENTIMENT_COLUMNS_OUT = ("news_tone_7d", "news_attention")
 EVENT_COLUMNS: tuple[str, ...] = (EARNINGS_COLUMNS_OUT + INSIDER_COLUMNS_OUT
