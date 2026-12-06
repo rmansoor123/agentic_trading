@@ -13,6 +13,8 @@ echo "=== $(date) nightly start ===" >> "$LOG"
 .venv/bin/python scripts/precompute_indicators.py >> "$LOG" 2>&1
 # /market page: ETF returns + SPY attribution by sector and stock
 .venv/bin/python scripts/precompute_market_map.py >> "$LOG" 2>&1
+# idea book: score the user's own ideas at their 1/2/3/5/10-day checkpoints
+.venv/bin/python scripts/update_ideas.py          >> "$LOG" 2>&1
 # horizon-declared metrics for buckets 2-7 (setup detection + composite input)
 .venv/bin/python scripts/precompute_metrics.py    >> "$LOG" 2>&1
 # horizon-bucket leads: setup detection -> trade construction -> sizing -> gating

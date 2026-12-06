@@ -115,6 +115,12 @@ async function get<T>(path: string): Promise<T> {
   return r.json()
 }
 
+async function del<T>(path: string): Promise<T> {
+  const r = await fetch(`/api${path}`, { method: 'DELETE' })
+  if (!r.ok) throw new ApiError((await r.json().catch(() => ({}))).detail || r.statusText)
+  return r.json()
+}
+
 async function post<T>(path: string, body: unknown): Promise<T> {
   const r = await fetch(`/api${path}`, {
     method: 'POST',
@@ -495,6 +501,29 @@ export interface MarketHeatmap {
   rows: { ticker: string; label: string; group: string; rets: (number | null)[] }[]
 }
 
+// ---- idea book (/ideas) ------------------------------------------------------
+export interface IdeaBucket { name: string; sort_order: number; active: boolean }
+export interface Idea {
+  id: number
+  ticker: string
+  direction: 'long' | 'short'
+  bucket: string
+  entry_date: string
+  entered_date: string | null
+  entry_basis: 'open' | 'close'
+  note: string
+  source: string
+  entry_px: number | null
+  [k: string]: unknown          // ret_{k}d, spy_{k}d, excess_{k}d
+}
+export interface IdeaScoreRow {
+  bucket: string; checkpoint: number; n: number
+  win_rate: number | null; avg_ret: number | null; median_ret: number | null; avg_excess: number | null
+}
+export interface IdeaScorecard {
+  checkpoints: number[]; buckets: string[]; first_only: boolean; ideas: number; rows: IdeaScoreRow[]
+}
+
 export const api = {
   sectors: () => get<string[]>('/sectors'),
   criteria: () => get<Criteria>('/criteria'),
@@ -541,4 +570,11 @@ export const api = {
   marketDay: (date?: string) => get<MarketDay>('/market/day' + (date ? qs({ date }) : '')),
   marketTrend: (months: number) => get<MarketTrend>('/market/trend' + qs({ months })),
   marketHeatmap: (days: number) => get<MarketHeatmap>('/market/heatmap' + qs({ days })),
+  ideaBuckets: () => get<IdeaBucket[]>('/ideas/buckets'),
+  addIdeaBucket: (name: string) => post<IdeaBucket>('/ideas/buckets', { name }),
+  ideas: (p: { bucket?: string; direction?: string } = {}) => get<Idea[]>('/ideas' + qs(p)),
+  addIdea: (b: { ticker: string; direction: string; bucket: string; note?: string }) => post<Idea>('/ideas', b),
+  deleteIdea: (id: number) => del<{ deleted: number }>(`/ideas/${id}`),
+  ideaScorecard: (p: { first_only?: boolean; direction?: string } = {}) =>
+    get<IdeaScorecard>('/ideas/scorecard' + qs(p)),
 }

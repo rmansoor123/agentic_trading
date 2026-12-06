@@ -12,6 +12,7 @@ import Scorecard from './pages/Scorecard'
 import Paper from './pages/Paper'
 import Strategies from './pages/Strategies'
 import Market from './pages/Market'
+import Ideas from './pages/Ideas'
 
 export default function App() {
   return (
@@ -19,6 +20,7 @@ export default function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<Today />} />
+          <Route path="ideas" element={<Ideas />} />
           <Route path="market" element={<Market />} />
           <Route path="horizons" element={<Horizons />} />
           <Route path="reports" element={<Reports />} />

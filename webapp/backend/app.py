@@ -22,6 +22,7 @@ from bucket_leads_service import BucketLeadsService
 from reports_service import ReportsService
 from research_service import ResearchService
 from market_service import MarketService
+from ideas_service import IdeasService
 
 
 def create_app(data_dir: str | None = None) -> FastAPI:
@@ -34,6 +35,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     research_svc = ResearchService(data_dir)
     reports_svc = ReportsService(data_dir)
     market = MarketService(data_dir)
+    ideas_svc = IdeasService(data_dir)
     app = FastAPI(title="Agentic Trading — Web App", version="0.1.0")
 
     app.add_middleware(
@@ -239,6 +241,36 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.get("/api/market/heatmap")
     def market_heatmap(days: int | None = None):
         return market.heatmap(days)
+
+    # ---- idea book: the user's own trade ideas ------------------------------
+    @app.get("/api/ideas/buckets")
+    def ideas_buckets():
+        return ideas_svc.buckets()
+
+    @app.post("/api/ideas/buckets")
+    async def ideas_add_bucket(req: Request):
+        body = await req.json()
+        return ideas_svc.add_bucket(body.get("name", ""))
+
+    @app.get("/api/ideas/scorecard")
+    def ideas_scorecard(first_only: bool = False, direction: str | None = None):
+        return ideas_svc.scorecard(first_only=first_only, direction=direction)
+
+    @app.get("/api/ideas")
+    def ideas_list(bucket: str | None = None, direction: str | None = None,
+                   limit: int | None = None):
+        return ideas_svc.list_ideas(bucket=bucket, direction=direction, limit=limit)
+
+    @app.post("/api/ideas")
+    async def ideas_add(req: Request):
+        body = await req.json()
+        return ideas_svc.add_idea(body.get("ticker", ""), body.get("direction", ""),
+                                  body.get("bucket", ""), note=body.get("note", ""))
+
+    @app.delete("/api/ideas/{idea_id}")
+    def ideas_delete(idea_id: int):
+        ideas_svc.delete_idea(idea_id)
+        return {"deleted": idea_id}
 
     # ---- real-time intraday leads (sub-project 10) ----------------------
     @app.post("/api/intraday/start")

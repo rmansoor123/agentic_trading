@@ -10,6 +10,7 @@ dependencies = [
     "pandas-market-calendars>=4.4",
     "requests>=2.32",
     "pyyaml>=6.0",
+    "openpyxl>=3.1",          # Excel import of the idea book (scripts/import_opportunity_list.py)
 ]
 
 [project.optional-dependencies]
