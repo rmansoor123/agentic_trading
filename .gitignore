@@ -22,3 +22,4 @@ scripts/nightly.stderr.log
 scripts/weekly.log
 scripts/weekly.stdout.log
 scripts/weekly.stderr.log
+scripts/backfill_events.log
