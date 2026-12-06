@@ -1,0 +1,129 @@
+# scripts/precompute_lab_leads.py
+"""Nightly: long and short leads per bucket from the lab's validated signals.
+
+Reads data/lab/results.parquet (the weekly lab run), computes TODAY's value of every live
+signal with the lab's own panel builder on the last ~320 sessions (the same code the lab
+tested — no second implementation), scores and constructs leads (barstore.lab.lab_leads)
+and writes data/lab_leads.parquet. No API calls.
+
+    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_lab_leads.py
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+
+import numpy as np
+import pandas as pd
+import yaml
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from barstore import sessions                                      # noqa: E402
+from barstore.events.tables import EventStore                     # noqa: E402
+from barstore.lab.catalog import TABLE_FAMILY                     # noqa: E402
+from barstore.lab.event_signals import load_event_tables          # noqa: E402
+from barstore.lab.lab_leads import LAB_LEAD_COLUMNS, build_lab_leads  # noqa: E402
+from barstore.lab.live import lab_version, latest_run_date, live_signals  # noqa: E402
+from barstore.lab.panel import build_lab_panel, load_adjusted_bars, load_benchmark  # noqa: E402
+from barstore.leads import RiskBudget                              # noqa: E402
+from barstore.store.barstore import BarStore                       # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MIN_PRICE = 5.0
+MIN_DOLLAR_VOLUME = 1e6
+MIN_NAMES = 20
+SESSIONS_BACK = 320          # build_panel needs 260 bars; 252-day metrics need a year
+EVENT_FAMILIES = set(TABLE_FAMILY.values())
+
+
+def _config() -> dict:
+    with open(os.path.join(ROOT, "config.yaml")) as f:
+        return (yaml.safe_load(f) or {}).get("leads", {}) or {}
+
+
+def _write(df: pd.DataFrame, data_dir: str) -> None:
+    path = os.path.join(data_dir, "lab_leads.parquet")
+    df.to_parquet(path + ".tmp", index=False)
+    os.replace(path + ".tmp", path)
+
+
+def today_frame(store, data_dir: str, columns: list[str], events,
+                sessions_back: int = SESSIONS_BACK) -> tuple[str, pd.DataFrame]:
+    bars_all = store._read_table("bars")
+    cov = sessions.session_coverage(bars_all)
+    del bars_all
+    days = sorted(cov[cov >= sessions.MIN_COVERAGE].index.tolist())
+    as_of, start = days[-1], days[max(0, len(days) - sessions_back)]
+    secs = store._read_table("securities")
+    common = secs[secs["type"] == "common"]
+    tickers = sorted(t for t in store._ensure_bars_index() if t in set(common["ticker"]))
+    bars = load_adjusted_bars(store, tickers, start, as_of, sessions=set(days))
+    bench = load_benchmark(store, start, as_of, sessions=set(days))
+    cols = sorted(set(columns) | {"atr_pct", "close", "log_dollar_volume"})
+    panel = build_lab_panel(bars, bench, cols, horizons=(1,), min_price=MIN_PRICE,
+                            min_dollar_volume=MIN_DOLLAR_VOLUME, keep_from=as_of,
+                            events=events)
+    today = panel[panel["date"] == as_of].copy()
+    meta = common.set_index("ticker")[["sector", "market_cap"]]
+    today = today.join(meta, on="ticker")
+    today["dollar_volume"] = np.exp(today["log_dollar_volume"].astype("float64"))
+    return as_of, today.reset_index(drop=True)
+
+
+def run(data_dir: str, progress=print) -> pd.DataFrame:
+    t0 = time.time()
+    lab_dir = os.path.join(data_dir, "lab")
+    res_path = os.path.join(lab_dir, "results.parquet")
+    if not os.path.exists(res_path):
+        progress("no lab results — run scripts/run_signal_lab.py first")
+        empty = pd.DataFrame(columns=LAB_LEAD_COLUMNS)
+        _write(empty, data_dir)
+        return empty
+    results = pd.read_parquet(res_path)
+    live = live_signals(results)
+    complete = {TABLE_FAMILY[t] for t in EventStore(data_dir).complete() if t in TABLE_FAMILY}
+    for key, sigs in live.items():
+        dropped = [s.name for s in sigs if s.family in EVENT_FAMILIES and s.family not in complete]
+        if dropped:
+            progress(f"bucket {key[0]} {key[1]}: skipping {dropped} (event backfill incomplete)")
+        live[key] = [s for s in sigs if s.name not in dropped]
+    columns = sorted({s.column for sigs in live.values() for s in sigs})
+    if not columns:
+        progress("no live signals — writing an empty lead file")
+        empty = pd.DataFrame(columns=LAB_LEAD_COLUMNS)
+        _write(empty, data_dir)
+        return empty
+    needs_events = any(s.family in EVENT_FAMILIES for sigs in live.values() for s in sigs)
+    events = load_event_tables(data_dir) if needs_events else None
+    store = BarStore(data_dir)
+    as_of, today = today_frame(store, data_dir, columns, events)
+    cfg = _config()
+    risk = cfg.get("risk", {}) or {}
+    budget = RiskBudget(equity=risk.get("account_equity"),
+                        risk_per_trade_pct=risk.get("risk_per_trade_pct", 0.01),
+                        max_position_pct=risk.get("max_position_pct", 0.20),
+                        max_positions=risk.get("max_positions", 10),
+                        max_per_sector=risk.get("max_per_sector", 3))
+    lab_cfg = cfg.get("lab", {}) or {}
+    levels = {int(k): tuple(v) for k, v in (lab_cfg.get("levels") or {}).items()}
+    version = lab_version(results, latest_run_date(lab_dir))
+    leads = build_lab_leads(today, live, as_of, version, budget,
+                            top_n=int(lab_cfg.get("top_n", 20)), levels=levels or None,
+                            min_names=MIN_NAMES)
+    _write(leads, data_dir)
+    counts = leads.groupby(["bucket", "side"]).size().to_dict() if not leads.empty else {}
+    progress(f"lab leads {as_of} ({version}): {counts or 'none'} "
+             f"from {len(today):,} gated tickers in {time.time() - t0:.0f}s")
+    return leads
+
+
+def main() -> int:
+    data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
+    run(data_dir)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

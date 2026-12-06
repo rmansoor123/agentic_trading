@@ -68,6 +68,10 @@ scoring:
 # Horizon-bucket leads (setup detection -> trade construction -> sizing -> gating).
 leads:
   top_n: 25
+  lab:
+    top_n: 20              # leads per bucket and side, from validated signals (spec section 3)
+    # levels: {2: [1.0, 3.0]}   # optional per-bucket [stop_atr, reward_atr]; default =
+    #                           # horizon stop_atr[0] and stop_atr[1] * 2 (as composites)
   risk:
     # Set account_equity to size leads. Left null, leads still carry entry/stop/target
     # and R:R but no share count — an invented account size would be worse than none.
