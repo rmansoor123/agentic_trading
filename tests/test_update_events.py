@@ -71,7 +71,8 @@ def test_sentiment_caps_calls_and_batches(tmp_path):
 
 
 def test_nightly_runs_update_events_after_the_daily_update():
-    sh = open(os.path.join(os.path.dirname(ue.__file__), "run_nightly.sh")).read()
+    with open(os.path.join(os.path.dirname(ue.__file__), "run_nightly.sh")) as f:
+        sh = f.read()
     assert "scripts/update_events.py" in sh
     assert sh.index("update_daily.py") < sh.index("update_events.py") \
         < sh.index("precompute_leads.py")
