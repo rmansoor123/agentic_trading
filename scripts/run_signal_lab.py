@@ -22,7 +22,7 @@ from barstore import sessions                                    # noqa: E402
 from barstore.lab.catalog import default_registry               # noqa: E402
 from barstore.lab.evaluate import evaluate_all                  # noqa: E402
 from barstore.lab.panel import (benchmark_forward_returns, build_lab_panel,  # noqa: E402
-                                load_adjusted_bars)
+                                load_adjusted_bars, load_benchmark)
 from barstore.lab.registry import ALL_HORIZONS                  # noqa: E402
 from barstore.lab.report import (append_status_log, render_summary,  # noqa: E402
                                  save_run, status_changes)
@@ -40,6 +40,7 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None,
     lab_dir = out_dir or os.path.join(data_dir, "lab")
     bars_all = store._read_table("bars")
     cov = sessions.session_coverage(bars_all)
+    del bars_all
     days = sorted(cov[cov >= sessions.MIN_COVERAGE].index.tolist())
     end = days[-1]
     n_eval = int(years * 252)
@@ -53,13 +54,13 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None,
         tickers = tickers[:limit]
     progress(f"loading adjusted bars for {len(tickers)} tickers {load_start}..{end}")
     bars = load_adjusted_bars(store, tickers, load_start, end, sessions=set(days))
-    bench = store.benchmark(load_start, end, as_of=end)
+    bench = load_benchmark(store, load_start, end, sessions=set(days))
 
     reg = default_registry()
     progress(f"building panel ({len(bars):,} bars)")
     panel = build_lab_panel(bars, bench, reg.columns(), min_price=min_price,
-                            min_dollar_volume=min_dollar_volume)
-    panel = panel[panel["date"] >= eval_start].reset_index(drop=True)
+                            min_dollar_volume=min_dollar_volume, keep_from=eval_start)
+    del bars                              # cut peak memory before evaluation
     progress(f"panel: {len(panel):,} ticker-days, {panel['date'].nunique():,} dates "
              f"({time.time() - t0:.0f}s)")
 

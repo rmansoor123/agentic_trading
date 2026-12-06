@@ -42,6 +42,16 @@ def load_adjusted_bars(store, tickers, start: str, end: str,
     return bars.reset_index(drop=True)
 
 
+def load_benchmark(store, start: str, end: str,
+                   sessions: set[str] | None = None) -> pd.DataFrame:
+    """Adjusted SPY as of `end`, restricted to trading sessions when given — the same
+    session filter as the stock bars, so regime and SPY returns use the same calendar."""
+    bench = store.benchmark(start, end, as_of=end)
+    if sessions is not None and not bench.empty:
+        bench = bench[bench["date"].isin(sessions)].reset_index(drop=True)
+    return bench
+
+
 def gate_inputs(p: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     """(price, 20-day mean dollar volume) the universe gate reads — both RAW, as traded."""
     return p["raw_close"], raw_dollar_volume_20(p)
@@ -82,7 +92,11 @@ def prepare_returns(panel: pd.DataFrame, horizons, lo: float = 0.01,
 
 def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
                     horizons=ALL_HORIZONS, min_price: float = 5.0,
-                    min_dollar_volume: float = 1e6, chunk: int = 500) -> pd.DataFrame:
+                    min_dollar_volume: float = 1e6, chunk: int = 500,
+                    keep_from: str | None = None) -> pd.DataFrame:
+    """`keep_from`: drop rows dated before it (the warm-up) chunk by chunk, so the full
+    pre-trim panel is never held. Signals and forward returns are computed per ticker
+    first and winsorising is per date, so this equals trimming the finished panel."""
     fwd_cols = [f"fwd_{h}d" for h in horizons]
     keep = ["ticker", "date", *columns, *fwd_cols]
     tickers = bars["ticker"].unique()
@@ -100,6 +114,8 @@ def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
             raise KeyError(f"panel has no column(s) {missing}")
         price, dv20 = gate_inputs(p)
         universe = (price >= min_price) & (dv20 >= min_dollar_volume)
+        if keep_from is not None:
+            universe &= p["date"] >= keep_from
         p = p.loc[universe, keep]
         num = [c for c in keep if c not in ("ticker", "date")]
         p[num] = p[num].astype("float32")

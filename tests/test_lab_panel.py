@@ -3,7 +3,8 @@ import pandas as pd
 import pytest
 
 from barstore.lab.catalog import default_registry
-from barstore.lab.panel import (benchmark_forward_returns, build_lab_panel, gate_inputs, load_adjusted_bars,
+from barstore.lab.panel import (benchmark_forward_returns, build_lab_panel, gate_inputs,
+                                load_benchmark, load_adjusted_bars,
                                 market_regime, prepare_returns)
 from barstore.store.barstore import BarStore
 from demo_data import DEMO_TICKERS, generate_demo_store
@@ -135,3 +136,26 @@ def test_benchmark_forward_returns_enter_next_open_exit_h_closes_later():
     assert f.loc[dates[0], 1] == pytest.approx(11.5 / 11 - 1)
     assert f.loc[dates[0], 3] == pytest.approx(13.5 / 11 - 1)
     assert np.isnan(f.loc[dates[3], 3]) and np.isnan(f.loc[dates[5], 1])
+
+
+def test_load_benchmark_keeps_trading_sessions_only(tmp_path):
+    generate_demo_store(str(tmp_path), seed=11, years=1)
+    store = BarStore(str(tmp_path))
+    end = store.store_meta()["history_range"].split("..")[1]
+    full = store.benchmark("0000-01-01", end, as_of=end)
+    days = set(full["date"].iloc[::2])                    # pretend every other day closed
+    b = load_benchmark(store, "0000-01-01", end, sessions=days)
+    assert set(b["date"]) == days
+    assert len(load_benchmark(store, "0000-01-01", end)) == len(full)
+
+
+def test_keep_from_matches_trimming_the_full_panel(demo):
+    bars, bench = demo[:2]
+    cols = ["ret_1d", "log_dollar_volume"]
+    full = build_lab_panel(bars, bench, cols, horizons=(1, 5), min_price=1.0,
+                           min_dollar_volume=0.0)
+    cut = sorted(full["date"].unique())[200]
+    trimmed = full[full["date"] >= cut].reset_index(drop=True)
+    kept = build_lab_panel(bars, bench, cols, horizons=(1, 5), min_price=1.0,
+                           min_dollar_volume=0.0, keep_from=cut)
+    pd.testing.assert_frame_equal(kept, trimmed[kept.columns])
