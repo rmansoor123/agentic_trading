@@ -1,5 +1,6 @@
-"""The Phase-1 signal catalog: every price/volume metric the panel produces, plus the
-new lottery and liquidity signals, each with a declared orientation and the reason.
+"""The signal catalog: Phase-1 price/volume, lottery and liquidity signals (`default_registry`),
+plus Phase-2 earnings, insider and sentiment signals (`full_registry`), each with a declared
+orientation and the reason.
 
 Exact duplicates are left out (dist_52w_high is drawdown_from_high under another name).
 Near-duplicates stay in: the redundancy step keeps the stronger of any two passing
@@ -59,5 +60,49 @@ def default_registry() -> Registry:
         reg.register(Signal(name=up, family="price_volume", orientation=1, column=column,
                             rationale=why + " (higher is better)"))
         reg.register(Signal(name=down, family="price_volume", orientation=-1, column=column,
+                            rationale=why + " (lower is better)"))
+    return reg
+
+
+# Phase 2 — event signals (columns from barstore.lab.event_signals)
+_EVENT_ONE_WAY = [
+    ("earnings_surprise", "eps_surprise", 1, "earnings",
+     "post-earnings drift (Bernard & Thomas 1989)"),
+    ("earnings_surprise_vs_price", "eps_surprise_price", 1, "earnings",
+     "surprise scaled by price (SUE variant)"),
+    ("earnings_reaction", "earnings_reaction", 1, "earnings",
+     "announcement-return drift (Chan, Jegadeesh & Lakonishok 1996)"),
+    ("insider_buying_30d", "insider_buyers_30", 1, "insider",
+     "insider purchases predict returns (Lakonishok & Lee 2001)"),
+    ("insider_buying_90d", "insider_buyers_90", 1, "insider", "clustered insider buying"),
+    ("insider_net_buying", "insider_net_buy_90", 1, "insider",
+     "net open-market purchases vs trading volume"),
+]
+# column -> (name if +1, name if -1, family, rationale)
+_EVENT_BOTH_WAYS = {
+    "days_since_report": ("late_in_quarter", "fresh_report", "earnings",
+                          "earnings-announcement premium (Frazzini & Lamont 2007) vs "
+                          "fresh-news drift"),
+    "news_tone_7d": ("tone_continuation", "tone_reversal", "sentiment",
+                     "news tone: underreaction (Tetlock 2007) or overreaction"),
+    "news_attention": ("attention_continuation", "attention_reversal", "sentiment",
+                       "attention spike: momentum or attention-driven overpricing "
+                       "(Barber & Odean 2008)"),
+}
+EVENT_SIGNAL_NAMES: tuple[str, ...] = (
+    tuple(n for n, *_ in _EVENT_ONE_WAY)
+    + tuple(x for up, down, *_ in _EVENT_BOTH_WAYS.values() for x in (up, down)))
+
+
+def full_registry() -> Registry:
+    """Phase-1 signals plus the Phase-2 event signals."""
+    reg = default_registry()
+    for name, column, orientation, family, why in _EVENT_ONE_WAY:
+        reg.register(Signal(name=name, family=family, orientation=orientation,
+                            column=column, rationale=why))
+    for column, (up, down, family, why) in _EVENT_BOTH_WAYS.items():
+        reg.register(Signal(name=up, family=family, orientation=1, column=column,
+                            rationale=why + " (higher is better)"))
+        reg.register(Signal(name=down, family=family, orientation=-1, column=column,
                             rationale=why + " (lower is better)"))
     return reg
