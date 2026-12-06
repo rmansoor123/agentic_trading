@@ -84,7 +84,7 @@ def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
         p[num] = p[num].astype("float32")
         parts.append(p)
     if not parts:
-        return pd.DataFrame(columns=["regime", *keep])
+        return prepare_returns(pd.DataFrame(columns=["regime", *keep]), horizons)
     panel = pd.concat(parts, ignore_index=True)
     panel["regime"] = panel["date"].map(market_regime(bench))
     return prepare_returns(panel, horizons)

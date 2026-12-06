@@ -35,14 +35,27 @@ def test_market_regime_marks_trailing_63_day_direction():
 
 
 def test_prepare_returns_winsorises_and_takes_the_universe_mean():
-    dates = ["2024-01-02"] * 200
-    fwd = np.linspace(-0.5, 0.5, 200)
-    p = pd.DataFrame({"date": dates, "ticker": [f"T{i}" for i in range(200)], "fwd_1d": fwd})
+    fa = np.r_[np.linspace(0, 0.1, 200), 5.0]
+    fb = np.linspace(-0.3, 0.05, 150) ** 3
+    p = pd.DataFrame({
+        "date": ["2024-01-02"] * len(fa) + ["2024-01-03"] * len(fb),
+        "ticker": [f"T{i}" for i in range(len(fa) + len(fb))],
+        "fwd_1d": np.r_[fa, fb]})
     out = prepare_returns(p, horizons=(1,))
-    w = out["w_fwd_1"]
-    assert w.min() == pytest.approx(np.quantile(fwd, 0.01))
-    assert w.max() == pytest.approx(np.quantile(fwd, 0.99))
-    assert out["mkt_1"].iloc[0] == pytest.approx(w.mean(), abs=1e-6)
+    a = out[out["date"] == "2024-01-02"]
+    b = out[out["date"] == "2024-01-03"]
+    # outlier clipped to the date's 99th percentile
+    assert a["w_fwd_1"].max() == pytest.approx(np.quantile(fa, 0.99), rel=1e-5)
+    assert a["w_fwd_1"].min() == pytest.approx(np.quantile(fa, 0.01), abs=1e-6)
+    assert b["w_fwd_1"].max() == pytest.approx(np.quantile(fb, 0.99), rel=1e-5)
+    assert b["w_fwd_1"].min() == pytest.approx(np.quantile(fb, 0.01), rel=1e-5)
+    # mkt_1 is the per-date mean of that date's winsorised values
+    ma, mb = a["mkt_1"].iloc[0], b["mkt_1"].iloc[0]
+    assert (a["mkt_1"] == ma).all() and (b["mkt_1"] == mb).all()
+    assert ma == pytest.approx(a["w_fwd_1"].astype("float64").mean(), rel=1e-5)
+    assert mb == pytest.approx(b["w_fwd_1"].astype("float64").mean(), rel=1e-5)
+    assert ma != pytest.approx(mb, rel=1e-3)
+    assert ma != pytest.approx(fa.mean(), rel=1e-3)  # not the raw mean
 
 
 def test_build_lab_panel_has_every_catalog_column_and_universe_rows_only(demo):
