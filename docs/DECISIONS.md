@@ -931,3 +931,28 @@ backfill (scheduled after the 2026-12-07 nightly).
 **Consequences:** the short lists for buckets 2-3 gain a second, non-price family (earnings),
 which matters for Phase 3's family cap. Long-side leads still have no validated signal.
 Insider and sentiment verdicts are provisional until the all-company backfill completes.
+
+---
+
+## 2026-12-06 — Lab leads live on the Horizons page; legacy setups journaled only
+
+From the next nightly, the Horizons page shows leads built only from signals that passed the
+signal lab's bar (`scripts/precompute_lab_leads.py` → `data/lab_leads.parquet`). First build
+(as of 2026-12-03, lab `2026-12-03:c66af6cb`): 20 short leads each in buckets 2, 3 and 4;
+no long leads and nothing in buckets 5-7 ("No validated signal yet"). Runtime 167 s.
+
+**How a lead is chosen:** each live signal's oriented percentile across the day's gated universe
+(the lab's own panel code and gate, 20-name floor), mirrored for shorts; averaged within
+family, then across families (family cap — the four reversal windows count once); tickers
+missing more than half the signals skipped; one per ticker, max 3 per sector, top 20; stop and
+target from the bucket's ATR bands, mirrored for shorts; hold = the bucket's lab horizon.
+
+**Ledger:** lab leads are journaled beside legacy leads (`source`, `lab_version`, `hold_bars`,
+`signals`). Outcomes are in the trade's direction; `fwd_hold`/`excess_hold` record the
+stop-free return at the lab's horizon (the number the lab validated). Trades are simulated on
+split-adjusted bars with levels rebased by later splits; horizon returns use total-return bars.
+Fixed while building: short P&L was `entry/exit - 1` (overstated short wins; dormant because
+every earlier lead was long).
+
+The first build was NOT journaled: its data date (Dec 3) is before Friday's session, which has
+already traded. The first journaled lab leads are the next nightly's, published before the open.
