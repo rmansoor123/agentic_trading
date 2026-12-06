@@ -151,3 +151,27 @@ def test_sentiment_flushes_on_exception(tmp_path):
     # First 20 tickers should be marked covered (2 batches of 10)
     assert es.covered("sentiment") == set([f"T{i}" for i in range(20)])
     assert len(es.read("sentiment")) > 0
+
+
+class _UsageCounter:
+    def __init__(self):
+        self.reads = 0
+
+    def api_usage(self):
+        self.reads += 1
+        return 0, 1_000_000
+
+
+def test_budget_rechecks_usage_by_calls_spent_not_requests():
+    a = _UsageCounter()
+    b = bf.Budget(a, reserve=0)
+    for _ in range(150):                 # 150 one-call requests: under 1,000 calls
+        assert b.spend(1)
+    assert a.reads == 1
+    a2 = _UsageCounter()
+    b2 = bf.Budget(a2, reserve=0, recheck_calls=1000)
+    for _ in range(100):                 # 100 ten-call requests = 1,000 calls
+        assert b2.spend(10)
+    assert a2.reads == 1
+    assert b2.spend(10)                  # the next request re-reads the account's usage
+    assert a2.reads == 2

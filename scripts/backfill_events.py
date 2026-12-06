@@ -41,10 +41,11 @@ INSIDER_LIMIT = 1000
 
 class Budget:
     """Spends API calls only while today's usage stays below limit - reserve. Re-reads
-    the account's usage every `recheck_every` requests, so other jobs are accounted for."""
+    the account's usage after every `recheck_calls` calls spent, so other jobs are
+    accounted for."""
 
-    def __init__(self, adapter, reserve: int, recheck_every: int = 100):
-        self.adapter, self.reserve, self.recheck_every = adapter, reserve, recheck_every
+    def __init__(self, adapter, reserve: int, recheck_calls: int = 1000):
+        self.adapter, self.reserve, self.recheck_calls = adapter, reserve, recheck_calls
         self._refresh()
 
     def _refresh(self) -> None:
@@ -53,12 +54,12 @@ class Budget:
         self._since = 0
 
     def spend(self, cost: int) -> bool:
-        if self._since >= self.recheck_every:
+        if self._since >= self.recheck_calls:
             self._refresh()
         if self.left < cost:
             return False
         self.left -= cost
-        self._since += 1
+        self._since += cost
         return True
 
 
