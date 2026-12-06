@@ -160,11 +160,11 @@ def simulate_trade(bars: pd.DataFrame, as_of: str, entry_ref: float,
         hit_stop = lo <= stop if long else hi >= stop
         hit_target = hi >= target if long else lo <= target
         if hit_stop:                       # checked first — see docstring
-            ret = (stop / entry - 1.0) if long else (entry / stop - 1.0)
+            ret = (stop / entry - 1.0) if long else (1.0 - stop / entry)
             return TradeResult("stop", stop, i + 1, ret,
                                (ret * entry / risk) if risk else None)
         if hit_target:
-            ret = (target / entry - 1.0) if long else (entry / target - 1.0)
+            ret = (target / entry - 1.0) if long else (1.0 - target / entry)
             return TradeResult("target", target, i + 1, ret,
                                (ret * entry / risk) if risk else None)
 
@@ -172,7 +172,7 @@ def simulate_trade(bars: pd.DataFrame, as_of: str, entry_ref: float,
     if n < max_bars:                       # not enough history yet — still running
         return TradeResult("open", None, n, None, None)
     exit_px = float(fut.iloc[n - 1]["close"])
-    ret = (exit_px / entry - 1.0) if long else (entry / exit_px - 1.0)
+    ret = (exit_px / entry - 1.0) if long else (1.0 - exit_px / entry)
     return TradeResult("horizon", exit_px, n, ret,
                        (ret * entry / risk) if risk else None)
 
@@ -196,8 +196,10 @@ def evaluate(journal: pd.DataFrame, bars_by_ticker: dict,
             continue
         bench_h = (horizon_returns(benchmark, r["as_of"], grid)
                    if benchmark is not None and not benchmark.empty else {})
-        direction = str(r.get("direction") or "long").lower()
-        sign = -1.0 if direction in ("short", "sell") else 1.0
+        raw_dir = r.get("direction")
+        is_short = (isinstance(raw_dir, str) and raw_dir.lower() in ("short", "sell"))
+        direction = "short" if is_short else "long"
+        sign = -1.0 if is_short else 1.0
         hb = r.get("hold_bars")
         hold = int(hb) if hb is not None and pd.notna(hb) and hb > 0 else max_bars
         trade = simulate_trade(bars, r["as_of"], r["entry"], r["stop"], r["target"],

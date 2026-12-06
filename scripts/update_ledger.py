@@ -56,9 +56,12 @@ def main() -> int:
     parts = []
     for path, source in ((legacy_path, "legacy"), (lab_path, "lab")):
         if os.path.exists(path):
-            parts.append(journal_leads(pd.read_parquet(path), journaled_at=today,
-                                       code_version=version, source=source))
-    fresh = pd.concat(parts, ignore_index=True)
+            part = journal_leads(pd.read_parquet(path), journaled_at=today,
+                                 code_version=version, source=source)
+            if not part.empty:
+                parts.append(part)
+    fresh = (pd.concat(parts, ignore_index=True) if parts
+             else pd.DataFrame(columns=JOURNAL_COLUMNS))
 
     # Idempotent: re-running on the same as_of must not duplicate rows, since the
     # nightly may run more than once and a duplicated lead would double-count in every
@@ -92,7 +95,7 @@ def main() -> int:
 
     if closed == 0:
         print("\nNo closed trades yet. Expectancy needs leads whose stop, target or")
-        print("63-bar horizon has been reached — the first will close within days.")
+        print("holding horizon (63 bars for legacy leads) has been reached — the first will close within days.")
         print(f"\ndone in {time.time() - t0:.0f}s")
         return 0
 

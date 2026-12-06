@@ -68,3 +68,51 @@ def test_decay_groups_by_any_column():
                       **{f"fwd_{h}d": [0.01, -0.01] for h in (1, 3, 5, 10, 21, 63)}})
     d = decay_by_horizon(o, by="book")
     assert set(d["book"]) == {"lab:b2:short", "legacy:b2:long"}
+
+
+from barstore.ledger import simulate_trade  # noqa: E402
+
+
+def _short_bars(path):
+    return _bars(path)
+
+
+def test_short_stop_is_minus_one_r():
+    # entry 100 (open of 01-02), stop 103: bar 2 trades up through it
+    b = _short_bars([100, 100, 104, 104, 104])
+    t = simulate_trade(b, "2024-01-01", 100.0, 103.0, 91.0, "short", 5)
+    assert t.exit_reason == "stop"
+    assert t.r_multiple == pytest.approx(-1.0)
+    assert t.realized_return == pytest.approx(1 - 103 / 100)
+
+
+def test_short_target_is_rr_r():
+    b = _short_bars([100, 100, 90, 90, 90])
+    t = simulate_trade(b, "2024-01-01", 100.0, 103.0, 91.0, "short", 5)
+    assert t.exit_reason == "target"
+    assert t.r_multiple == pytest.approx(3.0)
+
+
+def test_short_horizon_realized_return():
+    b = _short_bars([100, 100, 98, 96, 96])
+    t = simulate_trade(b, "2024-01-01", 100.0, 103.0, 91.0, "short", 3)
+    assert t.exit_reason == "horizon"
+    assert t.realized_return == pytest.approx(1 - 96 / 100)
+
+
+def test_long_stop_and_target_unchanged():
+    t = simulate_trade(_bars([100, 100, 96, 96]), "2024-01-01", 100.0, 97.0, 109.0, "long", 3)
+    assert t.exit_reason == "stop" and t.r_multiple == pytest.approx(-1.0)
+    t = simulate_trade(_bars([100, 100, 110, 110]), "2024-01-01", 100.0, 97.0, 109.0, "long", 3)
+    assert t.exit_reason == "target" and t.r_multiple == pytest.approx(3.0)
+
+
+def test_short_evaluate_exact_realized_return_and_nan_direction_is_long():
+    closes = [100, 98, 96, 95, 94, 94] + [94] * 70
+    j = journal_leads(_lead("short", "lab", 2, 103.0, 91.0), "2024-01-02")
+    r = evaluate(j, {"A": _bars(closes)}).iloc[0]
+    assert r["realized_return"] == pytest.approx(1 - 96 / 100)
+    assert r["r_multiple"] == pytest.approx(4 / 3)
+    j2 = journal_leads(_lead("long", "lab", 2, 97.0, 109.0), "2024-01-02")
+    j2["direction"] = np.nan
+    assert evaluate(j2, {"A": _bars(closes)}).iloc[0]["direction"] == "long"
