@@ -3,8 +3,8 @@ import pandas as pd
 import pytest
 
 from barstore.lab.catalog import default_registry
-from barstore.lab.panel import (build_lab_panel, load_adjusted_bars, market_regime,
-                                prepare_returns)
+from barstore.lab.panel import (build_lab_panel, gate_inputs, load_adjusted_bars,
+                                market_regime, prepare_returns)
 from barstore.store.barstore import BarStore
 from demo_data import DEMO_TICKERS, generate_demo_store
 
@@ -17,12 +17,15 @@ def demo(tmp_path_factory):
     end = store.store_meta()["history_range"].split("..")[1]
     bars = load_adjusted_bars(store, DEMO_TICKERS, "0000-01-01", end)
     bench = store.benchmark("0000-01-01", end, as_of=end)
-    return bars, bench
+    raw = store.history("NVDA", "0000-01-01", end, as_of=end, adjusted=False)
+    split = store.corporate_actions("NVDA", end)["ex_date"].iloc[0]
+    return bars, bench, raw, split
 
 
 def test_load_adjusted_bars_shape_and_session_filter(demo):
-    bars, _ = demo
-    assert list(bars.columns) == ["ticker", "date", "open", "high", "low", "close", "volume"]
+    bars = demo[0]
+    assert list(bars.columns) == ["ticker", "date", "open", "high", "low", "close", "volume",
+                                  "raw_close"]
     assert set(bars["ticker"]) == set(DEMO_TICKERS)
 
 
@@ -59,7 +62,7 @@ def test_prepare_returns_winsorises_and_takes_the_universe_mean():
 
 
 def test_build_lab_panel_has_every_catalog_column_and_universe_rows_only(demo):
-    bars, bench = demo
+    bars, bench = demo[:2]
     cols = default_registry().columns()
     panel = build_lab_panel(bars, bench, cols, horizons=(1, 5), min_price=1.0,
                             min_dollar_volume=0.0, chunk=4)
@@ -78,7 +81,47 @@ def test_build_lab_panel_has_every_catalog_column_and_universe_rows_only(demo):
 
 
 def test_build_lab_panel_applies_the_universe_gate(demo):
-    bars, bench = demo
+    bars, bench = demo[:2]
     panel = build_lab_panel(bars, bench, ["atr_pct"], horizons=(1,), min_price=1e9,
                             min_dollar_volume=0.0)
     assert panel.empty
+
+
+def test_raw_close_is_carried_alongside_adjusted_prices(demo):
+    bars, _, raw, split = demo
+    nv = bars[bars["ticker"] == "NVDA"].set_index("date")
+    r = raw.set_index("date")
+    pre = nv.index < split
+    # adjusted close knows the later 2:1 split; raw_close is what traded that day
+    assert nv.loc[pre, "close"].to_numpy() == pytest.approx(0.5 * r.loc[pre, "close"].to_numpy())
+    assert nv["raw_close"].to_numpy() == pytest.approx(r["close"].to_numpy())
+
+
+def test_gate_uses_raw_price_and_raw_dollar_volume_before_a_split(demo):
+    bars, _, raw, split = demo
+    nv = bars[bars["ticker"] == "NVDA"].sort_values("date").reset_index(drop=True)
+    price, dv20 = gate_inputs(nv)
+    r = raw.sort_values("date").reset_index(drop=True)
+    raw_dv20 = (r["close"] * r["volume"]).rolling(20, min_periods=15).mean()
+    pre = (nv["date"] < split).to_numpy()
+    assert price[pre].to_numpy() == pytest.approx(r.loc[pre, "close"].to_numpy())
+    assert dv20[pre].dropna().to_numpy() == pytest.approx(raw_dv20[pre].dropna().to_numpy())
+    adj_dv20 = (nv["close"] * nv["volume"]).rolling(20, min_periods=15).mean()
+    assert not np.allclose(dv20[pre].dropna(), adj_dv20[pre].dropna())
+
+
+def test_build_lab_panel_gates_on_raw_price_and_logs_raw_dollar_volume(demo):
+    bars, bench, raw, split = demo
+    r = raw.set_index("date")
+    pre_raw = r.loc[r.index < split, "close"]
+    cut = float(pre_raw.median())      # adjusted pre-split prices are all half of raw
+    panel = build_lab_panel(bars, bench, ["log_dollar_volume"], horizons=(1,),
+                            min_price=cut, min_dollar_volume=0.0)
+    nv = panel[panel["ticker"] == "NVDA"].set_index("date")
+    kept_pre = nv.index[nv.index < split]
+    assert len(kept_pre) > 0
+    assert (r.loc[kept_pre, "close"] >= cut).all()
+    assert (0.5 * r.loc[kept_pre, "close"] < cut).any()   # an adjusted gate would drop these
+    raw_dv20 = (r["close"] * r["volume"]).rolling(20, min_periods=15).mean()
+    d = kept_pre[-1]
+    assert nv.loc[d, "log_dollar_volume"] == pytest.approx(np.log(raw_dv20.loc[d]), rel=1e-5)

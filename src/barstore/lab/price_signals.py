@@ -8,7 +8,9 @@ underperforming, which makes them short candidates:
     explain, annualised (Ang, Hodrick, Xing & Zhang 2006).
   * skew_63: skewness of daily returns (Boyer, Mitton & Vorkink 2010).
 Liquidity family:
-  * log_dollar_volume: log of 20-day mean close x volume. Measured ICIR -0.49
+  * log_dollar_volume: log of the 20-day mean RAW close x RAW volume (as traded —
+    adjusted prices would know about later splits). Zero-volume days count as zero
+    dollar volume; a window that is all zeros gives NaN, not log(0). Measured ICIR -0.49
     (docs/DECISIONS.md, 2026-09-08) — the illiquidity premium.
 """
 from __future__ import annotations
@@ -19,6 +21,14 @@ import pandas as pd
 from barstore.calibration import _roll
 
 _TD = 252
+
+
+def raw_dollar_volume_20(df: pd.DataFrame) -> pd.Series:
+    """20-day mean of raw close x raw volume per ticker (>= 15 sessions); zero-volume
+    days count as zero. Needs the `raw_close` column."""
+    dv = (df["raw_close"].astype("float64") * df["volume"].astype("float64"))
+    return dv.groupby(df["ticker"], sort=False).transform(
+        lambda s: s.rolling(20, min_periods=15).mean())
 
 
 def add_lab_signals(df: pd.DataFrame, bench: pd.DataFrame) -> pd.DataFrame:
@@ -51,7 +61,7 @@ def add_lab_signals(df: pd.DataFrame, bench: pd.DataFrame) -> pd.DataFrame:
     resid = (var_r - beta * cov).clip(lower=0)          # var_r - beta^2 var_m
     df["ivol_63"] = np.sqrt(resid * _TD)
 
-    df["_dv"] = (df["close"] * df["volume"]).replace(0, np.nan)
-    df["log_dollar_volume"] = np.log(_roll(df, "_dv", 20, "mean", minp=15))
+    dv20 = raw_dollar_volume_20(df)
+    df["log_dollar_volume"] = np.log(dv20.where(dv20 > 0))
 
     return df.drop(columns=[c for c in df.columns if c.startswith("_")])

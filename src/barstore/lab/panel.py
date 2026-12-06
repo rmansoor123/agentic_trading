@@ -1,7 +1,11 @@
 """The lab panel: one row per (ticker, date) inside the tradeable universe, carrying
 every signal column and the forward return at every bucket horizon.
 
-Built from split- and dividend-ADJUSTED bars. The panel is computed in ticker chunks
+Built from split- and dividend-ADJUSTED bars for every return (signals and forward
+returns). The universe gate and dollar volume use RAW close x RAW volume: prices
+back-adjusted to the run's end date already know about later splits (a stock that will
+reverse-split 1:10 shows ten times its traded price before the split), so gating on them
+would let future losers into the history. The panel is computed in ticker chunks
 (rolling metrics are per ticker) and reduced to universe rows and the needed columns as
 float32 straight away, so 10 years of the full market fits in memory.
 """
@@ -11,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from barstore.calibration import add_professional, attach_forward_returns, build_panel
-from barstore.lab.price_signals import add_lab_signals
+from barstore.lab.price_signals import add_lab_signals, raw_dollar_volume_20
 from barstore.lab.registry import ALL_HORIZONS
 
 _BAR_COLS = ["ticker", "date", "open", "high", "low", "close", "volume"]
@@ -19,17 +23,28 @@ _BAR_COLS = ["ticker", "date", "open", "high", "low", "close", "volume"]
 
 def load_adjusted_bars(store, tickers, start: str, end: str,
                        sessions: set[str] | None = None) -> pd.DataFrame:
+    """Adjusted OHLC (as of `end`), raw volume, and `raw_close` — the close as traded
+    that day, for the point-in-time universe gate and dollar volume."""
     frames = []
     for t in tickers:
         h = store.history(t, start, end, as_of=end)
-        if not h.empty:
-            frames.append(h[_BAR_COLS])
+        if h.empty:
+            continue
+        raw = store.history(t, start, end, as_of=end, adjusted=False)
+        if not np.array_equal(raw["date"].to_numpy(), h["date"].to_numpy()):
+            raise ValueError(f"{t}: raw and adjusted bars are not aligned")
+        frames.append(h[_BAR_COLS].assign(raw_close=raw["close"].to_numpy()))
     if not frames:
-        return pd.DataFrame(columns=_BAR_COLS)
+        return pd.DataFrame(columns=[*_BAR_COLS, "raw_close"])
     bars = pd.concat(frames, ignore_index=True)
     if sessions is not None:
         bars = bars[bars["date"].isin(sessions)]
     return bars.reset_index(drop=True)
+
+
+def gate_inputs(p: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """(price, 20-day mean dollar volume) the universe gate reads — both RAW, as traded."""
+    return p["raw_close"], raw_dollar_volume_20(p)
 
 
 def market_regime(bench: pd.DataFrame, window: int = 63) -> pd.Series:
@@ -75,10 +90,8 @@ def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
         missing = [c for c in columns if c not in p.columns]
         if missing:
             raise KeyError(f"panel has no column(s) {missing}")
-        dv = (p["close"] * p["volume"])
-        dv20 = dv.groupby(p["ticker"], sort=False).transform(
-            lambda s: s.rolling(20, min_periods=15).mean())
-        universe = (p["close"] >= min_price) & (dv20 >= min_dollar_volume)
+        price, dv20 = gate_inputs(p)
+        universe = (price >= min_price) & (dv20 >= min_dollar_volume)
         p = p.loc[universe, keep]
         num = [c for c in keep if c not in ("ticker", "date")]
         p[num] = p[num].astype("float32")

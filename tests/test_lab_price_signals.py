@@ -8,7 +8,8 @@ from barstore.lab.price_signals import add_lab_signals
 def _frame(closes: dict[str, np.ndarray], volume=1000.0):
     n = len(next(iter(closes.values())))
     dates = pd.bdate_range("2024-01-01", periods=n).strftime("%Y-%m-%d")
-    rows = [pd.DataFrame({"ticker": t, "date": dates, "close": c, "volume": volume})
+    rows = [pd.DataFrame({"ticker": t, "date": dates, "close": c, "raw_close": c,
+                          "volume": volume})
             for t, c in closes.items()]
     return pd.concat(rows, ignore_index=True), dates
 
@@ -58,3 +59,15 @@ def test_log_dollar_volume_and_no_bleed_between_tickers():
     assert b["log_dollar_volume"].iloc[-1] == pytest.approx(np.log(20.0 * 500.0))
     assert np.isnan(b["max_ret_21"].iloc[0])          # BBB's first row sees no AAA data
     assert not any(c.startswith("_") for c in out.columns)
+
+
+def test_log_dollar_volume_uses_raw_close_and_counts_zero_volume_days_as_zero():
+    df, dates = _frame({"AAA": np.full(30, 10.0)}, volume=500.0)
+    df["raw_close"] = 40.0                       # e.g. before a later 1:4 reverse split
+    df.loc[df.index >= 20, "volume"] = 0.0       # the last 10 sessions did not trade
+    out = add_lab_signals(df, pd.DataFrame({"date": dates, "close": np.full(30, 1.0)}))
+    # 20-day window: 10 days at 40 x 500, 10 at zero -> mean 10,000
+    assert out["log_dollar_volume"].iloc[-1] == pytest.approx(np.log(10 * 40.0 * 500.0 / 20))
+    dead, _ = _frame({"ZZZ": np.full(30, 10.0)}, volume=0.0)
+    out = add_lab_signals(dead, pd.DataFrame({"date": dates, "close": np.full(30, 1.0)}))
+    assert np.isnan(out["log_dollar_volume"].iloc[-1])   # log(0) guarded, not -inf
