@@ -32,3 +32,45 @@ def test_fetch_eod_bulk_empty_on_non_trading_day():
     df = a.fetch_eod_bulk("2026-08-15")
     assert df.empty
     assert list(df.columns) == ["ticker", "date", "open", "high", "low", "close", "volume"]
+
+
+def test_fetch_actions_bulk_returns_splits_and_dividends_in_store_shape():
+    payloads = {
+        "splits": [{"code": "SNDK", "exchange": "US", "date": "2026-11-20", "split": "8.000000/1.000000"},
+                   {"code": "TINY", "exchange": "US", "date": "2026-11-20", "split": "1.000000/20.000000"}],
+        "dividends": [{"code": "AEP", "exchange": "US", "date": "2026-11-20", "dividend": "0.97000",
+                       "unadjustedValue": "0.9700000000"}],
+    }
+    calls = []
+
+    class R:
+        def __init__(self, p):
+            self.p = p
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.p
+
+    def get(url, params=None, timeout=None):
+        calls.append((url, dict(params)))
+        return R(payloads[params["type"]])
+
+    df = EODHDAdapter("tok", http_get=get).fetch_actions_bulk("2026-11-20")
+    assert all(u.endswith("eod-bulk-last-day/US") and p["date"] == "2026-11-20" for u, p in calls)
+    assert list(df.columns) == ["ticker", "ex_date", "type", "value"]
+    rows = {(r.ticker, r.type): r.value for r in df.itertuples()}
+    assert rows == {("SNDK", "split"): 8.0, ("TINY", "split"): 0.05, ("AEP", "dividend"): 0.97}
+
+
+def test_fetch_actions_bulk_empty_day():
+    class R:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return []
+
+    df = EODHDAdapter("tok", http_get=lambda *a, **k: R()).fetch_actions_bulk("2026-11-21")
+    assert df.empty and list(df.columns) == ["ticker", "ex_date", "type", "value"]

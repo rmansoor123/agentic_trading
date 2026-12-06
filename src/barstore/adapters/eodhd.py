@@ -53,6 +53,20 @@ class EODHDAdapter(DataSourceAdapter):
             return pd.DataFrame(columns=cols)
         return df.rename(columns={"code": "ticker"})[cols].copy()
 
+    def fetch_actions_bulk(self, day: str, exchange: str = "US") -> pd.DataFrame:
+        """Every split and dividend on an exchange with ex-date `day`, in two calls.
+        Same shape and values as fetch_corporate_actions (split-adjusted dividend),
+        plus the ticker — the daily updater's counterpart to fetch_eod_bulk."""
+        cols = ["ticker", "ex_date", "type", "value"]
+        out = []
+        for s in self._json(f"eod-bulk-last-day/{exchange}", type="splits", date=day) or []:
+            out.append({"ticker": s["code"], "ex_date": s["date"], "type": "split",
+                        "value": _split_to_ratio(s["split"])})
+        for d in self._json(f"eod-bulk-last-day/{exchange}", type="dividends", date=day) or []:
+            out.append({"ticker": d["code"], "ex_date": d["date"], "type": "dividend",
+                        "value": float(d["dividend"])})
+        return pd.DataFrame(out, columns=cols)
+
     def fetch_corporate_actions(self, symbol: str) -> pd.DataFrame:
         out = []
         for d in self._json(f"div/{symbol}.US"):

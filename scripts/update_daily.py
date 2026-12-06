@@ -134,15 +134,17 @@ def update_to_current_bulk(store, adapter, end: str, *, vendor: str, benchmark: 
                            exchange: str = "US", ingested_at: str | None = None,
                            on_progress=None) -> int:
     """Fast path: fetch each new day with ONE bulk call (all tickers), filter to our
-    universe, append. ~1 call per calendar day instead of ~3 per ticker. Skips corp
-    actions (bulk EOD has none) — refresh those periodically. Returns tickers updated."""
+    universe, append. Splits and dividends for the same days come from the bulk
+    actions endpoint (2 more calls per day) and are written BEFORE the new slice is
+    validated, so a split reads as a split and not a crash. Returns tickers updated."""
     ingested_at = ingested_at or f"{end}T00:00:00"
     bars = store._read_table("bars")
     if bars.empty:
         raise RuntimeError("store is empty — run the full backfill first")
     universe = set(bars["ticker"].unique())
 
-    day = _next_date(bars["date"].max())
+    first_day = _next_date(bars["date"].max())
+    day = first_day
     new_bars, bench_rows, days = [], [], 0
     while day <= end:
         try:
@@ -168,6 +170,7 @@ def update_to_current_bulk(store, adapter, end: str, *, vendor: str, benchmark: 
     merged = pd.concat([bars, fresh], ignore_index=True) \
         .drop_duplicates(["ticker", "date"], keep="last")
     store.write_bars(merged)
+    refresh_actions_bulk(store, adapter, first_day, end, exchange=exchange)
 
     if bench_rows:
         b = store._read_table("benchmark")
@@ -187,6 +190,54 @@ def update_to_current_bulk(store, adapter, end: str, *, vendor: str, benchmark: 
     store.mark_validated(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"))
     log.info("bulk update: %d trading days, %d ticker-rows appended", days, len(fresh))
     return int(fresh["ticker"].nunique())
+
+
+_REDATE_DAYS = 5
+
+
+def _drop_redated(existing: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
+    """Remove stored actions that `new` re-dates: same ticker, type and value, an
+    ex-date within a few days but not identical. The vendor occasionally moves an
+    ex-date after the fact; keeping both rows would apply a split twice."""
+    if existing.empty or new.empty:
+        return existing
+    cand = existing.reset_index().merge(new[["ticker", "type", "value", "ex_date"]],
+                                        on=["ticker", "type"], suffixes=("", "_new"))
+    gap = (pd.to_datetime(cand["ex_date"]) - pd.to_datetime(cand["ex_date_new"])).dt.days.abs()
+    same = (cand["value"] - cand["value_new"]).abs() <= 1e-6 * cand["value_new"].abs().clip(lower=1)
+    stale = cand[same & (gap > 0) & (gap <= _REDATE_DAYS)]["index"]
+    if len(stale):
+        log.info("replacing %d re-dated corporate action(s)", len(stale))
+    return existing.drop(index=stale.unique())
+
+
+def refresh_actions_bulk(store, adapter, start: str, end: str, *,
+                         exchange: str = "US") -> int:
+    """Record every split and dividend with an ex-date in [start, end] for tickers we
+    store — one bulk call pair per weekday. Idempotent (keyed on ticker, ex_date,
+    type). Returns the number of actions that were not already stored."""
+    universe = set(store._read_table("bars")["ticker"].unique())
+    found = []
+    for day in pd.bdate_range(start, end).strftime("%Y-%m-%d"):
+        try:
+            acts = adapter.fetch_actions_bulk(day, exchange=exchange)
+        except Exception as e:                       # noqa: BLE001 — one bad day, keep going
+            log.warning("bulk corporate actions %s failed: %s", day, e)
+            continue
+        if acts is not None and not acts.empty:
+            found.append(acts[acts["ticker"].isin(universe)])
+    if not found:
+        return 0
+    key = ["ticker", "ex_date", "type"]
+    existing = store._read_table("corporate_actions")
+    new = pd.concat(found, ignore_index=True).drop_duplicates(key, keep="last")
+    existing = _drop_redated(existing, new)
+    added = len(new.merge(existing[key], on=key, how="left", indicator=True)
+                .query("_merge == 'left_only'"))
+    merged = pd.concat([existing, new[schema.CORPORATE_ACTIONS_COLUMNS]], ignore_index=True) \
+        .drop_duplicates(key, keep="last")
+    store.write_corporate_actions(merged)
+    return added
 
 
 def main() -> int:
