@@ -61,6 +61,17 @@ class EODHDAdapter(DataSourceAdapter):
             out.append({"ex_date": s["date"], "type": "split", "value": _split_to_ratio(s["split"])})
         return pd.DataFrame(out, columns=["ex_date", "type", "value"])
 
+    def fetch_etf_holdings(self, symbol: str) -> pd.DataFrame:
+        """An ETF's current holdings with index weight as a fraction (0.08 = 8%).
+        Rows without a ticker code (cash, futures) are dropped."""
+        data = self._json(f"fundamentals/{symbol}.US", filter="ETF_Data::Holdings") or {}
+        rows = [{"ticker": h.get("Code") or "", "name": h.get("Name") or "",
+                 "sector": h.get("Sector") or "", "industry": h.get("Industry") or "",
+                 "weight": float(h.get("Assets_%") or 0.0) / 100.0}
+                for h in data.values()]
+        df = pd.DataFrame(rows, columns=["ticker", "name", "sector", "industry", "weight"])
+        return df[df["ticker"] != ""].reset_index(drop=True)
+
     def fetch_metadata(self, symbol: str) -> dict:
         # Fundamentals is a paid tier on EODHD. If the token lacks access (403)
         # or the symbol is missing/malformed (404), degrade to empty metadata

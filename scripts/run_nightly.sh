@@ -11,6 +11,8 @@ echo "=== $(date) nightly start ===" >> "$LOG"
 .venv/bin/python scripts/update_daily.py         >> "$LOG" 2>&1
 .venv/bin/python scripts/refresh_report.py       >> "$LOG" 2>&1
 .venv/bin/python scripts/precompute_indicators.py >> "$LOG" 2>&1
+# /market page: ETF returns + SPY attribution by sector and stock
+.venv/bin/python scripts/precompute_market_map.py >> "$LOG" 2>&1
 # horizon-declared metrics for buckets 2-7 (setup detection + composite input)
 .venv/bin/python scripts/precompute_metrics.py    >> "$LOG" 2>&1
 # horizon-bucket leads: setup detection -> trade construction -> sizing -> gating

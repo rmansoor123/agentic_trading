@@ -35,3 +35,25 @@ def test_fetch_metadata_prefers_real_market_cap_over_aum():
     adapter = EODHDAdapter("tok", http_get=lambda *a, **k: _Resp(payload))
     m = adapter.fetch_metadata("AAPL")
     assert m["market_cap"] == 3.5e12
+
+
+def test_fetch_etf_holdings_maps_codes_and_percent_weights():
+    payload = {
+        "AAPL.US": {"Code": "AAPL", "Name": "Apple Inc.", "Sector": "Technology",
+                    "Industry": "Consumer Electronics", "Assets_%": 8.0},
+        "XOM.US": {"Code": "XOM", "Name": "Exxon Mobil", "Sector": "Energy",
+                   "Industry": "Oil & Gas Integrated", "Assets_%": 1.5},
+        "CASH": {"Code": "", "Name": "Cash", "Sector": "", "Industry": "", "Assets_%": 0.1},
+    }
+    seen = {}
+
+    def get(url, params=None, timeout=None):
+        seen.update(url=url, params=params)
+        return _Resp(payload)
+
+    h = EODHDAdapter("tok", http_get=get).fetch_etf_holdings("SPY")
+    assert seen["url"].endswith("fundamentals/SPY.US")
+    assert seen["params"]["filter"] == "ETF_Data::Holdings"
+    assert list(h.columns) == ["ticker", "name", "sector", "industry", "weight"]
+    assert list(h["ticker"]) == ["AAPL", "XOM"]                  # code-less rows dropped
+    assert h["weight"].tolist() == [0.08, 0.015]                 # percent -> fraction

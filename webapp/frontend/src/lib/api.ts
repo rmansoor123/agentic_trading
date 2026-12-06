@@ -178,8 +178,10 @@ export interface LeadFilters {
   top_n?: number
 }
 
-const qs = (params: Record<string, string | number>) =>
-  '?' + new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString()
+const qs = (params: Record<string, string | number | boolean | undefined>) =>
+  '?' + new URLSearchParams(
+    Object.entries(params).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]),
+  ).toString()
 
 function leadsQuery(f: LeadFilters): string {
   const p: Record<string, string | number> = {}
@@ -458,6 +460,41 @@ export interface ReportInfo {
   what: string; options: Record<string, string>
 }
 
+// ---- market map (/market) ------------------------------------------------
+export interface MarketSector { sector: string; etf: string | null; contrib: number; etf_ret: number | null }
+export interface MarketMover {
+  ticker: string; name: string; sector: string; weight: number; ret: number; contrib: number
+}
+export interface MarketEtf { ticker: string; label: string; ret: number | null }
+export interface MarketDay {
+  date: string
+  dates: string[]
+  spy_ret: number | null
+  est_ret: number | null
+  residual: number | null
+  coverage: number | null
+  sectors: MarketSector[]
+  leaders: MarketMover[]
+  laggards: MarketMover[]
+  groups: { name: string; etfs: MarketEtf[] }[]
+  etf_count: number
+}
+export interface MarketTrend {
+  months: number
+  start: string | null
+  end: string | null
+  sectors: string[]
+  sector_etfs: Record<string, string>
+  series: ({ date: string; spy: number } & Record<string, number | string>)[]
+  monthly: { month: string; spy_ret: number; sectors: Record<string, number>; other: number; days: number }[]
+  totals: Record<string, number>
+  spy_total: number | null
+}
+export interface MarketHeatmap {
+  dates: string[]
+  rows: { ticker: string; label: string; group: string; rets: (number | null)[] }[]
+}
+
 export const api = {
   sectors: () => get<string[]>('/sectors'),
   criteria: () => get<Criteria>('/criteria'),
@@ -501,4 +538,7 @@ export const api = {
   indicatorCatalog: () => get<IndicatorCatalogEntry[]>('/indicators/catalog'),
   indicatorScreen: (flags: string, min_bullish = 0) =>
     get<ScreenResult[]>('/indicators/screen' + qs({ flags, min_bullish })),
+  marketDay: (date?: string) => get<MarketDay>('/market/day' + (date ? qs({ date }) : '')),
+  marketTrend: (months: number) => get<MarketTrend>('/market/trend' + qs({ months })),
+  marketHeatmap: (days: number) => get<MarketHeatmap>('/market/heatmap' + qs({ days })),
 }

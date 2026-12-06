@@ -18,6 +18,7 @@ class Config:
     indicators: dict = field(default_factory=dict)
     scoring: dict = field(default_factory=dict)
     leads: dict = field(default_factory=dict)
+    market_map: dict = field(default_factory=dict)
 
 
 def load_config(path: str) -> Config:
@@ -37,4 +38,5 @@ def load_config(path: str) -> Config:
         indicators=raw.get("indicators", {}),
         scoring=raw.get("scoring", {}),
         leads=raw.get("leads", {}),
+        market_map=raw.get("market_map", {}),
     )

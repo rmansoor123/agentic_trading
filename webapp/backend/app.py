@@ -21,6 +21,7 @@ from scoring_service import ScoringService
 from bucket_leads_service import BucketLeadsService
 from reports_service import ReportsService
 from research_service import ResearchService
+from market_service import MarketService
 
 
 def create_app(data_dir: str | None = None) -> FastAPI:
@@ -32,6 +33,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     bucket_leads = BucketLeadsService(data_dir)
     research_svc = ResearchService(data_dir)
     reports_svc = ReportsService(data_dir)
+    market = MarketService(data_dir)
     app = FastAPI(title="Agentic Trading — Web App", version="0.1.0")
 
     app.add_middleware(
@@ -224,6 +226,19 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.get("/api/indicators/{ticker}")
     def indicators_analyze(ticker: str):
         return indicators.analyze(ticker)
+
+    # ---- market map: ETF returns + what drove SPY -------------------------
+    @app.get("/api/market/day")
+    def market_day(date: str | None = None):
+        return market.day(date)
+
+    @app.get("/api/market/trend")
+    def market_trend(months: int = 6):
+        return market.trend(months)
+
+    @app.get("/api/market/heatmap")
+    def market_heatmap(days: int | None = None):
+        return market.heatmap(days)
 
     # ---- real-time intraday leads (sub-project 10) ----------------------
     @app.post("/api/intraday/start")

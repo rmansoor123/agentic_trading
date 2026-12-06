@@ -1,0 +1,130 @@
+import os
+import sys
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from demo_data import generate_demo_store     # noqa: E402
+from market_service import MarketService       # noqa: E402
+from service import BadRequest                  # noqa: E402
+
+# demo tickers stand in for ETFs — the demo store has no ETF bars
+CFG = {
+    "history_months": 6,
+    "heatmap_days": 5,
+    "holdings_aliases": {"OLDX": "XOM"},
+    "sector_etfs": {"Technology": "AAPL", "Energy": "XOM"},
+    "groups": [
+        {"name": "Benchmarks", "etfs": {"MSFT": "Stand-in index"}},
+        {"name": "Sectors", "etfs": {"AAPL": "Tech stand-in", "XOM": "Energy stand-in",
+                                     "NOPE": "Not in store"}},
+    ],
+}
+
+HOLDINGS = pd.DataFrame({
+    "ticker": ["AAPL", "NVDA", "OLDX", "JPM", "GONE"],
+    "name": ["Apple", "NVIDIA", "Exxon", "JPMorgan", "Delisted Co"],
+    "sector": ["Technology", "Technology", "Energy", "Financial Services", "Energy"],
+    "industry": [""] * 5,
+    "weight": [0.40, 0.30, 0.15, 0.10, 0.05],
+})
+
+
+@pytest.fixture
+def svc(tmp_path):
+    generate_demo_store(str(tmp_path), seed=7)
+    s = MarketService(str(tmp_path), config=CFG)
+    s.save_holdings(HOLDINGS, s._session_dates()[-1])
+    return s
+
+
+def test_precompute_reports_coverage_of_priceable_holdings(svc):
+    out = svc.precompute()
+    assert out["holdings"] == 4                     # GONE has no bars; OLDX aliased to XOM
+    assert out["coverage"] == pytest.approx(0.95)
+    assert out["etfs"] == 3                         # NOPE is not in the store
+
+
+def test_estimated_return_equals_sum_of_sector_contributions(svc):
+    svc.precompute()
+    d = svc.day()
+    assert d["date"] == d["dates"][-1]
+    assert sum(s["contrib"] for s in d["sectors"]) == pytest.approx(d["est_ret"])
+    assert {s["sector"] for s in d["sectors"]} == {"Technology", "Energy", "Financial Services"}
+    tech = next(s for s in d["sectors"] if s["sector"] == "Technology")
+    assert tech["etf"] == "AAPL" and tech["etf_ret"] is not None
+    assert d["residual"] == pytest.approx(d["spy_ret"] - d["est_ret"])
+
+
+def test_day_movers_are_ranked_and_named(svc):
+    svc.precompute()
+    d = svc.day()
+    lead = [m["contrib"] for m in d["leaders"]]
+    lag = [m["contrib"] for m in d["laggards"]]
+    assert lead == sorted(lead, reverse=True)
+    assert lag == sorted(lag)
+    names = {m["ticker"]: m["name"] for m in d["leaders"] + d["laggards"]}
+    assert names["XOM"] == "Exxon"                  # name follows the alias
+
+
+def test_day_groups_list_every_configured_etf(svc):
+    svc.precompute()
+    groups = svc.day()["groups"]
+    assert [g["name"] for g in groups] == ["Benchmarks", "Sectors"]
+    sect = {e["ticker"]: e["ret"] for e in groups[1]["etfs"]}
+    assert sect["NOPE"] is None and sect["AAPL"] is not None
+
+
+def test_day_rejects_unknown_date(svc):
+    svc.precompute()
+    with pytest.raises(BadRequest):
+        svc.day("1999-01-01")
+
+
+def test_trend_cumulates_contributions_and_splits_by_month(svc):
+    svc.precompute()
+    t = svc.trend(months=3)
+    last = t["series"][-1]
+    assert sum(last[s] for s in t["sectors"]) == pytest.approx(sum(t["totals"].values()))
+    for m in t["monthly"]:
+        assert sum(m["sectors"].values()) + m["other"] == pytest.approx(m["spy_ret"])
+    assert t["start"] > (pd.Timestamp(t["end"]) - pd.DateOffset(months=3)).strftime("%Y-%m-%d")
+
+
+def test_trend_window_bounds(svc):
+    svc.precompute()
+    with pytest.raises(BadRequest):
+        svc.trend(months=0)
+
+
+def test_heatmap_has_one_row_per_configured_etf(svc):
+    svc.precompute()
+    h = svc.heatmap()
+    assert len(h["dates"]) == 5
+    assert [r["ticker"] for r in h["rows"]] == ["MSFT", "AAPL", "XOM", "NOPE"]
+    assert all(len(r["rets"]) == 5 for r in h["rows"])
+    assert h["rows"][3]["rets"] == [None] * 5
+
+
+def test_precompute_without_holdings_still_serves_etf_returns(tmp_path):
+    generate_demo_store(str(tmp_path), seed=3)
+    s = MarketService(str(tmp_path), config=CFG)
+    assert s.precompute()["holdings"] == 0
+    d = s.day()
+    assert d["sectors"] == [] and d["leaders"] == [] and d["spy_ret"] is not None
+    assert len(s.heatmap()["rows"]) == 4
+
+
+def test_views_before_precompute_raise_bad_request(tmp_path):
+    generate_demo_store(str(tmp_path), seed=3)
+    with pytest.raises(BadRequest):
+        MarketService(str(tmp_path), config=CFG).day()
+
+
+def test_save_holdings_replaces_same_day_snapshot(svc):
+    d = svc._session_dates()[-1]
+    assert svc.save_holdings(HOLDINGS.head(2), d) == 2
+    h = pd.read_parquet(svc._path("spy_holdings"))
+    assert len(h) == 2

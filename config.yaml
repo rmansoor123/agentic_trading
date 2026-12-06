@@ -257,3 +257,42 @@ leads:
       reward_atr: 12.0
       min_rr: 1.5
       min_atr_pct: 0.01
+
+# Market page (/market): daily ETF returns and what drove SPY. Attribution uses SPY's
+# actual holdings (EODHD, refreshed weekly by scripts/refresh_spy_holdings.py), drifted
+# by price between snapshots — see src/barstore/market_map.py.
+market_map:
+  benchmark: SPY
+  history_months: 12         # drifted weights degrade across index reconstitutions
+  heatmap_days: 30
+  # vendor holdings codes that lag a ticker change -> the ticker we store
+  holdings_aliases: {MMC: MRSH, FI: FISV, BK: BNY, CHK: EXE}
+  # holdings sector (Morningstar) -> its SPDR sector ETF
+  sector_etfs:
+    Technology: XLK
+    Communication Services: XLC
+    Consumer Cyclical: XLY
+    Financial Services: XLF
+    Healthcare: XLV
+    Industrials: XLI
+    Energy: XLE
+    Consumer Defensive: XLP
+    Utilities: XLU
+    Basic Materials: XLB
+    Real Estate: XLRE
+  groups:
+    - name: Benchmarks
+      etfs: {SPY: S&P 500, QQQ: Nasdaq 100, IWM: Russell 2000, DIA: Dow 30, RSP: S&P 500 equal weight}
+    - name: Sectors
+      etfs: {XLK: Technology, XLC: Communication, XLY: Consumer discretionary, XLF: Financials,
+             XLV: Health care, XLI: Industrials, XLE: Energy, XLP: Consumer staples,
+             XLU: Utilities, XLB: Materials, XLRE: Real estate}
+    - name: Industries
+      etfs: {SMH: Semiconductors, IGV: Software, MAGS: Magnificent 7, KRE: Regional banks,
+             XBI: Biotech, ITB: Homebuilders, XRT: Retail, ITA: Aerospace & defense,
+             XOP: Oil & gas E&P}
+    - name: Style
+      etfs: {MTUM: Momentum, SPLV: Low volatility, SPHB: High beta}
+    - name: Cross-asset
+      etfs: {TLT: 20y Treasuries, HYG: High-yield credit, GLD: Gold, USO: Oil, UUP: US dollar,
+             IBIT: Bitcoin}

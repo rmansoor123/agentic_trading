@@ -9,5 +9,7 @@ export BARSTORE_DATA_DIR="$(pwd)/data"
 LOG="$(pwd)/scripts/weekly.log"
 echo "=== $(date) weekly start ===" >> "$LOG"
 .venv/bin/python scripts/refresh_fundamentals_weekly.py    >> "$LOG" 2>&1
+# SPY holdings snapshot for the /market attribution (one API call)
+.venv/bin/python scripts/refresh_spy_holdings.py           >> "$LOG" 2>&1
 .venv/bin/python scripts/precompute_indicators.py          >> "$LOG" 2>&1
 echo "=== $(date) weekly done ===" >> "$LOG"

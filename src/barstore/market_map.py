@@ -1,0 +1,115 @@
+"""Market map — what drove SPY on a given day.
+
+Pure math, no I/O. A cap-weighted index's daily return is the sum over its
+holdings of (yesterday's weight x today's return), so attributing it is exact
+once the weights are known. The vendor gives the weights on one date (a holdings
+snapshot); on any other date they are recovered by drifting with relative price:
+
+    w_t,i  ∝  w_anchor,i x close_t,i / close_anchor,i
+
+which is what a buy-and-hold portfolio does between rebalances. That is a good
+approximation for months, and a poor one across index reconstitutions, so the
+caller bounds the window and keeps a snapshot history to anchor nearer each date.
+
+Inputs are wide frames of adjusted closes: index = date (str), columns = ticker.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+
+@dataclass
+class Attribution:
+    by_stock: pd.DataFrame     # date x ticker, contribution to the index return (fraction)
+    by_sector: pd.DataFrame    # date x sector, the same summed by sector
+    index_ret: pd.Series       # date -> estimated index return (sum of contributions)
+    weights: pd.DataFrame      # date x ticker, the weight each return was applied to (prior close)
+    returns: pd.DataFrame      # date x ticker, the holding's return that day
+
+
+def resolve_holdings(holdings: pd.DataFrame, aliases: dict[str, str],
+                     available: set[str]) -> tuple[pd.DataFrame, float]:
+    """Map vendor holding codes onto stored tickers.
+
+    `holdings` has ticker, sector, weight (fraction of the index). Vendor codes
+    can lag a ticker change (MMC -> MRSH); `aliases` fixes those. Holdings we have
+    no prices for are dropped. Returns (resolved holdings, covered weight) where
+    covered weight is the share of the index that could be priced.
+    """
+    h = holdings.copy()
+    h["ticker"] = h["ticker"].map(lambda t: aliases.get(t, t))
+    h = h[h["ticker"].isin(available)]
+    agg = {"weight": "sum"}
+    agg.update({c: "first" for c in h.columns if c not in ("ticker", "weight")})
+    out = h.groupby("ticker", sort=False, as_index=False).agg(agg)
+    return out.reset_index(drop=True), float(out["weight"].sum())
+
+
+def drifted_weights(base: pd.Series, closes: pd.DataFrame, anchor: str) -> pd.DataFrame:
+    """Index weights on every date, given `base` weights on the `anchor` date.
+
+    A holding with no price on a date (not yet listed, halted) weighs zero that
+    day; the rest are renormalised to sum to 1.
+    """
+    cols = [t for t in base.index if t in closes.columns]
+    px = closes[cols]
+    # last price on or before the anchor; if the window starts after it, the first
+    before = px[px.index <= anchor]
+    anchor_px = before.ffill().iloc[-1] if len(before) else px.bfill().iloc[0]
+    rel = px.div(anchor_px).mul(base[cols])
+    rel = rel.replace([np.inf, -np.inf], np.nan).fillna(0.0)
+    tot = rel.sum(axis=1).replace(0.0, np.nan)
+    return rel.div(tot, axis=0).fillna(0.0)
+
+
+def daily_returns(closes: pd.DataFrame) -> pd.DataFrame:
+    """Close-to-close returns; the first date (no prior close) is dropped."""
+    return closes.pct_change(fill_method=None).iloc[1:]
+
+
+def attribute(closes: pd.DataFrame, base: pd.Series, sectors: pd.Series,
+              anchor: str) -> Attribution:
+    """Contribution of each holding and sector to the index return, every day."""
+    w = drifted_weights(base, closes, anchor)
+    r = daily_returns(closes[w.columns]).fillna(0.0)
+    w_prev = w.shift(1).iloc[1:]
+    by_stock = w_prev.mul(r)
+    by_sector = by_stock.T.groupby(sectors.reindex(by_stock.columns).fillna("Other")).sum().T
+    return Attribution(by_stock=by_stock, by_sector=by_sector,
+                       index_ret=by_stock.sum(axis=1), weights=w_prev, returns=r)
+
+
+def attribute_with_snapshots(
+        closes: pd.DataFrame,
+        snapshots: dict[str, tuple[pd.Series, pd.Series]]) -> Attribution:
+    """`attribute` using, for each date, the latest snapshot on or before it.
+
+    `snapshots` maps snapshot date -> (weights, sectors). Dates older than every
+    snapshot use the earliest one.
+    """
+    if not snapshots:
+        raise ValueError("no holdings snapshots")
+    order = sorted(snapshots)
+    dates = closes.index[1:]
+    pick = pd.Series(order[0], index=dates)
+    for s in order[1:]:
+        pick[dates >= s] = s
+
+    parts = []
+    for s in order:
+        days = pick.index[pick == s]
+        if len(days) == 0:
+            continue
+        weights, sectors = snapshots[s]
+        parts.append((attribute(closes, weights, sectors, anchor=s), days))
+
+    def stitch(field: str) -> pd.DataFrame:
+        return pd.concat([getattr(a, field).loc[d] for a, d in parts]).fillna(0.0).sort_index()
+
+    by_stock = stitch("by_stock")
+    return Attribution(by_stock=by_stock, by_sector=stitch("by_sector"),
+                       index_ret=by_stock.sum(axis=1), weights=stitch("weights"),
+                       returns=stitch("returns"))
