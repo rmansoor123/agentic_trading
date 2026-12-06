@@ -314,11 +314,13 @@ def add_professional(df: pd.DataFrame, bench: pd.DataFrame | None = None) -> pd.
 
     # ---- beta against the benchmark ----
     if bench is not None and not bench.empty:
-        b = (bench[["date", "close"]].drop_duplicates("date").sort_values("date")
-             .rename(columns={"close": "_bclose"}))
+        # The benchmark's return is computed on its own series BEFORE the merge: on the
+        # merged frame (sorted by ticker, not grouped) each ticker's first row would
+        # take SPY's "return" from the previous ticker's last date.
+        b = bench[["date", "close"]].drop_duplicates("date").sort_values("date")
+        b = b.assign(_bret=b["close"].pct_change())[["date", "_bret"]]
         df = df.merge(b, on="date", how="left")
         df = df.sort_values(["ticker", "date"])
-        df["_bret"] = df["_bclose"].pct_change()
         # Rolling cov/var in closed form: E[xy] - E[x]E[y] over a 252-day window.
         df["_rrb"] = df["_ret"] * df["_bret"]
         w = 252

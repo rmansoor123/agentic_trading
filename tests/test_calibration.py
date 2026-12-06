@@ -151,3 +151,42 @@ class TestOutlierRobustness:
         r = evaluate(pd.DataFrame({"fwd_5d": [0.02, 0.04, -0.01], "atr_pct": [0.02] * 3,
                                    "date": ["a", "b", "c"]}), "fwd_5d", stop_atr=2.0)
         assert r.median_R is not None
+
+
+class TestBetaAgainstTheBenchmark:
+    """The benchmark's return is SPY's own day-over-day change. Computed on the merged
+    panel (sorted by ticker, not grouped) the first row of each ticker took SPY's
+    "return" from the previous ticker's last date — a bogus value inside its window."""
+
+    def _data(self, n=700, late=300, seed=8):
+        rng = np.random.default_rng(seed)
+        dates = pd.bdate_range("2022-01-03", periods=n).strftime("%Y-%m-%d")
+        m = rng.normal(0.0003, 0.011, n)
+        bench = pd.DataFrame({"date": dates, "close": 400 * np.exp(np.cumsum(m))})
+        frames = []
+        for t, start in (("AAA", 0), ("BBB", late)):        # BBB lists later
+            r = 1.2 * m[start:] + rng.normal(0, 0.01, n - start)
+            c = 50 * np.exp(np.cumsum(r))
+            frames.append(pd.DataFrame({
+                "ticker": t, "date": dates[start:], "close": c, "open": c,
+                "high": c * 1.01, "low": c * 0.99, "volume": 1e6}))
+        return pd.concat(frames, ignore_index=True), bench
+
+    def test_a_later_listing_beta_ignores_the_other_tickers_data(self):
+        from barstore.calibration import add_professional
+        bars, bench = self._data()
+        both = add_professional(build_panel(bars), bench)
+        alone = add_professional(build_panel(bars[bars["ticker"] == "BBB"]), bench)
+        b_both = both[both["ticker"] == "BBB"].set_index("date")["beta"]
+        b_alone = alone.set_index("date")["beta"]
+        assert b_both.notna().sum() > 300
+        pd.testing.assert_series_equal(b_both, b_alone, check_exact=False, rtol=1e-9)
+
+    def test_first_ticker_beta_is_unchanged_by_the_second(self):
+        from barstore.calibration import add_professional
+        bars, bench = self._data()
+        both = add_professional(build_panel(bars), bench)
+        alone = add_professional(build_panel(bars[bars["ticker"] == "AAA"]), bench)
+        pd.testing.assert_series_equal(both[both["ticker"] == "AAA"].set_index("date")["beta"],
+                                       alone.set_index("date")["beta"],
+                                       check_exact=False, rtol=1e-9)

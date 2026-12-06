@@ -848,3 +848,61 @@ changes.
 The sweep prefers wider stops than configured in every bucket (1.50 vs 1.00 at bucket 2,
 2.00 vs 1.00 at bucket 4). **Not changed** — the 2026-09-02 entry records a stop-width
 finding that reversed when the sample widened, and one replay is not enough.
+
+---
+
+## 2026-12-06 — Signal lab, first run: 18 passes, all short side, buckets 2-4
+
+**Evidence:** `scripts/run_signal_lab.py --years 13` (spec
+`docs/superpowers/specs/2026-12-06-signal-lab-design.md`), data through 2026-12-03.
+468 tests (39 signals x buckets 2-7 x long/short), 3,276 dates, 5,476 tickers, split- and
+dividend-adjusted returns, universe gated on RAW price >= $5 and RAW 20-day dollar volume
+>= $1M. Pass bar: t >= 3 (Newey-West, lag 3h, fixed-b shrink — size ~0.0013 at every
+horizon by simulation), >= 4/5 periods positive, positive in up AND down markets, not
+redundant (> 0.8). Excess is measured against the average stock the signal could rank,
+and against SPY. Runtime 515 s, peak memory 11.7 GB. Full table: `data/lab/runs/2026-12-03.md`.
+
+**What passed (all SHORT):**
+
+| bucket | signal | t | per trade vs avg stock | vs SPY |
+|---|---|---|---|---|
+| 2 (2d) | reversal_1d / 3d / 5d / 10d | 5.0 / 4.8 / 4.6 / 3.6 | +0.06-0.07% | +0.10-0.11% |
+| 2 | return_skew, max_daily_return, mfi_reversal | 3.5 / 3.5 / 3.3 | +0.03-0.07% | +0.07-0.11% |
+| 3 (5d) | reversal_1d / 3d / 5d / 10d | 5.4 / 4.5 / 3.9 / 3.5 | +0.11-0.15% | +0.18-0.22% |
+| 3 | return_skew, mfi_reversal | 3.4 / 3.2 | +0.08% | +0.15% |
+| 4 (21d) | reversal_3d / 5d / 1d / 10d, mfi_reversal | 3.0-3.3 | +0.21-0.28% | +0.49-0.56% |
+
+In words: **stocks that just ran up, and lottery-like stocks (biggest one-day pops,
+right-skewed returns), underperform the average stock over the next 2 to 21 days.** That
+is short-term reversal plus the MAX / skewness effects, all well documented, and here
+they hold in every one of five 2.6-year periods and in both up and down markets.
+
+**What did not pass:**
+- **No long-side signal in any bucket.** The mirror of reversal (buy recent losers) does
+  not clear the bar; the effect lives on the short side.
+- **Nothing in buckets 5-7.** Near miss: `bands_tight_vs_history` bucket 5 long, t 2.71.
+- Low-volatility signals fail on the down-market test (negative in falling markets).
+- The signals behind the current setups did not pass: `strong_close`, `near_52w_high`,
+  `shallow_drawdown`, `ma_cross_trend`, `deep_pullback`.
+
+**Consequences:**
+1. **Bucket 2's live long setup `strong_close_continuation` bets against the one
+   effect this lab confirms** (recent strength reverses at 1-21 days). Consistent with
+   its live record. To be retired when lab leads replace the legacy setups (Phase 3).
+2. The four `reversal_*` windows passed as separate signals because their pairwise
+   correlation is below 0.8 — but they are one family. Phase 3 must cap a family's weight
+   in the combined score, or the short list is reversal counted four times.
+3. Long-side and long-horizon leads need information beyond prices: earnings, insider
+   and sentiment data (Phase 2) are the next test.
+
+**Methodology changes made during this build (recorded because they change numbers):**
+- Universe gate and dollar volume on RAW prices. The first attempt gated on prices
+  adjusted for later splits; 3,163 reverse splits since 2016 let future collapses into
+  history and produced 15 spurious short passes in a smoke run, 0 after the fix.
+- Newey-West lag = horizon (spec) was oversized at long horizons (P(t>=3) 0.014 at 63d
+  vs 0.0013 nominal); replaced with lag 3h plus a fixed-b shrink, validated by simulation.
+- Excess vs the ranked set, not the whole universe (young listings biased every leg).
+- `add_professional` beta: SPY return now computed on the SPY series (was corrupted for
+  mid-window listings) — affects `evaluate_factors.py` results too.
+- The 2026-08-30 factor evaluation above used RAW unadjusted bars; its numbers include
+  split artefacts and should be read with that in mind.
