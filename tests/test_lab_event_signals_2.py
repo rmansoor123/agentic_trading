@@ -114,3 +114,29 @@ def test_add_event_signals_ignores_tickers_not_in_panel():
     with_z = run(extra, sent)
     without_z = run(base, sent[sent["ticker"] == "A"])
     pd.testing.assert_frame_equal(with_z, without_z)
+
+
+def test_load_event_tables_reads_splits_from_corporate_actions(tmp_path):
+    from barstore.store.barstore import BarStore
+    BarStore(str(tmp_path)).write_corporate_actions(pd.DataFrame(
+        [["A", "2024-06-03", "split", 4.0], ["A", "2024-03-01", "dividend", 0.5]],
+        columns=["ticker", "ex_date", "type", "value"]))
+    EventStore(str(tmp_path)).upsert("insider", _ins([("A", "2024-01-05", "1", "P", 1.0, 1.0)]))
+    ev = load_event_tables(str(tmp_path))
+    assert ev.splits[["ticker", "ex_date", "value"]].values.tolist() == [["A", "2024-06-03", 4.0]]
+
+
+def test_add_event_signals_uses_the_split_table():
+    p = _panel(("A",))
+    earn = pd.DataFrame([["A", "2024-01-15", "2023-12-31", "before", 1.5, 1.0]],
+                        columns=TABLES["earnings"][0])
+
+    def run(splits):
+        ev = EventTables(earnings=earn, insider=_ins([]),
+                         sentiment=pd.DataFrame(columns=TABLES["sentiment"][0]),
+                         splits=splits)
+        return add_event_signals(p.copy(), ev, _bench()).set_index("date")
+
+    s = pd.DataFrame([["A", "2024-03-01", 2.0]], columns=["ticker", "ex_date", "value"])
+    assert run(s).loc["2024-01-16", "eps_surprise_price"] == pytest.approx(0.5 / 5.0)
+    assert EventTables(earnings=earn, insider=_ins([]), sentiment=earn).splits.empty

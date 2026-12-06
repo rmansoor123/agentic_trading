@@ -11,6 +11,14 @@ be read on (`avail`), and windows are counted in calendar days ending at t inclu
   * Insider: the first session on or after the Form 4 filing date (not the trade date).
   * Sentiment: the first session on or after the news date.
 
+EPS basis: the vendor's EPS is split-adjusted (not dividend-adjusted) as of the day it
+was fetched, so eps_surprise_price divides by the close as traded on the report's
+session put on that split basis — raw close / the product of the ticker's splits with
+an ex-date after it — never by the panel's split- and dividend-adjusted close, which
+would carry later dividends back into the past. A split after the last fetch leaves old
+EPS on the old basis, so the weekly job refetches the earnings calendar before each
+lab run (scripts/run_weekly.sh).
+
 Sentiment before SENTIMENT_START is left NaN: the vendor covers too few names to rank
 (AAPL had news on 33 days in 2019, 352 in 2021).
 """
@@ -23,6 +31,7 @@ import pandas as pd
 
 from barstore.events.tables import TABLES, EventStore
 from barstore.lab.price_signals import raw_dollar_volume_20
+from barstore.store.barstore import BarStore
 
 EARNINGS_CARRY_DAYS = 95
 EARNINGS_COLUMNS_OUT = ("eps_surprise", "eps_surprise_price", "earnings_reaction",
@@ -92,8 +101,31 @@ def earnings_events(earn: pd.DataFrame, sessions: np.ndarray) -> pd.DataFrame:
     return e[["ticker", "avail", "actual", "estimate"]].reset_index(drop=True)
 
 
+SPLIT_COLUMNS = ["ticker", "ex_date", "value"]
+
+
+def later_split_factor(ev: pd.DataFrame, splits: pd.DataFrame | None) -> np.ndarray:
+    """Per event row: product of the ticker's split ratios with ex_date > avail — the
+    divisor that puts the traded price on today's split basis (4.0 for a later 4:1)."""
+    out = np.ones(len(ev))
+    if splits is None or splits.empty or ev.empty:
+        return out
+    k = pd.DataFrame({"ticker": ev["ticker"].to_numpy(), "avail": ev["avail"].astype(str),
+                      "_i": np.arange(len(ev))})
+    m = k.merge(splits[SPLIT_COLUMNS], on="ticker", how="inner")
+    m = m[m["ex_date"].astype(str) > m["avail"]]
+    if m.empty:
+        return out
+    f = m.groupby("_i")["value"].prod()
+    out[f.index.to_numpy()] = f.to_numpy(dtype="float64")
+    return out
+
+
 def add_earnings_signals(p: pd.DataFrame, earn: pd.DataFrame, bench: pd.DataFrame,
-                         carry_days: int = EARNINGS_CARRY_DAYS) -> pd.DataFrame:
+                         carry_days: int = EARNINGS_CARRY_DAYS,
+                         splits: pd.DataFrame | None = None) -> pd.DataFrame:
+    """`p` needs `close` (adjusted, for the reaction) and `raw_close` (as traded, for
+    eps_surprise_price). `splits` (ticker, ex_date, value) — None means no splits."""
     sessions = sessions_of(bench)
     ev = earnings_events(earn, sessions)
     if ev.empty:
@@ -104,11 +136,11 @@ def add_earnings_signals(p: pd.DataFrame, earn: pd.DataFrame, bench: pd.DataFram
     spy = bench.drop_duplicates("date").sort_values("date").set_index("date")["close"]
     ar = r - p["date"].map(spy.pct_change())
     react = pd.DataFrame({"ticker": p["ticker"], "avail": p["date"],
-                          "_close": p["close"], "_ar": ar})
+                          "_raw": p["raw_close"], "_ar": ar})
     ev = ev.merge(react, on=["ticker", "avail"], how="left")
     diff = ev["actual"] - ev["estimate"]
     ev["eps_surprise"] = diff / ev["estimate"].abs().clip(lower=0.01)
-    ev["eps_surprise_price"] = diff / ev["_close"]
+    ev["eps_surprise_price"] = diff / (ev["_raw"] / later_split_factor(ev, splits))
     ev["earnings_reaction"] = ev["_ar"]
     ev["_d"] = pd.to_datetime(ev["avail"])
     ev["_avail"] = ev["_d"]
@@ -198,16 +230,21 @@ class EventTables:
     sentiment: pd.DataFrame
     insider_covered: set[str] = field(default_factory=set)
     sentiment_covered: set[str] = field(default_factory=set)
+    splits: pd.DataFrame = field(
+        default_factory=lambda: pd.DataFrame(columns=SPLIT_COLUMNS))
 
 
 def load_event_tables(data_dir: str) -> EventTables | None:
     es = EventStore(data_dir)
     if not any(es.exists(n) for n in TABLES):
         return None
+    ca = BarStore(data_dir)._read_table("corporate_actions")
+    splits = ca.loc[ca["type"] == "split", SPLIT_COLUMNS].reset_index(drop=True)
     return EventTables(earnings=es.read("earnings"), insider=es.read("insider"),
                        sentiment=es.read("sentiment"),
                        insider_covered=es.covered("insider"),
-                       sentiment_covered=es.covered("sentiment"))
+                       sentiment_covered=es.covered("sentiment"),
+                       splits=splits)
 
 
 def add_event_signals(p: pd.DataFrame, events: EventTables,
@@ -217,6 +254,7 @@ def add_event_signals(p: pd.DataFrame, events: EventTables,
     earn = events.earnings[events.earnings["ticker"].isin(tickers)]
     ins = events.insider[events.insider["ticker"].isin(tickers)]
     sent = events.sentiment[events.sentiment["ticker"].isin(tickers)]
-    p = add_earnings_signals(p, earn, bench)
+    splits = events.splits[events.splits["ticker"].isin(tickers)]
+    p = add_earnings_signals(p, earn, bench, splits=splits)
     p = add_insider_signals(p, ins, bench, events.insider_covered)
     return add_sentiment_signals(p, sent, bench, events.sentiment_covered)

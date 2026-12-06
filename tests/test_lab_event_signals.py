@@ -56,7 +56,7 @@ def _earnings_panel():
     close = np.full(len(SESS), 100.0)
     close[11:30] = 110.0
     close[30:] = 99.0
-    p = pd.DataFrame({"ticker": "A", "date": SESS, "close": close})
+    p = pd.DataFrame({"ticker": "A", "date": SESS, "close": close, "raw_close": close})
     earn = pd.DataFrame([["A", "2024-01-15", "2023-12-31", "after", 1.2, 1.0],
                          ["A", "2024-02-12", "2024-01-31", "before", 0.9, 1.0]],
                         columns=EARN_COLS)
@@ -87,7 +87,8 @@ def test_earnings_signals_expire_after_the_carry_window():
 
 
 def test_tiny_estimates_are_floored():
-    p = pd.DataFrame({"ticker": "A", "date": SESS[:5], "close": 10.0})
+    p = pd.DataFrame({"ticker": "A", "date": SESS[:5], "close": 10.0,
+                      "raw_close": 10.0})
     earn = pd.DataFrame([["A", "2024-01-02", "2023-12-31", "before", 0.05, 0.0]],
                         columns=EARN_COLS)
     out = add_earnings_signals(p, earn, _bench(5))
@@ -95,13 +96,15 @@ def test_tiny_estimates_are_floored():
 
 
 def test_no_earnings_rows_gives_nan_columns():
-    p = pd.DataFrame({"ticker": "A", "date": SESS[:5], "close": 10.0})
+    p = pd.DataFrame({"ticker": "A", "date": SESS[:5], "close": 10.0,
+                      "raw_close": 10.0})
     out = add_earnings_signals(p, pd.DataFrame(columns=EARN_COLS), _bench(5))
     assert out["eps_surprise"].isna().all() and "days_since_report" in out
 
 
 def test_pre_calendar_report_is_not_placed_on_the_first_session():
-    p = pd.DataFrame({"ticker": "A", "date": SESS[:5], "close": 10.0})
+    p = pd.DataFrame({"ticker": "A", "date": SESS[:5], "close": 10.0,
+                      "raw_close": 10.0})
     earn = pd.DataFrame([["A", "2023-06-01", "2023-03-31", "before", 1.2, 1.0]],
                         columns=EARN_COLS)
     out = add_earnings_signals(p, earn, _bench(5))
@@ -116,3 +119,30 @@ def test_window_sum_is_exactly_zero_for_an_empty_window():
     out = window_sum(keys, ev, days=30)
     assert out[0] == 0.0
     assert out[1] == pytest.approx(0.6)
+
+
+SPLIT_COLS = ["ticker", "ex_date", "value"]
+
+
+def _split_case(splits):
+    # adjusted close (splits AND dividends, as of the run's end) differs from the traded one
+    p = pd.DataFrame({"ticker": "A", "date": SESS[:40], "close": 47.0, "raw_close": 100.0})
+    earn = pd.DataFrame([["A", "2024-01-15", "2023-12-31", "before", 1.5, 1.0]],
+                        columns=EARN_COLS)
+    out = add_earnings_signals(p, earn, _bench(40), splits=splits).set_index("date")
+    return out.loc["2024-01-16", "eps_surprise_price"]
+
+
+def test_eps_surprise_price_puts_the_traded_close_on_the_eps_split_basis():
+    later = pd.DataFrame([["A", "2024-06-03", 2.0],      # 2:1 split after the report
+                          ["B", "2024-03-01", 10.0]],    # another ticker's split
+                         columns=SPLIT_COLS)
+    assert _split_case(later) == pytest.approx(0.5 / (100.0 / 2.0))
+    assert _split_case(None) == pytest.approx(0.5 / 100.0)
+
+
+def test_splits_on_or_before_the_report_do_not_rescale():
+    earlier = pd.DataFrame([["A", "2024-01-10", 3.0],
+                            ["A", "2024-01-15", 5.0]],   # ex-date == avail: already traded
+                           columns=SPLIT_COLS)
+    assert _split_case(earlier) == pytest.approx(0.5 / 100.0)
