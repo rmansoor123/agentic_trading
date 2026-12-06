@@ -2,12 +2,19 @@
 
   * earnings: the trailing 21 days of the calendar (1 call) — late reports and revised
     actuals replace earlier rows.
-  * insider: market-wide filings per weekday over the trailing 14 days, by transaction
-    date (10 calls each, ~100 a night). Form 4s are filed up to two business days after
-    the trade, sometimes later, so recent days are re-read until they settle. The vendor
-    caps a response at 1000 rows; a capped day is logged as truncated.
-  * sentiment: the trailing 10 days for covered tickers in today's universe, capped at
-    EVENTS_SENTIMENT_MAX_CALLS (default 15000; 5 calls per ticker).
+  * insider: market-wide filings per weekday over the trailing 35 days, by transaction
+    date (10 calls each, ~250 a night). Form 4s are due two business days after the
+    trade but are often filed weeks late, so recent days are re-read until they settle.
+    The vendor caps a response at 1000 rows; a capped day is logged as truncated.
+  * sentiment: covered tickers with a bar in the last 30 days (not only today's liquid
+    universe), least recently fetched first, capped at EVENTS_SENTIMENT_MAX_CALLS
+    (default 15000; 5 calls per ticker). Each batch reads from its oldest fetch date
+    minus 3 days.
+
+Catch-up: earnings and insider remember the end date of the last run with no failed
+request (EventStore.fetched_through) and widen the window back to it after missed
+nights; sentiment remembers a fetch date per ticker. A window never reaches back more
+than MAX_CATCHUP_DAYS — a longer gap needs scripts/backfill_events.py.
 
     BARSTORE_DATA_DIR=./data .venv/bin/python scripts/update_events.py [END_DATE]
 """
@@ -30,68 +37,87 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 log = logging.getLogger("update_events")
 INSIDER_LIMIT = 1000
 SENTIMENT_COST = 5
+MAX_CATCHUP_DAYS = 120
+SENTIMENT_OVERLAP_DAYS = 3
+TRADING_LOOKBACK_DAYS = 30
 
 
 def _back(end: str, days: int) -> str:
     return (pd.Timestamp(end) - pd.Timedelta(days=days)).date().isoformat()
 
 
+def _start(es, name: str, end: str, days: int) -> str:
+    """Window start: `days` before the earlier of `end` and the last complete refresh,
+    never before end - MAX_CATCHUP_DAYS."""
+    start = _back(end, days)
+    done = es.fetched_through(name)
+    if done is not None:
+        start = min(start, _back(done, days))
+        if done < _back(end, MAX_CATCHUP_DAYS):
+            log.warning("%s: last complete refresh %s is more than %d days back; "
+                        "run backfill_events.py", name, done, MAX_CATCHUP_DAYS)
+    return max(start, _back(end, MAX_CATCHUP_DAYS))
+
+
 def update_earnings(es, adapter, end: str, days: int = 21) -> int:
-    return es.upsert("earnings", adapter.fetch_earnings_calendar(_back(end, days), end))
+    n = es.upsert("earnings",
+                  adapter.fetch_earnings_calendar(_start(es, "earnings", end, days), end))
+    es.set_fetched_through("earnings", end)
+    return n
 
 
-def update_insider(es, adapter, end: str, days: int = 14) -> int:
-    frames = []
-    for day in pd.bdate_range(_back(end, days), end).strftime("%Y-%m-%d"):
+def update_insider(es, adapter, end: str, days: int = 35) -> int:
+    frames, failed = [], False
+    for day in pd.bdate_range(_start(es, "insider", end, days), end).strftime("%Y-%m-%d"):
         try:
             df = adapter.fetch_insider(day, day, limit=INSIDER_LIMIT)
             if len(df) >= INSIDER_LIMIT:
                 log.warning("insider %s truncated at %d rows (vendor cap)", day, len(df))
             frames.append(df)
         except Exception as e:                    # noqa: BLE001
+            failed = True
             log.warning("insider %s fetch failed: %s", day, e)
-    if not frames:
-        return 0
-    return es.upsert("insider", pd.concat(frames, ignore_index=True))
+    n = es.upsert("insider", pd.concat(frames, ignore_index=True)) if frames else 0
+    if not failed:
+        es.set_fetched_through("insider", end)
+    return n
 
 
-def update_sentiment(es, adapter, tickers, end: str, days: int = 10,
-                     max_calls: int = 15000, per_call: int = 10) -> int:
-    tickers = list(tickers)
+def update_sentiment(es, adapter, tickers, end: str, max_calls: int = 15000,
+                     per_call: int = 10) -> int:
+    """Refresh the least recently fetched tickers first (never fetched since the
+    backfill first, then by fetch date, then ticker); each batch reads from its oldest
+    fetch date minus SENTIMENT_OVERLAP_DAYS, floored at end - MAX_CATCHUP_DAYS."""
+    fetched = es.sentiment_fetched()
+    floor = _back(end, MAX_CATCHUP_DAYS)
+    order = sorted(tickers, key=lambda t: (t in fetched, fetched.get(t, ""), t))
+    capped = order[:max_calls // SENTIMENT_COST]
+    if len(capped) < len(order):
+        log.info("sentiment cap: refreshing %d of %d tickers", len(capped), len(order))
 
-    # Read stored sentiment table and find latest date per ticker
-    stored = es.read("sentiment")
-    if not stored.empty:
-        latest_per_ticker = stored.groupby("ticker")["date"].max()
-    else:
-        latest_per_ticker = pd.Series(dtype="object")
-
-    # Sort tickers: stalest first (tickers with no data first, then by latest date)
-    def sort_key(t):
-        if t not in latest_per_ticker.index:
-            return (pd.Timestamp.min, t)
-        return (pd.Timestamp(latest_per_ticker[t]), t)
-
-    tickers = sorted(tickers, key=sort_key)
-
-    # Apply cap
-    capped_tickers = tickers[:max_calls // SENTIMENT_COST]
-    if len(capped_tickers) < len(tickers):
-        log.info("sentiment cap: refreshing %d of %d tickers", len(capped_tickers), len(tickers))
-
-    # Fetch in batches with per-batch error handling
-    frames = []
-    for i in range(0, len(capped_tickers), per_call):
-        batch = capped_tickers[i:i + per_call]
+    frames, done = [], []
+    for i in range(0, len(capped), per_call):
+        batch = capped[i:i + per_call]
+        known = [fetched[t] for t in batch if t in fetched]
+        start = floor if len(known) < len(batch) \
+            else max(_back(min(known), SENTIMENT_OVERLAP_DAYS), floor)
         try:
-            df = adapter.fetch_sentiment(batch, _back(end, days), end)
-            frames.append(df)
+            frames.append(adapter.fetch_sentiment(batch, start, end))
+            done.extend(batch)
         except Exception as e:                    # noqa: BLE001
             log.warning("sentiment batch %d fetch failed: %s", i // per_call, e)
-
     if not frames:
         return 0
-    return es.upsert("sentiment", pd.concat(frames, ignore_index=True))
+    added = es.upsert("sentiment", pd.concat(frames, ignore_index=True))
+    es.set_sentiment_fetched(done, end)          # only after the rows are stored
+    return added
+
+
+def trading_tickers(store, end: str, days: int = TRADING_LOOKBACK_DAYS) -> set[str]:
+    """Tickers with a bar in the `days` calendar days ending at `end`."""
+    bars = store._read_table("bars")[["ticker", "date"]]
+    recent = bars[(bars["date"] >= _back(end, days)) & (bars["date"] <= end)]
+    return set(recent["ticker"])
 
 
 def run(data_dir: str, adapter, end: str) -> dict[str, int]:
@@ -104,10 +130,7 @@ def run(data_dir: str, adapter, end: str) -> dict[str, int]:
         except Exception as e:                    # noqa: BLE001 — one table, keep going
             log.warning("%s refresh failed: %s", name, e)
     try:
-        store = BarStore(data_dir)
-        as_of = store.store_meta()["history_range"].split("..")[1]
-        live = set(store.universe(as_of, min_price=5.0, min_dollar_volume=1_000_000.0))
-        tickers = sorted(es.covered("sentiment") & live)
+        tickers = sorted(es.covered("sentiment") & trading_tickers(BarStore(data_dir), end))
         cap = int(os.environ.get("EVENTS_SENTIMENT_MAX_CALLS", "15000"))
         out["sentiment"] = update_sentiment(es, adapter, tickers, end, max_calls=cap)
     except Exception as e:                        # noqa: BLE001

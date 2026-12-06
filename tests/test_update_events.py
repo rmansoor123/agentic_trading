@@ -5,6 +5,8 @@ import pandas as pd
 
 import update_events as ue
 from barstore.events.tables import TABLES, EventStore
+from barstore.store.barstore import BarStore
+from demo_data import DEMO_TICKERS, generate_demo_store
 
 
 class FakeAdapter:
@@ -61,9 +63,10 @@ def test_sentiment_caps_calls_and_batches(tmp_path):
     a = FakeAdapter()
     tickers = [f"T{i}" for i in range(25)]
     n = ue.update_sentiment(EventStore(str(tmp_path)), a, tickers, "2026-12-04",
-                            days=10, max_calls=100, per_call=10)
+                            max_calls=100, per_call=10)
     assert [len(c[1]) for c in a.calls] == [10, 10]       # 100 calls = 20 tickers
-    assert a.calls[0][2:] == ("2026-11-24", "2026-12-04")
+    # never fetched since the backfill: from the 120-day floor
+    assert a.calls[0][2:] == ("2026-08-06", "2026-12-04")
     assert n == 20
 
 
@@ -90,29 +93,97 @@ def test_sentiment_continues_on_failed_batch(tmp_path, caplog):
     tickers = [f"T{i}" for i in range(25)]
     with caplog.at_level(logging.WARNING):
         n = ue.update_sentiment(EventStore(str(tmp_path)), a, tickers, "2026-12-04",
-                               days=10, max_calls=100, per_call=10)
+                               max_calls=100, per_call=10)
     # 100 calls = 20 tickers; batch 0 (10 tickers) succeeds, batch 1 fails
     assert n == 10
     assert "batch 1 fetch failed" in caplog.text
 
 
-def test_sentiment_prioritizes_stalest_tickers(tmp_path, caplog):
-    """Sentiment ordering prioritizes stalest tickers first."""
-    es = EventStore(str(tmp_path))
+def _insider_days(a):
+    return [c[2] for c in a.calls if c[0] == "insider"]
 
-    # Pre-populate sentiment table: A fresh (2026-12-04), B stale (2026-12-01)
-    df = pd.DataFrame([
-        ["A", "2026-12-04", 1, 0.5],
-        ["B", "2026-12-01", 1, 0.5]
-    ], columns=TABLES["sentiment"][0])
-    es.upsert("sentiment", df)
 
-    # Cap allows only 1 ticker; should fetch B (stalest) not A (freshest)
+def test_insider_default_window_is_35_days(tmp_path):
     a = FakeAdapter()
-    with caplog.at_level(logging.INFO):
-        ue.update_sentiment(es, a, ["A", "B"], "2026-12-04",
-                           days=10, max_calls=5, per_call=10)
+    ue.update_insider(EventStore(str(tmp_path)), a, "2026-12-04")
+    assert _insider_days(a)[0] == "2026-10-30"           # 35 days back
+    assert _insider_days(a)[-1] == "2026-12-04"
 
-    # Only B should be fetched
-    assert [c[1] for c in a.calls if c[0] == "sentiment"] == [("B",)]
-    assert "sentiment cap: refreshing 1 of 2 tickers" in caplog.text
+
+def test_insider_catches_up_from_the_last_fetched_date(tmp_path):
+    es = EventStore(str(tmp_path))
+    es.set_fetched_through("insider", "2026-11-14")       # 20 days ago
+    a = FakeAdapter()
+    ue.update_insider(es, a, "2026-12-04")
+    # from 2026-11-14 - 35 days = 2026-10-10 (Sat) -> first weekday 10-12
+    assert _insider_days(a)[0] == "2026-10-12"
+    assert es.fetched_through("insider") == "2026-12-04"
+
+
+def test_a_failed_insider_request_does_not_advance_fetched_through(tmp_path):
+    es = EventStore(str(tmp_path))
+    es.set_fetched_through("insider", "2026-11-14")
+    a = FakeAdapter(raise_on_day="2026-11-30")
+    ue.update_insider(es, a, "2026-12-04")
+    assert es.fetched_through("insider") == "2026-11-14"
+
+
+def test_catch_up_is_floored_at_120_days_with_a_warning(tmp_path, caplog):
+    es = EventStore(str(tmp_path))
+    es.set_fetched_through("insider", "2026-06-01")
+    es.set_fetched_through("earnings", "2026-06-01")
+    a = FakeAdapter()
+    with caplog.at_level(logging.WARNING):
+        ue.update_insider(es, a, "2026-12-04")
+        ue.update_earnings(es, a, "2026-12-04")
+    assert _insider_days(a)[0] == "2026-08-06"            # 2026-12-04 - 120 days (Thu)
+    assert [c for c in a.calls if c[0] == "earnings"] == [("earnings", "2026-08-06",
+                                                           "2026-12-04")]
+    assert "run backfill_events.py" in caplog.text
+
+
+def test_earnings_catches_up_and_records_the_fetch(tmp_path):
+    es = EventStore(str(tmp_path))
+    es.set_fetched_through("earnings", "2026-11-14")
+    a = FakeAdapter()
+    ue.update_earnings(es, a, "2026-12-04")
+    assert a.calls == [("earnings", "2026-10-24", "2026-12-04")]   # 11-14 - 21 days
+    assert es.fetched_through("earnings") == "2026-12-04"
+
+
+def test_sentiment_orders_by_last_fetch_and_starts_each_batch_there(tmp_path):
+    es = EventStore(str(tmp_path))
+    es.set_sentiment_fetched(["A"], "2026-12-03")
+    es.set_sentiment_fetched(["B"], "2026-11-20")
+    es.set_sentiment_fetched(["C"], "2026-11-25")
+    a = FakeAdapter()
+    ue.update_sentiment(es, a, ["A", "B", "C", "D"], "2026-12-04", max_calls=15, per_call=2)
+    calls = [c for c in a.calls if c[0] == "sentiment"]
+    # D never fetched since the backfill, then B (11-20), C (11-25); A is capped out
+    assert [c[1] for c in calls] == [("D", "B"), ("C",)]
+    assert calls[0][2] == "2026-08-06"                    # D: the 120-day floor
+    assert calls[1][2] == "2026-11-22"                    # C: 11-25 - 3 days
+    got = es.sentiment_fetched()
+    assert got["B"] == got["C"] == got["D"] == "2026-12-04" and got["A"] == "2026-12-03"
+
+
+def test_a_failed_sentiment_batch_keeps_its_fetch_date(tmp_path):
+    es = EventStore(str(tmp_path))
+    es.set_sentiment_fetched(["A", "B"], "2026-11-20")
+    a = FakeAdapter(raise_on_batch=0)
+    ue.update_sentiment(es, a, ["A", "B"], "2026-12-04", max_calls=100, per_call=10)
+    assert es.sentiment_fetched() == {"A": "2026-11-20", "B": "2026-11-20"}
+
+
+def test_nightly_sentiment_refreshes_covered_tickers_still_trading(tmp_path, monkeypatch):
+    d = str(tmp_path / "data")
+    generate_demo_store(d, seed=3, years=1)
+    end = BarStore(d)._read_table("bars")["date"].max()
+    es = EventStore(d)
+    es.mark_covered("sentiment", [*DEMO_TICKERS[:4], "GONE"])   # GONE has no bars
+    # nothing passes today's liquidity gate: covered names that still trade are refreshed
+    monkeypatch.setattr(BarStore, "universe", lambda self, *a, **k: [])
+    a = FakeAdapter()
+    ue.run(d, a, end)
+    fetched = {t for c in a.calls if c[0] == "sentiment" for t in c[1]}
+    assert fetched == set(DEMO_TICKERS[:4])
