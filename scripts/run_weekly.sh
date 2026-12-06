@@ -12,4 +12,6 @@ echo "=== $(date) weekly start ===" >> "$LOG"
 # SPY holdings snapshot for the /market attribution (one API call)
 .venv/bin/python scripts/refresh_spy_holdings.py           >> "$LOG" 2>&1
 .venv/bin/python scripts/precompute_indicators.py          >> "$LOG" 2>&1
+# signal lab: score every signal for every bucket and side (docs/superpowers/specs/2026-12-06-signal-lab-design.md)
+.venv/bin/python scripts/run_signal_lab.py --years 10       >> "$LOG" 2>&1
 echo "=== $(date) weekly done ===" >> "$LOG"
