@@ -430,6 +430,7 @@ export interface LabLead extends Omit<BucketLead, 'direction'> {
 export interface LabLeadsResponse {
   as_of: string | null; side: 'long' | 'short'; total: number
   leads: LabLead[]; buckets: LabBucketInfo[]; lab_version: string | null
+  results_changed: boolean
 }
 
 export interface IntradayStatus {

@@ -174,7 +174,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
 
     @app.get("/api/leads/lab")
     def leads_from_lab(bucket: int | None = None,
-                       side: Literal["long", "short"] = "short", top_n: int = 50):
+                       side: Literal["long", "short"] = "short",
+                       top_n: int = Query(50, ge=1, le=500)):
         """Nightly lab leads: built only from signals that passed the lab's bar."""
         return lab_leads.leads(bucket=bucket, side=side, top_n=top_n)
 

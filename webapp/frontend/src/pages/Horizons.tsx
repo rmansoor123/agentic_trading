@@ -213,6 +213,7 @@ export default function Horizons() {
           )}
           <div className="mt-4 text-xs text-gray-400">
             as of {data.as_of ?? '—'} · lab {data.lab_version ?? '—'} · {data.total} lead{data.total === 1 ? '' : 's'}
+            {data.results_changed && ' · lab re-run since these leads — refreshed tonight'}
           </div>
         </>
       )}

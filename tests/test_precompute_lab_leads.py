@@ -55,3 +55,51 @@ def test_nightly_runs_lab_leads_between_legacy_leads_and_the_ledger():
         sh = f.read()
     assert sh.index("precompute_leads.py") < sh.index("precompute_lab_leads.py") \
         < sh.index("update_ledger.py")
+
+
+def _loose(monkeypatch):
+    monkeypatch.setattr(pl, "MIN_PRICE", 1.0)
+    monkeypatch.setattr(pl, "MIN_DOLLAR_VOLUME", 0.0)
+    monkeypatch.setattr(pl, "MIN_NAMES", 3)
+
+
+def test_unknown_column_is_dropped_and_the_rest_still_run(tmp_path, monkeypatch):
+    res = _results([["reversal_1d", "price_volume", "ret_1d", -1, 2, "short", 5.0, True],
+                    ["renamed_away", "price_volume", "no_such_col", 1, 2, "long", 4.0, True]])
+    d = _store(tmp_path, res)
+    _loose(monkeypatch)
+    logs = []
+    out = pl.run(d, progress=logs.append)
+    assert not out.empty and set(out["side"]) == {"short"}
+    assert any("renamed_away" in m for m in logs)
+
+
+def test_event_signal_without_event_tables_is_dropped(tmp_path, monkeypatch):
+    res = _results([["reversal_1d", "price_volume", "ret_1d", -1, 2, "short", 5.0, True],
+                    ["earnings_surprise", "earnings", "eps_surprise", 1, 2, "long", 4.0, True]])
+    d = _store(tmp_path, res)
+    _loose(monkeypatch)
+    # pretend the backfill is complete but no event tables can be loaded
+    monkeypatch.setattr(pl, "_complete_families", lambda data_dir: {"earnings"})
+    monkeypatch.setattr(pl, "load_event_tables", lambda data_dir: None)
+    logs = []
+    out = pl.run(d, progress=logs.append)
+    assert not out.empty and set(out["side"]) == {"short"}
+    assert any("earnings_surprise" in m for m in logs)
+
+
+def test_writes_the_meta_sidecar_with_the_live_set_used(tmp_path, monkeypatch):
+    import json
+    res = _results([["reversal_1d", "price_volume", "ret_1d", -1, 2, "short", 5.0, True],
+                    ["renamed_away", "price_volume", "no_such_col", 1, 2, "long", 4.0, True]])
+    d = _store(tmp_path, res)
+    _loose(monkeypatch)
+    out = pl.run(d, progress=lambda *a: None)
+    with open(os.path.join(d, "lab_leads_meta.json")) as f:
+        meta = json.load(f)
+    assert meta["as_of"] == out["as_of"].iloc[0]
+    assert meta["lab_version"] == out["lab_version"].iloc[0]
+    assert meta["live"]["2:short"] == [{"name": "reversal_1d", "family": "price_volume",
+                                        "t": 5.0}]
+    assert meta["live"]["2:long"] == []          # dropped signal absent, empty list kept
+    assert "3:long" in meta["live"]

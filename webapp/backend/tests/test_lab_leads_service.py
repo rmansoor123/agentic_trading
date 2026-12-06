@@ -57,3 +57,41 @@ def test_routes(tmp_path):
     assert r.status_code == 200 and r.json()["total"] == 1
     assert client.get("/api/lab/buckets", params={"side": "long"}).status_code == 200
     assert client.get("/api/leads/lab", params={"side": "sideways"}).status_code == 422
+
+
+def _sidecar(d, version, live):
+    with open(os.path.join(d, "lab_leads_meta.json"), "w") as f:
+        json.dump({"as_of": "2026-12-04", "lab_version": version, "live": live}, f)
+
+
+def test_buckets_use_the_sidecar_live_set_not_newer_results(tmp_path):
+    d = str(tmp_path)
+    _seed(d)
+    _sidecar(d, "2026-11-26:00000000",
+             {"2:short": [{"name": "older_signal", "family": "price_volume", "t": 3.1}],
+              "2:long": []})
+    s = LabLeadsService(d)
+    b = {x["id"]: x for x in s.buckets("short")}
+    assert [x["name"] for x in b[2]["live_signals"]] == ["older_signal"]
+    out = s.leads(bucket=2, side="short")
+    assert out["results_changed"] is True
+
+
+def test_results_unchanged_when_sidecar_matches_results(tmp_path):
+    from barstore.lab.live import lab_version, latest_run_date
+    d = str(tmp_path)
+    _seed(d)
+    res = pd.read_parquet(os.path.join(d, "lab", "results.parquet"))
+    _sidecar(d, lab_version(res, latest_run_date(os.path.join(d, "lab"))),
+             {"2:short": [{"name": "reversal_1d", "family": "price_volume", "t": 5.0}]})
+    out = LabLeadsService(d).leads(bucket=2, side="short")
+    assert out["results_changed"] is False
+
+
+def test_top_n_zero_is_rejected(tmp_path):
+    from app import create_app
+    _seed(str(tmp_path))
+    client = TestClient(create_app(str(tmp_path)))
+    assert client.get("/api/leads/lab", params={"side": "short", "top_n": 0}).status_code == 422
+    assert client.get("/api/leads/lab",
+                      params={"side": "short", "top_n": 501}).status_code == 422
