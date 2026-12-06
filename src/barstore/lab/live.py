@@ -27,7 +27,7 @@ class LiveSignal:
 def live_signals(results: pd.DataFrame) -> dict[tuple[int, str], list[LiveSignal]]:
     out: dict[tuple[int, str], list[LiveSignal]] = {
         (b, s): [] for b in BUCKET_HORIZONS for s in SIDES}
-    passed = results[results["passed"].astype(bool)].sort_values("t", ascending=False)
+    passed = results[results["passed"].eq(True)].sort_values("t", ascending=False)
     for r in passed.itertuples(index=False):
         key = (int(r.bucket), str(r.side))
         if key in out:
@@ -37,7 +37,7 @@ def live_signals(results: pd.DataFrame) -> dict[tuple[int, str], list[LiveSignal
 
 
 def lab_version(results: pd.DataFrame, run_date: str) -> str:
-    passed = results[results["passed"].astype(bool)]
+    passed = results[results["passed"].eq(True)]
     keys = sorted(f"{r.signal}|{int(r.bucket)}|{r.side}" for r in passed.itertuples(index=False))
     digest = hashlib.sha1("\n".join(keys).encode()).hexdigest()[:8]
     return f"{run_date}:{digest}"

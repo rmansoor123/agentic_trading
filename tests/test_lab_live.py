@@ -43,3 +43,13 @@ def test_latest_run_date(tmp_path):
         (runs / f"{d}.md").write_text("x")
     (runs / "2026-12-03.parquet").write_text("x")
     assert latest_run_date(str(tmp_path)) == "2026-12-03"
+
+
+def test_nan_passed_is_not_live():
+    r = _results([["reversal_1d", "price_volume", "ret_1d", -1, 2, "short", 5.0, True],
+                  ["reversal_5d", "price_volume", "ret_5d", -1, 2, "short", 4.6, None]])
+    r["passed"] = r["passed"].astype(object)
+    r.loc[1, "passed"] = float("nan")
+    live = live_signals(r)
+    assert [s.name for s in live[(2, "short")]] == ["reversal_1d"]
+    assert lab_version(r, "d") == lab_version(r.iloc[:1], "d")
