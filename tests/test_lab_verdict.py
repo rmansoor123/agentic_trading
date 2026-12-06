@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from barstore.lab.verdict import (PassBar, judge, newey_west_t, period_means,
+from barstore.lab.verdict import (NW_LAG_MULTIPLE, NW_SMALL_SAMPLE_SCALE, PassBar, judge,
+                                  newey_west_t, nw_lag, pass_t, period_means,
                                   regime_means)
 
 
@@ -67,3 +68,32 @@ def test_judge_reports_each_failure():
     short = pd.Series(rng.normal(0.004, 0.01, 200), index=_dates(200))
     v = judge(short, horizon=21, regime=_regime(200))
     assert any("history" in r for r in v.reasons)
+
+
+def test_newey_west_matches_a_hand_computed_bartlett_sum():
+    # x alternates 1.5, -0.5 (n = 30): mean 0.5, residuals +-1, so
+    # gamma0 = 1, gamma1 = -29/30, gamma2 = 28/30 (sums divided by n).
+    x = pd.Series(np.tile([1.5, -0.5], 15))
+    # lag 0: S = 1                                    -> t = 0.5 / sqrt(1/30)
+    assert newey_west_t(x, 0) == pytest.approx(0.5 * math.sqrt(30))
+    # lag 1: S = 1 + 2(1/2)(-29/30) = 1/30           -> t = 0.5 / sqrt(1/900) = 15
+    assert newey_west_t(x, 1) == pytest.approx(15.0)
+    # lag 2: S = 1 + 2(2/3)(-29/30) + 2(1/3)(28/30) = 1/3 -> t = 0.5 * sqrt(90)
+    assert newey_west_t(x, 2) == pytest.approx(0.5 * math.sqrt(90))
+
+
+def test_pass_t_is_newey_west_at_the_sized_lag_with_the_small_sample_shrink():
+    assert NW_LAG_MULTIPLE == 3 and NW_SMALL_SAMPLE_SCALE == 4.0
+    assert nw_lag(21) == 63
+    x = pd.Series(np.random.default_rng(4).normal(0.01, 1.0, 1000))
+    raw = newey_west_t(x, 63)
+    assert pass_t(x, 21) == pytest.approx(raw / (1 + 4.0 * 63 / 1000))
+    x[::7] = np.nan                                    # n counts observed dates only
+    n = int(x.notna().sum())
+    assert pass_t(x, 21) == pytest.approx(newey_west_t(x, 63) / (1 + 4.0 * 63 / n))
+
+
+def test_judge_reads_the_sized_t():
+    n = 1500
+    s = pd.Series(np.random.default_rng(6).normal(0.004, 0.01, n), index=_dates(n))
+    assert judge(s, horizon=21, regime=_regime(n)).t == pytest.approx(pass_t(s, 21))

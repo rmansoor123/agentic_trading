@@ -14,7 +14,7 @@ import pandas as pd
 from barstore.factoreval import factor_correlation
 from barstore.lab.legs import leg_series, signal_ranks
 from barstore.lab.registry import BUCKET_HORIZONS, SIDES, Registry, Signal
-from barstore.lab.verdict import PassBar, judge, newey_west_t
+from barstore.lab.verdict import PassBar, judge, pass_t
 
 RESULT_COLUMNS = ["signal", "family", "column", "orientation", "bucket", "side", "horizon",
                   "n_dates", "mean", "t", "periods", "positive_periods", "up_mean", "up_n",
@@ -41,7 +41,7 @@ def evaluate_signal(panel: pd.DataFrame, sig: Signal, regime: pd.Series,
         for side in SIDES:
             v = judge(leg(main)[side], main, regime, bar)
             rob = {str(h): {"mean": _finite(leg(h)[side].mean()),
-                            "t": _finite(newey_west_t(leg(h)[side], h))} for h in robust}
+                            "t": _finite(pass_t(leg(h)[side], h))} for h in robust}
             rows.append({
                 "signal": sig.name, "family": sig.family, "column": sig.column,
                 "orientation": sig.orientation, "bucket": bucket, "side": side,

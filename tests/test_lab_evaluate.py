@@ -2,6 +2,7 @@
 import json
 
 import numpy as np
+import pytest
 import pandas as pd
 
 from barstore.lab.evaluate import RESULT_COLUMNS, evaluate_all, prune_redundant
@@ -103,3 +104,14 @@ def test_robustness_json_is_strict_with_none_for_missing():
         for v in rob.values():
             seen_none |= v["mean"] is None or v["t"] is None
     assert seen_none
+
+
+def test_robustness_t_uses_the_same_sized_newey_west_as_the_verdict():
+    from barstore.lab.legs import leg_series, signal_ranks
+    from barstore.lab.verdict import pass_t
+    p = _panel()
+    res = evaluate_all(p, _registry())
+    row = res[(res["signal"] == "B") & (res["bucket"] == 4) & (res["side"] == "long")].iloc[0]
+    legs = leg_series(p, signal_ranks(p, "b", 1), 10)
+    assert json.loads(row["robustness"])["10"]["t"] == pytest.approx(pass_t(legs["long"], 10))
+
