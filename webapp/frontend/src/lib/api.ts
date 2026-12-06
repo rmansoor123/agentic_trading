@@ -423,7 +423,7 @@ export interface LabLead extends Omit<BucketLead, 'direction'> {
   side: 'long' | 'short'
   source: string
   lab_version: string
-  hold_bars: number
+  hold_bars: number | null
   signals: LabSignalPct[]
   disagree: string[]
 }
@@ -566,9 +566,9 @@ export const api = {
     return get<BucketLeadsResponse>(`/leads/buckets?${q}`)
   },
   labLeads: (p: { bucket?: number; side: 'long' | 'short'; top_n?: number }) =>
-    get<LabLeadsResponse>(`/api/leads/lab${qs(p)}`),
+    get<LabLeadsResponse>(`/leads/lab${qs(p)}`),
   labBuckets: (side: 'long' | 'short') =>
-    get<{ buckets: LabBucketInfo[] }>(`/api/lab/buckets${qs({ side })}`),
+    get<{ buckets: LabBucketInfo[] }>(`/lab/buckets${qs({ side })}`),
   intradayLeads: () => get<IntradayLead[]>('/intraday/leads'),
   intradayPurge: () => post<{ purged: boolean; removed_buffer: boolean }>('/intraday/purge', {}),
   leads: (f: LeadFilters = {}) => get<LeadsResponse>('/leads' + leadsQuery(f)),

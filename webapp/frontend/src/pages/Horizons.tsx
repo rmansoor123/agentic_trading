@@ -40,7 +40,7 @@ function LeadCard({ lead }: { lead: LabLead }) {
           <div className="mt-0.5 text-xs text-gray-500">
             {lead.setup.replace(/_/g, ' ')}
             {lead.sector ? ` · ${lead.sector}` : ''}
-            {` · holds ~${lead.hold_bars} days`}
+            {lead.hold_bars != null && ` · holds ~${lead.hold_bars} days`}
           </div>
         </div>
         <div className="text-right">
@@ -122,7 +122,7 @@ export default function Horizons() {
   const { data, loading, error } = useAsync(
     () => api.labLeads({ bucket, side, top_n: 50 }), [bucket, side])
 
-  const buckets: LabBucketInfo[] = data?.buckets ?? sideBuckets
+  const buckets: LabBucketInfo[] = sideBuckets.length > 0 ? sideBuckets : data?.side === side ? data.buckets : []
   const active = buckets.find((b) => b.id === bucket)
   const noSignal = active != null && active.live_signals.length === 0
 
