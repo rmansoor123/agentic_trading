@@ -5,7 +5,9 @@ and stops before cutting into `--reserve` (kept for the nightly jobs). Tickers a
 recorded as covered only once their whole history is stored, so the next run continues
 where this one stopped. Tickers with truncated histories at the 31-day boundary are
 also marked in the separate 'insider_truncated' table for visibility. Run it again on
-later days until every table reports complete.
+later days until every table reports complete. A table that finishes is recorded as
+complete (EventStore.mark_complete); the signal lab scores only complete tables. The
+weekly job runs this too: it refetches the earnings calendar and backfills new listings.
 
 Costs (measured 2026-12-06): earnings calendar 1 call per request (one year per
 request), insider 10 per request, sentiment 5 per ticker. A full run is ~85k calls.
