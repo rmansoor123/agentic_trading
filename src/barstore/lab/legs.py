@@ -1,5 +1,11 @@
 """Long and short legs of a signal: how its top and bottom fifth did against the
-average stock in the universe, date by date.
+average stock the signal could have picked, date by date.
+
+The benchmark is the per-date mean forward return over the RANKED set — names with a
+valid rank and a forward return that date — not the whole universe. A signal that
+needs a year of history cannot pick a young listing, so a whole-universe benchmark
+would score it against stocks it never saw (spec "universe mean"; intent kept: "the
+average stock the signal could have picked").
 
 Ranks are computed once per signal from what was known on the date — whether a name
 later has a forward return (it may delist) must not change where it ranked.
@@ -20,8 +26,10 @@ def signal_ranks(panel: pd.DataFrame, column: str, orientation: int,
 
 def leg_series(panel: pd.DataFrame, ranks: pd.Series, horizon: int,
                quantile: float = 0.2) -> pd.DataFrame:
-    excess = (panel[f"w_fwd_{horizon}"] - panel[f"mkt_{horizon}"]).astype("float64")
-    ok = ranks.notna() & excess.notna()
+    fwd = panel[f"w_fwd_{horizon}"].astype("float64")
+    ok = ranks.notna() & fwd.notna()
+    bench = fwd.where(ok).groupby(panel["date"]).transform("mean")
+    excess = fwd - bench
     top = ok & (ranks > 1 - quantile)
     bottom = ok & (ranks <= quantile)
     long = excess[top].groupby(panel.loc[top, "date"]).mean()

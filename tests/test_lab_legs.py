@@ -32,12 +32,37 @@ def test_wrong_orientation_loses_on_both_legs():
     assert (legs["long"] < 0).all() and (legs["short"] < 0).all()
 
 
-def test_leg_is_top_fifth_minus_universe_mean():
+def test_leg_is_top_fifth_minus_the_ranked_set_mean():
     p = _panel(n_dates=1)
+    p.loc[p.index[:5], "sig"] = np.nan          # five names the signal cannot see
     ranks = signal_ranks(p, "sig", 1)
     legs = leg_series(p, ranks, horizon=1)
+    ranked = p[ranks.notna()]
     top = p[ranks > 0.8]
-    assert legs["long"].iloc[0] == pytest.approx(top["w_fwd_1"].mean() - p["w_fwd_1"].mean())
+    bottom = p[ranks <= 0.2]
+    bench = ranked["w_fwd_1"].mean()
+    assert legs["long"].iloc[0] == pytest.approx(top["w_fwd_1"].mean() - bench)
+    assert legs["short"].iloc[0] == pytest.approx(bench - bottom["w_fwd_1"].mean())
+
+
+def test_benchmark_excludes_names_without_a_signal_value_or_forward_return():
+    p = _panel(n_dates=2, predictive=False)
+    # young listings: no signal value yet, and a huge forward return that a
+    # whole-universe benchmark would absorb
+    young = p["ticker"].isin(["T0", "T1", "T2", "T3", "T4"])
+    p.loc[young, "sig"] = np.nan
+    p.loc[young, "w_fwd_1"] = 0.50
+    p.loc[p["ticker"] == "T10", "w_fwd_1"] = np.nan     # ranked, but no forward return
+    p["mkt_1"] = p.groupby("date")["w_fwd_1"].transform("mean")
+    ranks = signal_ranks(p, "sig", 1)
+    legs = leg_series(p, ranks, horizon=1)
+    for d, grp in p.groupby("date"):
+        r = ranks[grp.index]
+        ok = r.notna() & grp["w_fwd_1"].notna()
+        bench = grp.loc[ok, "w_fwd_1"].mean()
+        top = grp.loc[ok & (r > 0.8), "w_fwd_1"].mean()
+        assert legs.loc[d, "long"] == pytest.approx(top - bench)
+        assert abs(legs.loc[d, "long"]) < 0.01            # not dragged down by the 50%s
 
 
 def test_thin_dates_are_skipped_and_ranks_ignore_missing_forward_returns():
