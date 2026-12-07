@@ -1,5 +1,7 @@
 # webapp/backend/lab_leads_service.py
-"""Serves the nightly lab leads (data/lab_leads.parquet) by bucket and side.
+"""Serves the nightly lab leads by bucket and side, for one universe — "all"
+(data/lab_leads.parquet, from data/lab/) or "large" (data/lab_leads_large.parquet, from
+data/lab_large/); see barstore.lab.universes.
 
 Thin read layer, like BucketLeadsService: the leads are built by
 scripts/precompute_lab_leads.py from the signals the lab validated. A bucket/side with
@@ -16,16 +18,19 @@ import pandas as pd
 from barstore import horizons as H
 from barstore.lab.live import lab_version, latest_run_date, live_signals
 from barstore.lab.registry import BUCKET_HORIZONS
+from barstore.lab.universes import universe
 
 NO_SIGNAL = "No validated signal yet"
 
 
 class LabLeadsService:
-    def __init__(self, data_dir: str):
-        self.leads_path = os.path.join(data_dir, "lab_leads.parquet")
-        self.lab_dir = os.path.join(data_dir, "lab")
+    def __init__(self, data_dir: str, universe_name: str = "all"):
+        self.universe = universe(universe_name)
+        stem = self.universe.leads_stem
+        self.leads_path = os.path.join(data_dir, f"{stem}.parquet")
+        self.lab_dir = os.path.join(data_dir, self.universe.lab_subdir)
         self.results_path = os.path.join(self.lab_dir, "results.parquet")
-        self.meta_path = os.path.join(data_dir, "lab_leads_meta.json")
+        self.meta_path = os.path.join(data_dir, f"{stem}_meta.json")
 
     def _leads(self) -> pd.DataFrame:
         return pd.read_parquet(self.leads_path) if os.path.exists(self.leads_path) \
@@ -91,7 +96,8 @@ class LabLeadsService:
 
     def leads(self, bucket: int | None, side: str, top_n: int = 50) -> dict:
         df = self._leads()
-        empty = {"as_of": None, "side": side, "total": 0, "leads": [],
+        empty = {"as_of": None, "side": side, "universe": self.universe.name,
+                 "total": 0, "leads": [],
                  "buckets": self.buckets(side), "lab_version": None,
                  "results_changed": self.results_changed()}
         if df.empty:
@@ -101,7 +107,8 @@ class LabLeadsService:
             sel = sel[sel["bucket"] == bucket]
         total = len(sel)
         sel = sel.sort_values("strength", ascending=False).head(top_n)
-        return {"as_of": str(df["as_of"].iloc[0]), "side": side, "total": int(total),
+        return {"as_of": str(df["as_of"].iloc[0]), "side": side,
+                "universe": self.universe.name, "total": int(total),
                 "leads": [self._clean(r) for r in sel.to_dict("records")],
                 "buckets": self.buckets(side),
                 "lab_version": str(df["lab_version"].iloc[0]),

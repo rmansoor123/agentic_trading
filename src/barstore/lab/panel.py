@@ -14,18 +14,24 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from barstore.adjust.engine import adjust_bars
 from barstore.calibration import add_professional, attach_forward_returns, build_panel
 from barstore.lab.event_signals import EventTables, add_event_signals
 from barstore.lab.price_signals import add_lab_signals, raw_dollar_volume_20
 from barstore.lab.registry import ALL_HORIZONS
+from barstore.lab.universes import market_cap_series
 
 _BAR_COLS = ["ticker", "date", "open", "high", "low", "close", "volume"]
 
 
 def load_adjusted_bars(store, tickers, start: str, end: str,
                        sessions: set[str] | None = None) -> pd.DataFrame:
-    """Adjusted OHLC (as of `end`), raw volume, and `raw_close` — the close as traded
-    that day, for the point-in-time universe gate and dollar volume."""
+    """Adjusted OHLC (as of `end`), raw volume, `raw_close` — the close as traded that
+    day, for the point-in-time universe gate and dollar volume — and `split_close`, that
+    close on today's split basis without dividends (x today's shares = market cap)."""
+    actions = store._read_table("corporate_actions")
+    splits = {t: g for t, g in actions[actions["type"] == "split"].groupby("ticker")}
+    no_splits = actions.iloc[0:0]
     frames = []
     for t in tickers:
         h = store.history(t, start, end, as_of=end)
@@ -34,9 +40,11 @@ def load_adjusted_bars(store, tickers, start: str, end: str,
         raw = store.history(t, start, end, as_of=end, adjusted=False)
         if not np.array_equal(raw["date"].to_numpy(), h["date"].to_numpy()):
             raise ValueError(f"{t}: raw and adjusted bars are not aligned")
-        frames.append(h[_BAR_COLS].assign(raw_close=raw["close"].to_numpy()))
+        split = adjust_bars(raw, splits.get(t, no_splits), end)
+        frames.append(h[_BAR_COLS].assign(raw_close=raw["close"].to_numpy(),
+                                          split_close=split["close"].to_numpy()))
     if not frames:
-        return pd.DataFrame(columns=[*_BAR_COLS, "raw_close"])
+        return pd.DataFrame(columns=[*_BAR_COLS, "raw_close", "split_close"])
     bars = pd.concat(frames, ignore_index=True)
     if sessions is not None:
         bars = bars[bars["date"].isin(sessions)]
@@ -95,10 +103,15 @@ def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
                     horizons=ALL_HORIZONS, min_price: float = 5.0,
                     min_dollar_volume: float = 1e6, chunk: int = 500,
                     keep_from: str | None = None,
-                    events: EventTables | None = None) -> pd.DataFrame:
+                    events: EventTables | None = None,
+                    min_market_cap: float = 0.0, shares=None) -> pd.DataFrame:
     """`keep_from`: drop rows dated before it (the warm-up) chunk by chunk, so the full
     pre-trim panel is never held. Signals and forward returns are computed per ticker
-    first and winsorising is per date, so this equals trimming the finished panel."""
+    first and winsorising is per date, so this equals trimming the finished panel.
+    `min_market_cap` > 0 also gates on the point-in-time market cap (split_close x
+    `shares`, a ticker -> share count mapping); rows with no share count are dropped."""
+    if min_market_cap > 0 and shares is None:
+        raise ValueError("a market-cap gate needs share counts")
     fwd_cols = [f"fwd_{h}d" for h in horizons]
     keep = ["ticker", "date", *columns, *fwd_cols]
     tickers = bars["ticker"].unique()
@@ -118,6 +131,8 @@ def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
             raise KeyError(f"panel has no column(s) {missing}")
         price, dv20 = gate_inputs(p)
         universe = (price >= min_price) & (dv20 >= min_dollar_volume)
+        if min_market_cap > 0:
+            universe &= market_cap_series(p, shares) >= min_market_cap
         if keep_from is not None:
             universe &= p["date"] >= keep_from
         p = p.loc[universe, keep]

@@ -22,6 +22,7 @@ from barstore.ledger import (journal_leads, evaluate, summarize,   # noqa: E402
                              decay_by_horizon, normalize_journal, rebase_levels,
                              JOURNAL_COLUMNS)
 from barstore.adjust.engine import adjust_bars               # noqa: E402
+from barstore.lab.universes import UNIVERSES                 # noqa: E402
 from barstore.store.barstore import BarStore                 # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -67,14 +68,22 @@ def outcome_inputs(store: BarStore, journal: pd.DataFrame
     return rebase_levels(journal, splits, end=end), by_ticker, trade_by_ticker
 
 
+def lead_sources(data_dir: str) -> list[tuple[str, str]]:
+    """(lead file, ledger source) for every book: the legacy leads and one per lab
+    universe, so each universe's leads are journaled and scored as their own book."""
+    out = [(os.path.join(data_dir, "leads_by_bucket.parquet"), "legacy")]
+    out += [(os.path.join(data_dir, f"{u.leads_stem}.parquet"), u.source)
+            for u in UNIVERSES.values()]
+    return out
+
+
 def main() -> int:
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
     store = BarStore(data_dir)
     t0 = time.time()
 
-    legacy_path = os.path.join(data_dir, "leads_by_bucket.parquet")
-    lab_path = os.path.join(data_dir, "lab_leads.parquet")
-    if not (os.path.exists(legacy_path) or os.path.exists(lab_path)):
+    sources = lead_sources(data_dir)
+    if not any(os.path.exists(path) for path, _ in sources):
         print("no leads to journal — run scripts/precompute_leads.py first")
         return 1
 
@@ -86,7 +95,7 @@ def main() -> int:
     today = pd.Timestamp.now().strftime("%Y-%m-%d")
     version = _code_version()
     parts = []
-    for path, source in ((legacy_path, "legacy"), (lab_path, "lab")):
+    for path, source in sources:
         if os.path.exists(path):
             part = journal_leads(pd.read_parquet(path), journaled_at=today,
                                  code_version=version, source=source)

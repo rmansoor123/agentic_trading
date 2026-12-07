@@ -52,7 +52,7 @@ def render_summary(results: pd.DataFrame, run_date: str, meta: dict) -> str:
     lines = [f"# Signal lab run {run_date}", "",
              f"{meta.get('tests', len(results))} tests (signal x bucket x side) over "
              f"{meta.get('dates', '?')} dates, {meta.get('years', '?')} years, "
-             f"{meta.get('tickers', '?')} tickers. Pass bar: t >= 3, >= 4/5 periods, "
+             f"{meta.get('tickers', '?')} tickers ({meta.get('universe', 'All stocks')}). Pass bar: t >= 3, >= 4/5 periods, "
              "positive in up and down markets, not redundant.", ""]
     passed = results[results["passed"]]
     lines.append(f"**{len(passed)} passed.**")

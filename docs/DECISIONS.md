@@ -956,3 +956,24 @@ every earlier lead was long).
 
 The first build was NOT journaled: its data date (Dec 3) is before Friday's session, which has
 already traded. The first journaled lab leads are the next nightly's, published before the open.
+
+---
+
+## 2026-12-07 — Large-cap ($2B+) lab and leads, a separate book
+
+The lab now also tests every signal on stocks worth $2B+ that day
+(`run_signal_lab.py --universe large` → `data/lab_large/`). Market-cap history is not
+stored, so the point-in-time cap is the split-adjusted close that day × today's share count.
+Large-cap leads use only the large lab's passed signals and rank only today's $2B+ stocks
+(`data/lab_leads_large.parquet`); the ledger journals them as source `lab_large`. Horizons
+has an All stocks / Large caps switch.
+
+**First run (2026-12-04, 2,975 tickers, earnings + insider scored, sentiment pending):** 9 passes,
+all short — reversal 1/3/5-day and earnings miss in buckets 2-3, earnings miss alone in
+bucket 4 (t 3.07). Insider buying does not pass among large caps. No long passes; nothing in
+buckets 5-7. First build: 20 short leads each in buckets 2-4, median cap $4.9B.
+
+Also: a short's target is floored at a 90% decline (a 15%-ATR stock had a negative target),
+and R:R / reward are computed from the real distances.
+
+The weekly job runs both labs; the nightly builds both lead sets and journals both.

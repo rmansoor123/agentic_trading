@@ -26,7 +26,7 @@ def demo(tmp_path_factory):
 def test_load_adjusted_bars_shape_and_session_filter(demo):
     bars = demo[0]
     assert list(bars.columns) == ["ticker", "date", "open", "high", "low", "close", "volume",
-                                  "raw_close"]
+                                  "raw_close", "split_close"]
     assert set(bars["ticker"]) == set(DEMO_TICKERS)
 
 

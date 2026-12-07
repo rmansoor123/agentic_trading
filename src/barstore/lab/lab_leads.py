@@ -63,11 +63,16 @@ def score_side(today: pd.DataFrame, signals: list[LiveSignal], side: str,
     return pd.DataFrame({"score": score, "explain": explain}, index=today.index)
 
 
+# A short can make at most 100%; on a very volatile stock reward_mult x ATR can exceed
+# the price, so the target is floored at a 90% decline.
+SHORT_TARGET_FLOOR = 0.10
+
+
 def trade_levels(close: float, atr: float, side: str, stop_mult: float,
                  reward_mult: float) -> tuple[float, float]:
     if side == "long":
         return close - stop_mult * atr, close + reward_mult * atr
-    return close + stop_mult * atr, close - reward_mult * atr
+    return close + stop_mult * atr, max(close - reward_mult * atr, SHORT_TARGET_FLOOR * close)
 
 
 def _bands(bucket: int, levels: dict | None) -> tuple[float, float]:
@@ -79,7 +84,8 @@ def _bands(bucket: int, levels: dict | None) -> tuple[float, float]:
 
 def build_lab_leads(today: pd.DataFrame, live: dict, as_of: str, lab_version: str,
                     budget: RiskBudget, top_n: int = 20,
-                    levels: dict | None = None, min_names: int = 20) -> pd.DataFrame:
+                    levels: dict | None = None, min_names: int = 20,
+                    source: str = "lab") -> pd.DataFrame:
     today = today.drop_duplicates("ticker", keep="last").reset_index(drop=True)
     rows = []
     for (bucket, side), signals in sorted(live.items()):
@@ -100,6 +106,7 @@ def build_lab_leads(today: pd.DataFrame, live: dict, as_of: str, lab_version: st
             close, atr = float(r.close), float(r.atr_pct) * float(r.close)
             stop, target = trade_levels(close, atr, side, stop_mult, reward_mult)
             shares, dollars, risk_dollars = budget.size(close, stop)
+            risk, reward = abs(close - stop), abs(target - close)
             explain = r.explain
             rows.append({
                 "as_of": as_of, "regime": None, "bucket": bucket,
@@ -107,8 +114,8 @@ def build_lab_leads(today: pd.DataFrame, live: dict, as_of: str, lab_version: st
                 "ticker": r.ticker, "sector": r.sector, "setup": f"lab_{side}",
                 "direction": side, "strength": float(r.score),
                 "entry": close, "stop": stop, "target": target,
-                "risk_per_share": abs(close - stop), "reward_per_share": abs(target - close),
-                "rr": reward_mult / stop_mult, "risk_atr": stop_mult, "reward_atr": reward_mult,
+                "risk_per_share": risk, "reward_per_share": reward,
+                "rr": reward / risk, "risk_atr": stop_mult, "reward_atr": reward / atr,
                 "shares": shares, "position_dollars": dollars, "risk_dollars": risk_dollars,
                 "risk_pct_of_equity": (risk_dollars / budget.equity)
                 if (risk_dollars and budget.equity) else None,
@@ -119,7 +126,7 @@ def build_lab_leads(today: pd.DataFrame, live: dict, as_of: str, lab_version: st
                     f"{e['signal']} "
                     f"{(e['percentile'] if side == 'long' else 1 - e['percentile']):.0%}"
                     for e in explain),
-                "side": side, "source": "lab", "lab_version": lab_version,
+                "side": side, "source": source, "lab_version": lab_version,
                 "hold_bars": BUCKET_HORIZONS[bucket][0],
                 "signals": json.dumps(explain), "disagree": "[]",
             })

@@ -64,3 +64,10 @@ def test_outcome_inputs_trade_bars_are_split_only(tmp_path):
     tb = trade_by_ticker[t]
     across = tb[tb["date"] >= ex]["close"].iloc[0] / tb[tb["date"] < ex]["close"].iloc[-1]
     assert across > 0.7
+
+
+def test_every_lab_universe_is_journaled_as_its_own_book(tmp_path):
+    import os
+    got = {os.path.basename(p): s for p, s in ul.lead_sources(str(tmp_path))}
+    assert got == {"leads_by_bucket.parquet": "legacy", "lab_leads.parquet": "lab",
+                   "lab_leads_large.parquet": "lab_large"}

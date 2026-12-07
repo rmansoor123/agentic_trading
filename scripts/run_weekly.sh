@@ -17,4 +17,6 @@ echo "=== $(date) weekly start ===" >> "$LOG"
 .venv/bin/python scripts/backfill_events.py --reserve 30000 >> "$LOG" 2>&1
 # signal lab: score every signal for every bucket and side (docs/superpowers/specs/2026-12-06-signal-lab-design.md)
 .venv/bin/python scripts/run_signal_lab.py --years 13       >> "$LOG" 2>&1
+# the same signals tested on stocks worth $2B+ that day -> data/lab_large/
+.venv/bin/python scripts/run_signal_lab.py --years 13 --universe large >> "$LOG" 2>&1
 echo "=== $(date) weekly done ===" >> "$LOG"
