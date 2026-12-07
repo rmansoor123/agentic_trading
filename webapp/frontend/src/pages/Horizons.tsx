@@ -118,9 +118,11 @@ export default function Horizons() {
   // Both sides' bucket summaries: drive the tab counts and the default bucket.
   const shortB = useAsync(() => api.labBuckets('short', universe), [universe])
   const longB = useAsync(() => api.labBuckets('long', universe), [universe])
-  const sideBuckets: LabBucketInfo[] = (side === 'short' ? shortB.data : longB.data)?.buckets ?? []
-  const count = (b: { data: { buckets: LabBucketInfo[] } | null }) =>
-    b.data ? b.data.buckets.reduce((n, x) => n + x.lead_count, 0) : null
+  // Ignore the previous universe's buckets while the new ones load.
+  const sideB = side === 'short' ? shortB : longB
+  const sideBuckets: LabBucketInfo[] = sideB.loading ? [] : sideB.data?.buckets ?? []
+  const count = (b: { data: { buckets: LabBucketInfo[] } | null; loading: boolean }) =>
+    b.data && !b.loading ? b.data.buckets.reduce((n, x) => n + x.lead_count, 0) : null
 
   // Default: first bucket with live signals on this side (fallback bucket 3).
   const bucket = picked ?? sideBuckets.find((b) => b.live_signals.length > 0)?.id ?? 3
@@ -222,7 +224,7 @@ export default function Horizons() {
       )}
 
       {loading && <Spinner />}
-      {error && <ErrorBanner message={String(error)} />}
+      {(error || sideB.error) && <ErrorBanner message={String(error || sideB.error)} />}
 
       {data && !loading && (
         <>
