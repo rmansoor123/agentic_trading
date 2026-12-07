@@ -6,7 +6,11 @@ signal with the lab's own panel builder on the last ~320 sessions (the same code
 tested — no second implementation), scores and constructs leads (barstore.lab.lab_leads)
 and writes data/lab_leads.parquet. No API calls.
 
-    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_lab_leads.py
+Each universe (barstore.lab.universes) gets its own leads from its own lab results:
+"all" from data/lab/ -> data/lab_leads.parquet, "large" ($2B+ today) from data/lab_large/
+-> data/lab_leads_large.parquet. Today's panel is built once and shared.
+
+    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_lab_leads.py [--universe all|large]
 """
 from __future__ import annotations
 
@@ -28,6 +32,7 @@ from barstore.lab.event_signals import EVENT_COLUMNS, load_event_tables  # noqa:
 from barstore.lab.lab_leads import LAB_LEAD_COLUMNS, build_lab_leads  # noqa: E402
 from barstore.lab.live import lab_version, latest_run_date, live_signals  # noqa: E402
 from barstore.lab.panel import build_lab_panel, load_adjusted_bars, load_benchmark  # noqa: E402
+from barstore.lab.universes import UNIVERSES, Universe, universe  # noqa: E402
 from barstore.leads import RiskBudget                              # noqa: E402
 from barstore.store.barstore import BarStore                       # noqa: E402
 
@@ -48,11 +53,12 @@ def _config() -> dict:
 
 
 def _write(df: pd.DataFrame, data_dir: str, live: dict | None = None,
-           as_of: str | None = None, version: str | None = None) -> None:
+           as_of: str | None = None, version: str | None = None,
+           uni: Universe = UNIVERSES["all"]) -> None:
     """Write the leads and, at the same moment, the sidecar naming exactly the live set
     the leads were built from (so the page never pairs them with a newer results file)."""
-    path = os.path.join(data_dir, "lab_leads.parquet")
-    meta_path = os.path.join(data_dir, "lab_leads_meta.json")
+    path = os.path.join(data_dir, f"{uni.leads_stem}.parquet")
+    meta_path = os.path.join(data_dir, f"{uni.leads_stem}_meta.json")
     meta = {"as_of": as_of, "lab_version": version,
             "live": {f"{b}:{s}": [{"name": x.name, "family": x.family, "t": float(x.t)}
                                   for x in sigs]
@@ -106,59 +112,92 @@ def today_frame(store, data_dir: str, columns: list[str], events,
     return as_of, today.reset_index(drop=True)
 
 
-def run(data_dir: str, progress=print) -> pd.DataFrame:
-    t0 = time.time()
-    lab_dir = os.path.join(data_dir, "lab")
+def _live_set(data_dir: str, uni: Universe, complete: set[str], progress):
+    """(live signals, lab version) from the universe's lab results, minus event signals
+    whose backfill is incomplete; None when that lab has never run."""
+    lab_dir = os.path.join(data_dir, uni.lab_subdir)
     res_path = os.path.join(lab_dir, "results.parquet")
     if not os.path.exists(res_path):
-        progress("no lab results — run scripts/run_signal_lab.py first")
-        empty = pd.DataFrame(columns=LAB_LEAD_COLUMNS)
-        _write(empty, data_dir, live_signals(pd.DataFrame(columns=RESULT_COLUMNS)))
-        return empty
+        return None
     results = pd.read_parquet(res_path)
     live = live_signals(results)
-    version = lab_version(results, latest_run_date(lab_dir))
-    complete = _complete_families(data_dir)
     _drop(live, lambda s: s.family not in EVENT_FAMILIES or s.family in complete,
           "event backfill incomplete", progress)
-    needs_events = any(s.family in EVENT_FAMILIES for sigs in live.values() for s in sigs)
+    return live, lab_version(results, latest_run_date(lab_dir))
+
+
+def _budget(cfg: dict) -> RiskBudget:
+    risk = cfg.get("risk", {}) or {}
+    return RiskBudget(equity=risk.get("account_equity"),
+                      risk_per_trade_pct=risk.get("risk_per_trade_pct", 0.01),
+                      max_position_pct=risk.get("max_position_pct", 0.20),
+                      max_positions=risk.get("max_positions", 10),
+                      max_per_sector=risk.get("max_per_sector", 3))
+
+
+def run(data_dir: str, progress=print,
+        universes: tuple[str, ...] = tuple(UNIVERSES)) -> dict[str, pd.DataFrame]:
+    """Leads per universe name. Each universe uses only its own lab's passed signals and
+    ranks only its own stocks (the large-cap lab legs were formed among large caps)."""
+    t0 = time.time()
+    complete = _complete_families(data_dir)
+    unis = [universe(n) for n in universes]
+    sets = {}
+    out: dict[str, pd.DataFrame] = {}
+    for uni in unis:
+        got = _live_set(data_dir, uni, complete, progress)
+        if got is None:
+            progress(f"{uni.name}: no lab results — run scripts/run_signal_lab.py"
+                     f"{'' if uni.name == 'all' else ' --universe ' + uni.name} first")
+            out[uni.name] = pd.DataFrame(columns=LAB_LEAD_COLUMNS)
+            _write(out[uni.name], data_dir,
+                   live_signals(pd.DataFrame(columns=RESULT_COLUMNS)), uni=uni)
+        else:
+            sets[uni.name] = got
+    needs_events = any(s.family in EVENT_FAMILIES for live, _ in sets.values()
+                       for sigs in live.values() for s in sigs)
     events = load_event_tables(data_dir) if needs_events else None
-    if needs_events and events is None:
-        _drop(live, lambda s: s.family not in EVENT_FAMILIES,
-              "no event tables", progress)
     producible = producible_columns(events is not None)
-    _drop(live, lambda s: s.column in producible, "column the panel cannot produce",
-          progress)
-    columns = sorted({s.column for sigs in live.values() for s in sigs})
+    for live, _ in sets.values():
+        if needs_events and events is None:
+            _drop(live, lambda s: s.family not in EVENT_FAMILIES, "no event tables", progress)
+        _drop(live, lambda s: s.column in producible, "column the panel cannot produce",
+              progress)
+    columns = sorted({s.column for live, _ in sets.values()
+                      for sigs in live.values() for s in sigs})
     if not columns:
-        progress("no live signals — writing an empty lead file")
-        empty = pd.DataFrame(columns=LAB_LEAD_COLUMNS)
-        _write(empty, data_dir, live, version=version)
-        return empty
+        for name, (live, version) in sets.items():
+            progress(f"{name}: no live signals — writing an empty lead file")
+            out[name] = pd.DataFrame(columns=LAB_LEAD_COLUMNS)
+            _write(out[name], data_dir, live, version=version, uni=universe(name))
+        return out
     store = BarStore(data_dir)
     as_of, today = today_frame(store, data_dir, columns, events)
     cfg = _config()
-    risk = cfg.get("risk", {}) or {}
-    budget = RiskBudget(equity=risk.get("account_equity"),
-                        risk_per_trade_pct=risk.get("risk_per_trade_pct", 0.01),
-                        max_position_pct=risk.get("max_position_pct", 0.20),
-                        max_positions=risk.get("max_positions", 10),
-                        max_per_sector=risk.get("max_per_sector", 3))
+    budget = _budget(cfg)
     lab_cfg = cfg.get("lab", {}) or {}
     levels = {int(k): tuple(v) for k, v in (lab_cfg.get("levels") or {}).items()}
-    leads = build_lab_leads(today, live, as_of, version, budget,
-                            top_n=int(lab_cfg.get("top_n", 20)), levels=levels or None,
-                            min_names=MIN_NAMES)
-    _write(leads, data_dir, live, as_of=as_of, version=version)
-    counts = leads.groupby(["bucket", "side"]).size().to_dict() if not leads.empty else {}
-    progress(f"lab leads {as_of} ({version}): {counts or 'none'} "
-             f"from {len(today):,} gated tickers in {time.time() - t0:.0f}s")
-    return leads
+    for name, (live, version) in sets.items():
+        uni = universe(name)
+        frame = today if uni.min_market_cap <= 0 else \
+            today[today["market_cap"].astype("float64") >= uni.min_market_cap]
+        leads = build_lab_leads(frame, live, as_of, version, budget,
+                                top_n=int(lab_cfg.get("top_n", 20)), levels=levels or None,
+                                min_names=MIN_NAMES, source=uni.source)
+        _write(leads, data_dir, live, as_of=as_of, version=version, uni=uni)
+        counts = leads.groupby(["bucket", "side"]).size().to_dict() if not leads.empty else {}
+        progress(f"{name} lab leads {as_of} ({version}): {counts or 'none'} "
+                 f"from {len(frame):,} gated tickers in {time.time() - t0:.0f}s")
+        out[name] = leads
+    return out
 
 
 def main() -> int:
+    args = sys.argv[1:]
+    names = (args[args.index("--universe") + 1],) if "--universe" in args \
+        else tuple(UNIVERSES)
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
-    run(data_dir)
+    run(data_dir, universes=names)
     return 0
 
 

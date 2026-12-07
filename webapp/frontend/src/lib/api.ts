@@ -412,6 +412,7 @@ export interface BucketLeadsResponse {
   buckets: BucketInfo[]
 }
 
+export type LabUniverse = 'all' | 'large'
 export interface LabSignalRef { name: string; family: string; t: number }
 export interface LabBucketInfo {
   id: number; name: string; label: string; style: string
@@ -428,7 +429,7 @@ export interface LabLead extends Omit<BucketLead, 'direction'> {
   disagree: string[]
 }
 export interface LabLeadsResponse {
-  as_of: string | null; side: 'long' | 'short'; total: number
+  as_of: string | null; side: 'long' | 'short'; universe: LabUniverse; total: number
   leads: LabLead[]; buckets: LabBucketInfo[]; lab_version: string | null
   results_changed: boolean
 }
@@ -566,10 +567,10 @@ export const api = {
     if (p.top_n != null) q.set('top_n', String(p.top_n))
     return get<BucketLeadsResponse>(`/leads/buckets?${q}`)
   },
-  labLeads: (p: { bucket?: number; side: 'long' | 'short'; top_n?: number }) =>
+  labLeads: (p: { bucket?: number; side: 'long' | 'short'; top_n?: number; universe?: LabUniverse }) =>
     get<LabLeadsResponse>(`/leads/lab${qs(p)}`),
-  labBuckets: (side: 'long' | 'short') =>
-    get<{ buckets: LabBucketInfo[] }>(`/lab/buckets${qs({ side })}`),
+  labBuckets: (side: 'long' | 'short', universe: LabUniverse = 'all') =>
+    get<{ buckets: LabBucketInfo[] }>(`/lab/buckets${qs({ side, universe })}`),
   intradayLeads: () => get<IntradayLead[]>('/intraday/leads'),
   intradayPurge: () => post<{ purged: boolean; removed_buffer: boolean }>('/intraday/purge', {}),
   leads: (f: LeadFilters = {}) => get<LeadsResponse>('/leads' + leadsQuery(f)),

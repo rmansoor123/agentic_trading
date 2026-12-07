@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, type LabLead, type LabBucketInfo } from '../lib/api'
+import { api, type LabLead, type LabBucketInfo, type LabUniverse } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { usd, num } from '../lib/format'
 import { Card, PageHeader, Badge, Spinner, ErrorBanner, Empty } from '../components/ui'
@@ -20,6 +20,11 @@ function ordinal(p: number): string {
 }
 
 type Side = 'long' | 'short'
+
+const UNIVERSES: { id: LabUniverse; label: string }[] = [
+  { id: 'all', label: 'All stocks' },
+  { id: 'large', label: 'Large caps ($2B+)' },
+]
 
 function LeadCard({ lead }: { lead: LabLead }) {
   const risk = Math.abs(lead.entry - lead.stop)
@@ -107,11 +112,12 @@ function LeadCard({ lead }: { lead: LabLead }) {
 
 export default function Horizons() {
   const [side, setSide] = useState<Side>('short')
+  const [universe, setUniverse] = useState<LabUniverse>('all')
   const [picked, setPicked] = useState<number | null>(null)
 
   // Both sides' bucket summaries: drive the tab counts and the default bucket.
-  const shortB = useAsync(() => api.labBuckets('short'), [])
-  const longB = useAsync(() => api.labBuckets('long'), [])
+  const shortB = useAsync(() => api.labBuckets('short', universe), [universe])
+  const longB = useAsync(() => api.labBuckets('long', universe), [universe])
   const sideBuckets: LabBucketInfo[] = (side === 'short' ? shortB.data : longB.data)?.buckets ?? []
   const count = (b: { data: { buckets: LabBucketInfo[] } | null }) =>
     b.data ? b.data.buckets.reduce((n, x) => n + x.lead_count, 0) : null
@@ -120,13 +126,15 @@ export default function Horizons() {
   const bucket = picked ?? sideBuckets.find((b) => b.live_signals.length > 0)?.id ?? 3
 
   const { data, loading, error } = useAsync(
-    () => api.labLeads({ bucket, side, top_n: 50 }), [bucket, side])
+    () => api.labLeads({ bucket, side, top_n: 50, universe }), [bucket, side, universe])
 
-  const buckets: LabBucketInfo[] = sideBuckets.length > 0 ? sideBuckets : data?.side === side ? data.buckets : []
+  const buckets: LabBucketInfo[] = sideBuckets.length > 0 ? sideBuckets
+    : data?.side === side && data.universe === universe ? data.buckets : []
   const active = buckets.find((b) => b.id === bucket)
   const noSignal = active != null && active.live_signals.length === 0
 
   const switchSide = (s: Side) => { setSide(s); setPicked(null) }
+  const switchUniverse = (u: LabUniverse) => { setUniverse(u); setPicked(null) }
 
   return (
     <div>
@@ -135,7 +143,20 @@ export default function Horizons() {
         subtitle="Leads by holding period, built from the signal lab's validated signals"
       />
 
-      <div className="mb-3 flex gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="mr-2 inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
+          {UNIVERSES.map((u) => (
+            <button
+              key={u.id}
+              onClick={() => switchUniverse(u.id)}
+              className={`rounded-md px-3 py-1 text-sm font-medium transition ${
+                u.id === universe ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              {u.label}
+            </button>
+          ))}
+        </div>
         {(['short', 'long'] as Side[]).map((s) => {
           const c = count(s === 'short' ? shortB : longB)
           const on = s === side
@@ -194,7 +215,8 @@ export default function Horizons() {
           <div className="font-medium text-gray-800">{active.note || 'No validated signal yet'}</div>
           <div className="mt-1">
             The signal lab has not found a signal that passes its out-of-sample bar for this
-            holding period and side. Leads appear here automatically when one does.
+            holding period and side{universe === 'large' ? ' among stocks worth $2B+' : ''}.
+            Leads appear here automatically when one does.
           </div>
         </Card>
       )}

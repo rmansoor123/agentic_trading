@@ -26,7 +26,7 @@ def _store(tmp_path, results=None):
 
 def test_no_results_writes_an_empty_file(tmp_path):
     d = _store(tmp_path)
-    out = pl.run(d, progress=lambda *a: None)
+    out = pl.run(d, progress=lambda *a: None)["all"]
     assert out.empty
     got = pd.read_parquet(os.path.join(d, "lab_leads.parquet"))
     assert list(got.columns) == LAB_LEAD_COLUMNS
@@ -39,7 +39,7 @@ def test_builds_short_leads_from_live_price_signals(tmp_path, monkeypatch):
     monkeypatch.setattr(pl, "MIN_PRICE", 1.0)
     monkeypatch.setattr(pl, "MIN_DOLLAR_VOLUME", 0.0)
     monkeypatch.setattr(pl, "MIN_NAMES", 3)
-    out = pl.run(d, progress=lambda *a: None)
+    out = pl.run(d, progress=lambda *a: None)["all"]
     assert not out.empty
     assert set(out["bucket"]) == {2} and set(out["side"]) == {"short"}
     assert out["as_of"].nunique() == 1
@@ -69,7 +69,7 @@ def test_unknown_column_is_dropped_and_the_rest_still_run(tmp_path, monkeypatch)
     d = _store(tmp_path, res)
     _loose(monkeypatch)
     logs = []
-    out = pl.run(d, progress=logs.append)
+    out = pl.run(d, progress=logs.append)["all"]
     assert not out.empty and set(out["side"]) == {"short"}
     assert any("renamed_away" in m for m in logs)
 
@@ -83,7 +83,7 @@ def test_event_signal_without_event_tables_is_dropped(tmp_path, monkeypatch):
     monkeypatch.setattr(pl, "_complete_families", lambda data_dir: {"earnings"})
     monkeypatch.setattr(pl, "load_event_tables", lambda data_dir: None)
     logs = []
-    out = pl.run(d, progress=logs.append)
+    out = pl.run(d, progress=logs.append)["all"]
     assert not out.empty and set(out["side"]) == {"short"}
     assert any("earnings_surprise" in m for m in logs)
 
@@ -94,7 +94,7 @@ def test_writes_the_meta_sidecar_with_the_live_set_used(tmp_path, monkeypatch):
                     ["renamed_away", "price_volume", "no_such_col", 1, 2, "long", 4.0, True]])
     d = _store(tmp_path, res)
     _loose(monkeypatch)
-    out = pl.run(d, progress=lambda *a: None)
+    out = pl.run(d, progress=lambda *a: None)["all"]
     with open(os.path.join(d, "lab_leads_meta.json")) as f:
         meta = json.load(f)
     assert meta["as_of"] == out["as_of"].iloc[0]
@@ -103,3 +103,44 @@ def test_writes_the_meta_sidecar_with_the_live_set_used(tmp_path, monkeypatch):
                                         "t": 5.0}]
     assert meta["live"]["2:long"] == []          # dropped signal absent, empty list kept
     assert "3:long" in meta["live"]
+
+
+def _large_results(d, res):
+    os.makedirs(os.path.join(d, "lab_large", "runs"), exist_ok=True)
+    res.to_parquet(os.path.join(d, "lab_large", "results.parquet"), index=False)
+    with open(os.path.join(d, "lab_large", "runs", "2026-12-07.md"), "w") as f:
+        f.write("x")
+
+
+def test_large_universe_uses_its_own_lab_and_only_large_caps(tmp_path, monkeypatch):
+    import dataclasses
+
+    from barstore.lab import universes as U
+    all_res = _results([["reversal_1d", "price_volume", "ret_1d", -1, 2, "short", 5.0, True]])
+    large_res = _results([["reversal_5d", "price_volume", "ret_5d", -1, 3, "short", 4.0, True]])
+    d = _store(tmp_path, all_res)
+    _large_results(d, large_res)
+    _loose(monkeypatch)
+    caps = pd.read_parquet(os.path.join(d, "securities.parquet"))["market_cap"]
+    cut = float(caps.median())
+    monkeypatch.setitem(U.UNIVERSES, "large",
+                        dataclasses.replace(U.UNIVERSES["large"], min_market_cap=cut))
+    out = pl.run(d, progress=lambda *a: None)
+    small, large = out["all"], out["large"]
+    assert set(small["bucket"]) == {2} and set(small["source"]) == {"lab"}
+    assert set(large["bucket"]) == {3} and set(large["source"]) == {"lab_large"}
+    assert (large["market_cap"] >= cut).all()
+    assert large["lab_version"].iloc[0].startswith("2026-12-07:")
+    saved = pd.read_parquet(os.path.join(d, "lab_leads_large.parquet"))
+    assert len(saved) == len(large)
+    assert os.path.exists(os.path.join(d, "lab_leads_large_meta.json"))
+
+
+def test_large_universe_without_a_lab_run_writes_an_empty_file(tmp_path, monkeypatch):
+    res = _results([["reversal_1d", "price_volume", "ret_1d", -1, 2, "short", 5.0, True]])
+    d = _store(tmp_path, res)
+    _loose(monkeypatch)
+    out = pl.run(d, progress=lambda *a: None)
+    assert not out["all"].empty and out["large"].empty
+    got = pd.read_parquet(os.path.join(d, "lab_leads_large.parquet"))
+    assert list(got.columns) == LAB_LEAD_COLUMNS

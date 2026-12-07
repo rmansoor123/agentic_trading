@@ -95,3 +95,27 @@ def test_top_n_zero_is_rejected(tmp_path):
     assert client.get("/api/leads/lab", params={"side": "short", "top_n": 0}).status_code == 422
     assert client.get("/api/leads/lab",
                       params={"side": "short", "top_n": 501}).status_code == 422
+
+
+def test_large_universe_reads_its_own_files(tmp_path):
+    from app import create_app
+    d = str(tmp_path)
+    _seed(d)
+    os.makedirs(os.path.join(d, "lab_large"), exist_ok=True)
+    pd.DataFrame([["reversal_5d", "price_volume", "ret_5d", -1, 3, "short", 4.0, True]],
+                 columns=["signal", "family", "column", "orientation", "bucket", "side", "t",
+                          "passed"]).to_parquet(os.path.join(d, "lab_large", "results.parquet"))
+    lead = pd.read_parquet(os.path.join(d, "lab_leads.parquet")).assign(
+        bucket=3, ticker="BIG", source="lab_large")
+    lead.to_parquet(os.path.join(d, "lab_leads_large.parquet"))
+    large = LabLeadsService(d, "large")
+    out = large.leads(bucket=None, side="short")
+    assert out["universe"] == "large" and [x["ticker"] for x in out["leads"]] == ["BIG"]
+    b = {x["id"]: x for x in large.buckets("short")}
+    assert b[3]["live_signals"][0]["name"] == "reversal_5d" and b[2]["live_signals"] == []
+    client = TestClient(create_app(d))
+    r = client.get("/api/leads/lab", params={"side": "short", "universe": "large"})
+    assert r.json()["leads"][0]["ticker"] == "BIG"
+    assert client.get("/api/leads/lab", params={"side": "short"}).json()["leads"][0]["ticker"] == "AAA"
+    assert client.get("/api/lab/buckets",
+                      params={"side": "short", "universe": "mid"}).status_code == 422

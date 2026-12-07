@@ -37,6 +37,7 @@ echo "=== $(date) nightly start ===" >> "$LOG"
 if [ -f data/expand_event_backfill.flag ]; then
   .venv/bin/python scripts/backfill_events.py --reserve 5000 >> "$LOG" 2>&1 \
     && rm -f data/expand_event_backfill.flag \
-    && .venv/bin/python scripts/run_signal_lab.py --years 13 >> "$LOG" 2>&1
+    && .venv/bin/python scripts/run_signal_lab.py --years 13 >> "$LOG" 2>&1 \
+    && .venv/bin/python scripts/run_signal_lab.py --years 13 --universe large >> "$LOG" 2>&1
 fi
 echo "=== $(date) nightly done ===" >> "$LOG"

@@ -114,3 +114,28 @@ def test_duplicate_tickers_do_not_distort_scores():
     b = build_lab_leads(dup, live, "d", "v", RiskBudget(), min_names=5)
     assert a["strength"].iloc[0] == pytest.approx(b["strength"].iloc[0])
     assert b["ticker"].is_unique
+
+
+def test_short_target_never_falls_below_a_tenth_of_entry():
+    # 10 ATR of 15% = 150% of price: the raw target would be negative
+    stop, target = trade_levels(8.31, 0.15 * 8.31, "short", 2.0, 10.0)
+    assert stop == pytest.approx(8.31 + 2.0 * 0.15 * 8.31)
+    assert target == pytest.approx(0.831)
+
+
+def test_floored_target_reports_the_real_reward_and_rr():
+    today = _today()
+    today["atr_pct"] = 0.15
+    out = build_lab_leads(today, {(2, "short"): [REV1]}, "2026-12-04", "v", RiskBudget(),
+                          levels={2: (2.0, 10.0)}, min_names=5)
+    r = out.iloc[0]
+    assert r["target"] == pytest.approx(10.0)
+    assert r["reward_per_share"] == pytest.approx(90.0)
+    assert r["reward_atr"] == pytest.approx(90.0 / 15.0)
+    assert r["rr"] == pytest.approx(90.0 / 30.0)
+
+
+def test_source_tag_names_the_universe():
+    out = build_lab_leads(_today(), {(2, "short"): [REV1]}, "2026-12-04", "v", RiskBudget(),
+                          min_names=5, source="lab_large")
+    assert set(out["source"]) == {"lab_large"}

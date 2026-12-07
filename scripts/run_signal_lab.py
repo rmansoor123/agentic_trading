@@ -7,6 +7,10 @@ No API calls; reads the event tables when they exist. Default 13 years of evalua
 history: bucket 7 (252-day horizon) needs ~11.2 years to clear the history guard (see barstore.lab.verdict).
 
     BARSTORE_DATA_DIR=./data .venv/bin/python scripts/run_signal_lab.py [--years 13] [--limit N]
+        [--universe all|large]
+
+`--universe large` scores the same signals on stocks worth $2B+ that day (see
+barstore.lab.universes) and writes to data/lab_large/ instead of data/lab/.
 """
 from __future__ import annotations
 
@@ -26,6 +30,7 @@ from barstore.lab.evaluate import evaluate_all                  # noqa: E402
 from barstore.lab.panel import (benchmark_forward_returns, build_lab_panel,  # noqa: E402
                                 load_adjusted_bars, load_benchmark)
 from barstore.lab.registry import ALL_HORIZONS                  # noqa: E402
+from barstore.lab.universes import share_counts, universe       # noqa: E402
 from barstore.lab.report import (append_status_log, render_summary,  # noqa: E402
                                  save_run, status_changes)
 from barstore.store.barstore import BarStore                    # noqa: E402
@@ -36,10 +41,11 @@ _LOOKBACK_SESSIONS = 300        # warm-up for 252-day rolling metrics
 
 def run(data_dir: str, years: float = 13.0, limit: int | None = None,
         min_price: float = 5.0, min_dollar_volume: float = 1e6,
-        out_dir: str | None = None, progress=print) -> dict:
+        out_dir: str | None = None, progress=print, universe_name: str = "all") -> dict:
     t0 = time.time()
+    uni = universe(universe_name)
     store = BarStore(data_dir)
-    lab_dir = out_dir or os.path.join(data_dir, "lab")
+    lab_dir = out_dir or os.path.join(data_dir, uni.lab_subdir)
     bars_all = store._read_table("bars")
     cov = sessions.session_coverage(bars_all)
     del bars_all
@@ -78,10 +84,12 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None,
         progress(f"event tables: {len(events.earnings):,} earnings, "
                  f"{len(events.insider):,} insider ({len(events.insider_covered):,} tickers), "
                  f"{len(events.sentiment):,} sentiment ({len(events.sentiment_covered):,} tickers)")
-    progress(f"building panel ({len(bars):,} bars)")
+    shares = share_counts(secs) if uni.min_market_cap > 0 else None
+    progress(f"building panel ({len(bars):,} bars, universe {uni.label})")
     panel = build_lab_panel(bars, bench, reg.columns(), min_price=min_price,
                             min_dollar_volume=min_dollar_volume, keep_from=eval_start,
-                            events=events)
+                            events=events, min_market_cap=uni.min_market_cap,
+                            shares=shares)
     del bars                              # cut peak memory before evaluation
     progress(f"panel: {len(panel):,} ticker-days, {panel['date'].nunique():,} dates "
              f"({time.time() - t0:.0f}s)")
@@ -96,7 +104,7 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None,
     changes = append_status_log(status_changes(prev, results, run_date), lab_dir)
     summary = render_summary(results, run_date, {
         "tests": len(results), "dates": int(panel["date"].nunique()), "years": years,
-        "tickers": int(panel["ticker"].nunique())})
+        "tickers": int(panel["ticker"].nunique()), "universe": uni.label})
     summary_path = os.path.join(lab_dir, "runs", f"{run_date}.md")
     with open(summary_path, "w") as f:
         f.write(summary)
@@ -110,8 +118,9 @@ def main() -> int:
     args = sys.argv[1:]
     years = float(args[args.index("--years") + 1]) if "--years" in args else 13.0
     limit = int(args[args.index("--limit") + 1]) if "--limit" in args else None
+    name = args[args.index("--universe") + 1] if "--universe" in args else "all"
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
-    out = run(data_dir, years=years, limit=limit)
+    out = run(data_dir, years=years, limit=limit, universe_name=name)
     print()
     print(out["summary"])
     return 0
