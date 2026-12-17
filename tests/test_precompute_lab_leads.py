@@ -51,7 +51,7 @@ def test_builds_short_leads_from_live_price_signals(tmp_path, monkeypatch):
 
 
 def test_nightly_runs_lab_leads_between_legacy_leads_and_the_ledger():
-    with open(os.path.join(os.path.dirname(pl.__file__), "run_nightly.sh")) as f:
+    with open(os.path.join(os.path.dirname(pl.__file__), "pipeline.sh")) as f:
         sh = f.read()
     assert sh.index("precompute_leads.py") < sh.index("precompute_lab_leads.py") \
         < sh.index("update_ledger.py")

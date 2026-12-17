@@ -7,7 +7,7 @@ benchmark; then validate just the new slice and mark the store usable.
 Does NOT refresh fundamentals (EODHD's 10-calls-each endpoint) — those are kept from
 the periodic fundamentals ingest. So a daily run costs ~1-3 calls per updated ticker.
 
-    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/update_daily.py [end_date]
+    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/update_daily.py [end_date] [--refetch-last]
 """
 from __future__ import annotations
 
@@ -132,18 +132,21 @@ def update_to_current(store, adapter, end: str, *, vendor: str, benchmark: str =
 
 def update_to_current_bulk(store, adapter, end: str, *, vendor: str, benchmark: str = "SPY",
                            exchange: str = "US", ingested_at: str | None = None,
-                           on_progress=None) -> int:
+                           on_progress=None, refetch_last: bool = False) -> int:
     """Fast path: fetch each new day with ONE bulk call (all tickers), filter to our
     universe, append. Splits and dividends for the same days come from the bulk
     actions endpoint (2 more calls per day) and are written BEFORE the new slice is
-    validated, so a split reads as a split and not a crash. Returns tickers updated."""
+    validated, so a split reads as a split and not a crash. Returns tickers updated.
+
+    `refetch_last` also re-downloads the last stored day and replaces it: the morning
+    run's true-up of bars the evening run took shortly after the close."""
     ingested_at = ingested_at or f"{end}T00:00:00"
     bars = store._read_table("bars")
     if bars.empty:
         raise RuntimeError("store is empty — run the full backfill first")
     universe = set(bars["ticker"].unique())
 
-    first_day = _next_date(bars["date"].max())
+    first_day = bars["date"].max() if refetch_last else _next_date(bars["date"].max())
     day = first_day
     new_bars, bench_rows, days = [], [], 0
     while day <= end:
@@ -248,7 +251,9 @@ def main() -> int:
         log.error("EODHD_API_TOKEN not set")
         return 2
     cfg = load_config(os.path.join(ROOT, "config.yaml"))
-    end = sys.argv[1] if len(sys.argv) > 1 else datetime.now(timezone.utc).date().isoformat()
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    end = args[0] if args else datetime.now(timezone.utc).date().isoformat()
+    refetch = "--refetch-last" in sys.argv
     store = BarStore(data_dir)
     log.info("updating %s up to %s", data_dir, end)
 
@@ -256,7 +261,8 @@ def main() -> int:
         log.info("bulk day %s: %d universe bars", day, cnt)
 
     updated = update_to_current_bulk(store, EODHDAdapter(api_token=token), end,
-                                     vendor=cfg.vendor, on_progress=prog)
+                                     vendor=cfg.vendor, on_progress=prog,
+                                     refetch_last=refetch)
     log.info("DONE. %d tickers updated to %s", updated, end)
     return 0
 
