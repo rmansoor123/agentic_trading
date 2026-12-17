@@ -27,4 +27,8 @@ if [ -f data/expand_event_backfill.flag ]; then
     && .venv/bin/python scripts/run_signal_lab.py --years 13 >> "$LOG" 2>&1 \
     && .venv/bin/python scripts/run_signal_lab.py --years 13 --universe large >> "$LOG" 2>&1
 fi
+# intraday research store (data/intraday_hist): yesterday's 1-minute bars for the live
+# watchlist, final by now. Research data only — a failure never fails the morning run.
+.venv/bin/python scripts/ingest_intraday_hist.py topup >> "$LOG" 2>&1 \
+  || echo "WARNING: intraday history top-up failed (research data; next run retries)" >> "$LOG"
 echo "=== $(date) nightly done ===" >> "$LOG"

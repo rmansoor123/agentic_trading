@@ -83,8 +83,27 @@ class LiveFeed(IntradayFeed):
     def __init__(self, api_token: str, symbols: list[str],
                  url: str = "wss://ws.eodhistoricaldata.com/ws/us"):
         self.api_token = api_token
-        self.symbols = symbols
+        self.symbols = list(symbols)
         self.url = f"{url}?api_token={api_token}"
+        self._ws = None
+
+    async def resubscribe(self, add: list[str] | None = None,
+                          remove: list[str] | None = None) -> None:
+        """Change the subscription on the open socket — no reconnect. The symbol list is
+        updated first, so a reconnect after this subscribes to the new set either way."""
+        add = [t for t in (add or []) if t not in self.symbols]
+        remove = [t for t in (remove or []) if t in self.symbols]
+        self.symbols = [t for t in self.symbols if t not in remove] + add
+        ws = self._ws
+        if ws is None:
+            return
+        try:
+            if remove:
+                await ws.send(json.dumps({"action": "unsubscribe", "symbols": ",".join(remove)}))
+            if add:
+                await ws.send(json.dumps({"action": "subscribe", "symbols": ",".join(add)}))
+        except Exception:                      # noqa: BLE001 — the reconnect loop resubscribes
+            pass
 
     @staticmethod
     def parse_message(raw: str) -> Tick | None:
@@ -105,11 +124,15 @@ class LiveFeed(IntradayFeed):
             try:
                 async with websockets.connect(self.url) as ws:
                     await ws.send(json.dumps({"action": "subscribe", "symbols": ",".join(self.symbols)}))
+                    self._ws = ws
                     backoff = 1.0
-                    async for raw in ws:
-                        t = self.parse_message(raw)
-                        if t is not None:
-                            yield t
+                    try:
+                        async for raw in ws:
+                            t = self.parse_message(raw)
+                            if t is not None:
+                                yield t
+                    finally:
+                        self._ws = None
             except Exception:                  # noqa: BLE001 — reconnect on any socket error
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 30.0)

@@ -479,6 +479,39 @@ export interface IntradayStatus {
   late_start: boolean
   open_anchored_signals_armed: boolean
   stalled: boolean
+  saved_watchlist: WatchlistItem[]
+  watchlist_cap: number
+  restored_ticks: number
+}
+
+export interface WatchlistItem { ticker: string; group: string }
+
+export interface WatchlistResponse {
+  watchlist: string[]; saved_watchlist: WatchlistItem[]; watchlist_cap: number
+}
+
+export interface MoverRow {
+  ticker: string; name?: string | null; sector?: string | null; weight?: number
+  price: number; ret: number; contrib?: number; rvol?: number | null
+  volume?: number | null; adv20?: number | null; price_source?: string; quote_ts?: number
+}
+
+export interface MoverSector { sector: string; weight: number; contrib: number; ret: number | null; n: number }
+
+export interface PollStatus {
+  day?: string; rounds?: number; calls_spent?: number; last_round_at?: string
+  last_round_calls?: number; next_round_at?: string; pace?: string; stopped?: string
+  usage?: { used: number; limit: number }; tickers?: number
+}
+
+export interface Movers {
+  day: string; as_of: number | null; polled_at: number | null
+  index_move: number; index_move_scaled: number | null; covered_weight: number
+  n_fresh: number; n_holdings: number; n_stale: number
+  advancers: number; decliners: number
+  top_up: MoverRow[]; top_down: MoverRow[]; unusual_volume: MoverRow[]
+  sectors: MoverSector[]; curve_source: 'measured' | 'linear'
+  poll: PollStatus; watchlist: Record<string, MoverRow>
 }
 
 export interface IntradayLead {
@@ -587,8 +620,10 @@ export const api = {
     post<IntradayStatus>('/intraday/start', { source, watchlist }),
   intradayStop: () => post<IntradayStatus>('/intraday/stop', {}),
   intradayStatus: () => get<IntradayStatus>('/intraday/status'),
-  intradaySetWatchlist: (add: string[] = [], remove: string[] = []) =>
-    post<{ watchlist: string[] }>('/intraday/watchlist', { add, remove }),
+  intradaySetWatchlist: (add: string[] = [], remove: string[] = [], group?: string) =>
+    post<WatchlistResponse>('/intraday/watchlist', { add, remove, group }),
+  intradayWatchlist: () => get<WatchlistResponse>('/intraday/watchlist'),
+  liveMovers: (top = 10) => get<Movers>(`/live/movers?top=${top}`),
   glossary: () => get<GlossaryResponse>('/glossary'),
   research: (ticker: string) => get<ResearchReport>(`/research/${ticker}`),
   reference: () => get<ReferenceResponse>('/reference'),

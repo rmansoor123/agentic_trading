@@ -17,6 +17,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from schemas import BacktestRequest
 from service import EngineService, BadRequest
 from intraday_service import IntradayService
+from movers_service import MoversService
+from barstore.intraday.watchlist_store import WatchlistFull
 from indicators_service import IndicatorsService
 from scoring_service import ScoringService
 from bucket_leads_service import BucketLeadsService
@@ -33,6 +35,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     data_dir = data_dir or os.environ.get("BARSTORE_DATA_DIR", "./data")
     svc = EngineService(data_dir)
     intraday = IntradayService(data_dir)
+    movers = MoversService(data_dir, intraday)
     indicators = IndicatorsService(data_dir)
     scoring = ScoringService(data_dir)
     bucket_leads = BucketLeadsService(data_dir)
@@ -327,12 +330,21 @@ def create_app(data_dir: str | None = None) -> FastAPI:
 
     @app.get("/api/intraday/watchlist")
     def intraday_watchlist_get():
-        return {"watchlist": intraday.watchlist}
+        return {"watchlist": intraday.watchlist, "saved_watchlist": intraday.saved.items(),
+                "watchlist_cap": intraday.saved.cap}
 
     @app.post("/api/intraday/watchlist")
     async def intraday_watchlist_set(req: Request):
         body = await req.json() if await req.body() else {}
-        return intraday.set_watchlist(add=body.get("add", []), remove=body.get("remove", []))
+        try:
+            return intraday.set_watchlist(add=body.get("add", []), remove=body.get("remove", []),
+                                          group=body.get("group") or "stocks")
+        except WatchlistFull as e:
+            raise BadRequest(str(e))
+
+    @app.get("/api/live/movers")
+    def live_movers(top: int = Query(10, ge=1, le=50)):
+        return movers.movers(top=top)
 
     @app.get("/api/intraday/leads")
     def intraday_leads():
