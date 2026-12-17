@@ -18,7 +18,11 @@ DAY="$(.venv/bin/python scripts/eod.py day)"
 # signal-lab event data: earnings calendar and insider filings before the leads
 .venv/bin/python scripts/update_events.py "$DAY" --no-sentiment >> "$LOG" 2>&1
 source scripts/pipeline.sh
-.venv/bin/python scripts/eod.py mark "$DAY"       >> "$LOG" 2>&1
-echo "=== $(date) eod leads done ===" >> "$LOG"
+if [ -z "$PIPELINE_FAILED" ]; then
+  .venv/bin/python scripts/eod.py mark "$DAY"     >> "$LOG" 2>&1
+  echo "=== $(date) eod leads done ===" >> "$LOG"
+else
+  echo "=== $(date) eod: a pipeline step failed — not marking done; the 6 AM run rebuilds ===" >> "$LOG"
+fi
 .venv/bin/python scripts/update_events.py "$DAY" --sentiment-only >> "$LOG" 2>&1
 echo "=== $(date) eod done ===" >> "$LOG"

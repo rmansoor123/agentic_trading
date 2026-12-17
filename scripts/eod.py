@@ -28,6 +28,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+from barstore import sessions                                    # noqa: E402
 from barstore.adapters.eodhd import EODHDAdapter                 # noqa: E402
 from barstore.store.barstore import BarStore                     # noqa: E402
 
@@ -35,6 +36,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ET = ZoneInfo("America/New_York")
 READY_COVERAGE = 0.95
 POLL_SECONDS = 600
+CLOSE_ET = (16, 0)
 DEADLINE_ET = (22, 0)            # 7 PM Pacific; after it the 6 AM run does the work
 log = logging.getLogger("eod")
 
@@ -46,13 +48,22 @@ def trading_date(now: datetime | None = None) -> str:
 
 
 def _last_session(store) -> str:
-    return str(store._read_table("bars")["date"].max())
+    """The last date with real breadth — not the newest date, which can be a holiday
+    on which the vendor sent a few stray prints."""
+    return sessions.last_session(store._read_table("bars")[["ticker", "date"]]) or ""
 
 
 def expected_tickers(store) -> set[str]:
     """Tickers with a bar on the last stored session: the names today should cover."""
     bars = store._read_table("bars")[["ticker", "date"]]
-    return set(bars.loc[bars["date"] == bars["date"].max(), "ticker"])
+    return set(bars.loc[bars["date"] == _last_session(store), "ticker"])
+
+
+def in_window(now: datetime) -> bool:
+    """Between the close and the deadline, New York time. A launch outside it (the Mac
+    woke after the deadline, or a run before the close) would wait on the wrong day."""
+    t = now.astimezone(ET)
+    return (t.hour, t.minute) >= CLOSE_ET and (t.hour, t.minute) <= DEADLINE_ET
 
 
 def readiness(bulk: pd.DataFrame, day: str, expected: set[str],
@@ -130,6 +141,9 @@ def main() -> int:
         if not token:
             log.error("EODHD_API_TOKEN not set")
             return 2
+        if not in_window(datetime.now(ET)):
+            log.info("outside %02d:%02d-%02d:%02d ET — nothing to wait for", *CLOSE_ET, *DEADLINE_ET)
+            return 3
         day = trading_date()
         if datetime.fromisoformat(day).weekday() >= 5:
             log.info("%s is a weekend", day)

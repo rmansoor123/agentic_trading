@@ -142,3 +142,40 @@ def test_pipeline_builds_leads_before_journaling_them():
     sh = _script("pipeline.sh")
     assert sh.index("precompute_metrics.py") < sh.index("precompute_leads.py") \
         < sh.index("precompute_lab_leads.py") < sh.index("update_ledger.py")
+
+
+def test_stray_holiday_prints_are_not_the_last_session(tmp_path):
+    names = [f"T{i}" for i in range(10)]
+    s = BarStore(str(tmp_path))
+    # ten names traded on the 14th and 15th; the vendor sent one stray print on a holiday
+    s.write_bars(_bars([(t, d) for t in names for d in ("2026-12-14", "2026-12-15")]
+                       + [("T0", "2026-12-16")]))
+    s.set_meta(universe_asof="2026-12-16", history_range="2026-12-14..2026-12-16", vendor="eodhd")
+    s.mark_validated("t")
+    assert eod.expected_tickers(s) == set(names)
+    d = str(tmp_path)
+    eod.mark_done(d, s)
+    with open(os.path.join(d, "eod_status.json")) as f:
+        assert json.load(f)["session"] == "2026-12-15"
+    assert eod.done(d, s)
+    a = PollAdapter(delay=99)
+    clock = Clock(datetime(2026, 12, 16, 21, 55, tzinfo=ET))
+    assert not eod.wait(d, a, "2026-12-16", deadline=datetime(2026, 12, 16, 22, 0, tzinfo=ET),
+                        now=clock, sleep=clock.sleep, store=s)    # a stray row is not "stored"
+    assert a.calls == 1
+
+
+def test_wait_window_is_close_to_deadline_new_york_time():
+    pt = ZoneInfo("America/Los_Angeles")
+    assert eod.in_window(datetime(2026, 12, 16, 13, 15, tzinfo=pt))        # 4:15 PM ET
+    assert not eod.in_window(datetime(2026, 12, 16, 12, 30, tzinfo=pt))    # before the close
+    assert not eod.in_window(datetime(2026, 12, 16, 21, 30, tzinfo=pt))    # woke after deadline
+
+
+def test_evening_run_marks_done_only_when_the_pipeline_succeeded():
+    pipe = _script("pipeline.sh")
+    for step in ("precompute_leads.py", "precompute_lab_leads.py", "update_ledger.py"):
+        line = next(l for l in pipe.splitlines() if step in l)
+        assert line.endswith("|| PIPELINE_FAILED=1"), step
+    sh = _script("run_eod.sh")
+    assert sh.index('if [ -z "$PIPELINE_FAILED" ]') < sh.index('eod.py mark "$DAY"')
