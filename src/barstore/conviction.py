@@ -7,9 +7,12 @@ Five parts (raw points), summed and rescaled to 0-100 (max raw 85):
                     by that book's live record in the ledger (mean excess return vs SPY,
                     +-2% saturates), once it has MIN_RECORD outcomes.
   strength   0..25  the lead's own strength (its signal percentile), 0..1 x 25.
-  agreement  0..20  independent support: the same ticker on another list the same way
-                    (+5 each, max 10); for lab leads, each extra signal family at the
-                    extreme decile (+5 each, max 10); insider buying in 30 days for a long
+  agreement  0..20  independent support: the same ticker the same way from another ENGINE
+                    (+5 each, max 10) — the lab's lists (all and large caps, every bucket)
+                    are one engine, the legacy setups another, each screen its own; a
+                    ticker on three lists of one engine is one opinion, not three; for lab
+                    leads, each extra kind of DATA at the extreme decile (+5 each, max 10) —
+                    price, earnings, insider, news; reversal and lottery are both price; insider buying in 30 days for a long
                     (+6); an earnings beat (long) or miss (short) in the last 30 days (+5).
   conflicts -15..0  the same ticker on a list the OTHER way (-10); an earnings report
                     inside the holding period (-5); a stock barely moving (ATR < 0.8%),
@@ -47,6 +50,11 @@ def kind_of(source: str) -> str:
     if source == "legacy":
         return "setup"
     return "screen"
+
+
+def engine_of(source: str) -> str:
+    """Lists built by the same code from the same inputs are one source of evidence."""
+    return "lab" if source in ("lab", "lab_large") else str(source)
 
 
 def tier_of(conviction: float) -> str:
@@ -96,7 +104,11 @@ def _evidence(row, ctx: Context) -> float:
     return float(np.clip(base + adj, 0, 30))
 
 
+DATA_OF_FAMILY = {"earnings": "earnings", "insider": "insider", "sentiment": "news"}
+
+
 def _families_extreme(signals: str, side: str) -> int:
+    """Distinct kinds of data with a signal at the extreme decile for this side."""
     if not signals:
         return 0
     try:
@@ -110,7 +122,7 @@ def _families_extreme(signals: str, side: str) -> int:
             continue
         oriented = p if side == "long" else 1.0 - p
         if oriented >= EXTREME:
-            fams.add(e.get("family"))
+            fams.add(DATA_OF_FAMILY.get(e.get("family"), "price"))
     return len(fams)
 
 
@@ -128,14 +140,14 @@ def score(leads: pd.DataFrame, ctx: Context) -> pd.DataFrame:
             out[c] = pd.Series(dtype="object")
         return out
     lists: dict[tuple[str, str], set] = {}
-    for t, s, src, b in zip(out["ticker"], out["side"], out["source"], out["bucket"]):
-        lists.setdefault((t, s), set()).add((src, int(b)))
+    for t, s, src in zip(out["ticker"], out["side"], out["source"]):
+        lists.setdefault((t, s), set()).add(engine_of(str(src)))
     convs, tiers, parts = [], [], []
     for _, r in out.iterrows():
         t, side = r["ticker"], str(r["side"])
         ev = _evidence(r, ctx)
         st = float(np.clip(r.get("strength") if pd.notna(r.get("strength")) else 0, 0, 1)) * 25
-        others = len(lists.get((t, side), set()) - {(r["source"], int(r["bucket"]))})
+        others = len(lists.get((t, side), set()) - {engine_of(str(r["source"]))})
         ag = min(others * 5, 10)
         ag += min(max(_families_extreme(r.get("signals") or "", side) - 1, 0) * 5, 10)
         if side == "long" and t in ctx.insider_buyers:

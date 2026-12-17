@@ -71,22 +71,25 @@ def test_tested_signal_with_a_good_record_outranks_a_losing_setup():
     assert out.loc["S", "conviction"] > out.loc["L", "conviction"]
 
 
-def test_agreement_from_other_lists_families_insiders_and_earnings():
+def test_agreement_counts_engines_not_lists_plus_families_insiders_and_earnings():
     sig = json.dumps([{"signal": "reversal_1d", "family": "price_volume", "percentile": 0.02},
                       {"signal": "earnings_surprise", "family": "earnings", "percentile": 0.05},
                       {"signal": "max_daily_return", "family": "lottery", "percentile": 0.5}])
     leads = pd.DataFrame([
         _lead(ticker="X", side="short", source="lab", setup="lab_short", signals=sig),
+        # the same engine on another bucket and the large-cap list: not independent
         _lead(ticker="X", side="short", source="lab", setup="lab_short", bucket=3, signals=sig),
+        _lead(ticker="X", side="short", source="lab_large", setup="lab_short", signals=sig),
         _lead(ticker="Y", side="long"),
+        _lead(ticker="Y", side="long", source="screen_insider", setup="insider_buying"),
     ])
     ctx = _ctx(insider_buyers={"Y"}, earnings_last={"X": ("2026-12-10", -0.2), "Y": ("2026-12-10", 0.1)})
     out = cv.score(leads, ctx)
     px = json.loads(out["conviction_parts"].iloc[0])
-    # one other list (+5), two families extreme -> one extra (+5), fresh miss for a short (+5)
-    assert px["agreement"] == 15
-    py = json.loads(out["conviction_parts"].iloc[2])
-    assert py["agreement"] == 11                     # insider buying (+6) + fresh beat (+5)
+    # no other engine (0), two families extreme -> one extra (+5), fresh miss (+5)
+    assert px["agreement"] == 10
+    py = json.loads(out["conviction_parts"].iloc[3])
+    assert py["agreement"] == 16                     # a screen agrees (+5), insider (+6), beat (+5)
 
 
 def test_conflicts_opposite_side_earnings_ahead_and_deal_like_calm():
@@ -115,3 +118,11 @@ def test_fit_rewards_liquidity_sane_stops_and_going_with_the_market():
 def test_empty_leads_keep_the_columns():
     out = cv.score(pd.DataFrame(columns=list(_lead())), _ctx())
     assert {"conviction", "tier", "conviction_parts"} <= set(out.columns) and out.empty
+
+
+def test_two_price_families_are_one_kind_of_data():
+    sig = json.dumps([{"signal": "reversal_1d", "family": "price_volume", "percentile": 0.01},
+                      {"signal": "max_daily_return", "family": "lottery", "percentile": 0.02}])
+    out = cv.score(pd.DataFrame([_lead(side="short", source="lab", setup="lab_short",
+                                       signals=sig)]), _ctx())
+    assert json.loads(out["conviction_parts"].iloc[0])["agreement"] == 0
