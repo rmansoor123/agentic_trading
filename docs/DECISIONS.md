@@ -991,8 +991,8 @@ a conviction score. The lab endpoints are unchanged.
 builders and before the ledger): deterministic, 0-100, five parts — evidence (tested signal /
 setup / screen, moved by that book's live record from leads published before today), strength,
 agreement (independent engines and kinds of data only: the lab's lists are one engine; reversal
-and lottery signals are both price), conflicts (other side, earnings inside the hold, deal-like
-calm) and fit (liquidity, stop distance, market regime). Tiers High >= 70, Medium 50-69, Low < 50.
+and lottery signals are both price), conflicts (other side, deal-like calm; the earnings-inside-the-hold
+penalty is inactive until the event store keeps upcoming report dates — follow-up) and fit (liquidity, stop distance, market regime). Tiers High >= 70, Medium 50-69, Low < 50.
 
 **First scoring (2026-12-16 leads, SPY below its 50-day average):** shorts 57-84 (86 High, 34
 Medium), longs 28-57 (14 Medium, 88 Low). The gap is the evidence: tested shorts with a positive
