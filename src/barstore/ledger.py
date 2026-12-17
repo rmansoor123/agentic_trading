@@ -58,7 +58,7 @@ JOURNAL_COLUMNS = [
     "journaled_at", "as_of", "regime", "bucket", "bucket_name", "ticker", "sector",
     "setup", "direction", "strength", "entry", "stop", "target", "rr",
     "risk_atr", "reward_atr", "atr_pct", "dollar_volume", "market_cap", "code_version",
-    "source", "lab_version", "hold_bars", "signals",
+    "source", "lab_version", "hold_bars", "signals", "conviction", "conviction_parts",
 ]
 
 OUTCOME_COLUMNS = (
@@ -67,7 +67,10 @@ OUTCOME_COLUMNS = (
     + [f"excess_{h}d" for h in GRID]
     + ["fwd_hold", "excess_hold"]
     + ["exit_reason", "exit_px", "bars_held", "realized_return", "r_multiple", "worked"]
+    + ["conviction", "tier"]
 )
+
+TIER_ORDER = ["High", "Medium", "Low", "Unscored"]
 
 
 @dataclass
@@ -81,7 +84,14 @@ class TradeResult:
 
 
 _PROVENANCE_DEFAULTS = {"source": "legacy", "lab_version": "", "hold_bars": np.nan,
-                        "signals": ""}
+                        "signals": "", "conviction": np.nan, "conviction_parts": ""}
+
+
+def _tier(conviction) -> str:
+    if conviction is None or pd.isna(conviction):
+        return "Unscored"
+    from barstore.conviction import tier_of
+    return tier_of(float(conviction))
 
 
 def normalize_journal(journal: pd.DataFrame) -> pd.DataFrame:
@@ -292,6 +302,8 @@ def evaluate(journal: pd.DataFrame, bars_by_ticker: dict,
                     excess_hold = fwd_hold - sign * b
         row["fwd_hold"], row["excess_hold"] = fwd_hold, excess_hold
         row["worked"] = (trade.r_multiple > 0) if trade.r_multiple is not None else None
+        row["conviction"] = r.get("conviction")
+        row["tier"] = _tier(r.get("conviction"))
         rows.append(row)
     return pd.DataFrame(rows, columns=OUTCOME_COLUMNS)
 
@@ -345,3 +357,36 @@ def decay_by_horizon(outcomes: pd.DataFrame, grid=GRID, by: str = "bucket") -> p
             row[f"{h}d_n"] = len(vals)
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+def by_conviction(outcomes: pd.DataFrame, horizons=(1, 3, 5, 10),
+                  by: list[str] | str = "tier") -> pd.DataFrame:
+    """The test of the conviction score: per tier (and optionally side), the mean excess
+    return vs SPY and the share that beat SPY at each horizon, the excess at the lead's own
+    holding period, and the win rate of closed trades. High should beat Medium should beat
+    Low; if it does not, the score is not helping."""
+    if outcomes.empty:
+        return pd.DataFrame()
+    by = [by] if isinstance(by, str) else list(by)
+    rows = []
+    for key, g in outcomes.groupby(by, sort=False):
+        key = key if isinstance(key, tuple) else (key,)
+        row = dict(zip(by, key))
+        row["n"] = len(g)
+        for h in horizons:
+            v = g[f"excess_{h}d"].dropna()
+            row[f"{h}d"] = float(v.mean()) if len(v) else np.nan
+            row[f"{h}d_beat"] = float((v > 0).mean()) if len(v) else np.nan
+            row[f"{h}d_n"] = len(v)
+        hv = g["excess_hold"].dropna() if "excess_hold" in g.columns else pd.Series(dtype=float)
+        row["hold"] = float(hv.mean()) if len(hv) else np.nan
+        row["hold_n"] = len(hv)
+        closed = g["r_multiple"].dropna()
+        row["closed"] = len(closed)
+        row["win_rate"] = float((closed > 0).mean()) if len(closed) else np.nan
+        rows.append(row)
+    out = pd.DataFrame(rows)
+    order = {t: i for i, t in enumerate(TIER_ORDER)}
+    return out.sort_values([*(["tier"] if "tier" in by else []), *[b for b in by if b != "tier"]],
+                           key=lambda s: s.map(order) if s.name == "tier" else s
+                           ).reset_index(drop=True)
