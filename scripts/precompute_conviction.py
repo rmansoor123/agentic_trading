@@ -111,12 +111,18 @@ def run(data_dir: str, progress=print, store=None) -> pd.DataFrame:
         return empty
     allleads = pd.concat([f.assign(_file=n) for n, f in frames.items()], ignore_index=True)
     as_of = str(allleads["as_of"].astype(str).max())
-    stale = sorted(set(allleads["as_of"].astype(str)) - {as_of})
+    current = allleads["as_of"].astype(str) == as_of
+    stale = sorted(set(allleads.loc[~current, "_file"]))
     if stale:
-        progress(f"note: lead files from older sessions {stale} scored as of {as_of}")
+        # a builder that failed tonight leaves yesterday's file: neither score it with
+        # today's context nor let it count for or against today's leads
+        progress(f"skipping lead files not from {as_of}: {stale}")
+    allleads = allleads[current].reset_index(drop=True)
     ctx = context(data_dir, as_of, store=store)
     scored = cv.score(allleads, ctx)
     for name in frames:
+        if name in stale:
+            continue
         part = scored[scored["_file"] == name]
         orig = pd.read_parquet(os.path.join(data_dir, name))
         for col in ("conviction", "tier", "conviction_parts"):

@@ -89,3 +89,18 @@ def test_pipeline_scores_after_the_lead_builders_and_before_the_ledger():
         sh = f.read()
     assert sh.index("precompute_lab_leads.py") < sh.index("precompute_conviction.py") \
         < sh.index("update_ledger.py")
+
+
+def test_a_stale_lead_file_is_neither_scored_nor_shown(tmp_path):
+    d = str(tmp_path)
+    _legacy(d, [("AAA", 2, "oversold_bounce", 5e9)])
+    _lab(d, "lab_leads.parquet", "lab", [("AAA", 2, 5e9)])
+    lab = pd.read_parquet(os.path.join(d, "lab_leads.parquet")).assign(as_of="2026-12-15")
+    lab.to_parquet(os.path.join(d, "lab_leads.parquet"))
+    logs = []
+    book = pc.run(d, progress=logs.append)
+    assert list(book["source"]) == ["legacy"]
+    # yesterday's short does not count against today's long
+    assert json.loads(book["conviction_parts"].iloc[0])["conflicts"] == 0
+    assert "conviction" not in pd.read_parquet(os.path.join(d, "lab_leads.parquet")).columns
+    assert any("lab_leads.parquet" in m for m in logs)

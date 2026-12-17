@@ -15,8 +15,10 @@ Five parts (raw points), summed and rescaled to 0-100 (max raw 85):
                     price, earnings, insider, news; reversal and lottery are both price; insider buying in 30 days for a long
                     (+6); an earnings beat (long) or miss (short) in the last 30 days (+5).
   conflicts -15..0  the same ticker on a list the OTHER way (-10); an earnings report
-                    inside the holding period (-5); a stock barely moving (ATR < 0.8%),
-                    which usually means a pending deal (-10).
+                    inside the holding period (-5, only when Context.earnings_next is given —
+                    the event store holds past reports, not a forward calendar, so today
+                    this term is inactive); a stock barely moving (ATR < 0.8%), which
+                    usually means a pending deal (-10).
   fit        0..10  liquidity ($20M+/day +3, $5M+ +1); a stop 0.5-3 ATR away (+3); going
                     with the market — long when SPY is above its 50-day average, short
                     below (+4; +2 when the regime is unknown).
