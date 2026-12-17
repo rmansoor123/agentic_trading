@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import pandas as pd                                          # noqa: E402
 
-from barstore.ledger import (journal_leads, evaluate, summarize,   # noqa: E402
+from barstore.ledger import (by_conviction, journal_leads, evaluate, summarize,   # noqa: E402
                              decay_by_horizon, normalize_journal, rebase_levels,
                              JOURNAL_COLUMNS)
 from barstore.adjust.engine import adjust_bars               # noqa: E402
@@ -159,8 +159,26 @@ def main() -> int:
             print(f"  {r['book']:<18}{int(r['n']):>6}{cells}")
         print("\n  A bucket whose best horizon is not the one it targets is filed wrong.")
 
+    print_conviction(outcomes)
     print(f"\ndone in {time.time() - t0:.0f}s")
     return 0
+
+
+def print_conviction(outcomes: pd.DataFrame) -> None:
+    """Results by conviction tier and side: High should beat Medium should beat Low."""
+    t = by_conviction(outcomes, by=["tier", "direction"])
+    if t.empty:
+        return
+    print("\nBY CONVICTION (excess vs SPY, mean / share that beat SPY)")
+    print(f"  {'tier':<10}{'side':<7}{'n':>6}" + "".join(f"{h:>15}" for h in ("1d", "3d", "5d", "10d"))
+          + f"{'hold':>9}{'win%':>7}")
+    for _, r in t.iterrows():
+        cells = "".join(
+            f"{(r[f'{h}d'] * 100):>+7.2f}% {r[f'{h}d_beat'] * 100:>4.0f}%  " if pd.notna(r[f"{h}d"])
+            else f"{'-':>15}" for h in (1, 3, 5, 10))
+        hold = f"{r['hold'] * 100:>+8.2f}%" if pd.notna(r["hold"]) else f"{'-':>9}"
+        win = f"{r['win_rate'] * 100:>6.0f}%" if pd.notna(r["win_rate"]) else f"{'-':>7}"
+        print(f"  {r['tier']:<10}{r['direction']:<7}{int(r['n']):>6}{cells}{hold}{win}")
 
 
 if __name__ == "__main__":

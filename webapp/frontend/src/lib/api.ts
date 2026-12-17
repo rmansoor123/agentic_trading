@@ -412,6 +412,39 @@ export interface BucketLeadsResponse {
   buckets: BucketInfo[]
 }
 
+export type Tier = 'High' | 'Medium' | 'Low'
+export interface ConvictionParts {
+  evidence: number; strength: number; agreement: number; conflicts: number; fit: number
+}
+export interface PlaybookLead {
+  as_of: string; ticker: string; sector: string | null; market_cap: number | null
+  bucket: number; bucket_name: string | null; horizon_label: string | null
+  side: 'long' | 'short'; source: string; kind: 'tested' | 'setup' | 'screen'; kind_label: string
+  setup: string; strength: number; entry: number; stop: number; target: number
+  rr: number | null; risk_atr: number | null; reward_atr: number | null; atr_pct: number | null
+  hold_bars: number | null; rationale: string | null
+  signals: LabSignalPct[]; disagree: string[]
+  conviction: number; tier: Tier; conviction_parts: ConvictionParts
+  record_n: number; record_mean: number | null
+}
+export interface PlaybookBucket {
+  id: number; name: string; label: string; style: string
+  lead_count: number; kinds: Record<string, number>; high: number
+}
+export interface PlaybookResponse {
+  as_of: string | null; side: 'long' | 'short'; universe: LabUniverse; total: number
+  leads: PlaybookLead[]; buckets: PlaybookBucket[]
+}
+export interface TrackRow {
+  tier: Tier; direction: 'long' | 'short'; n: number
+  '1d': number | null; '1d_beat': number | null; '1d_n': number
+  '3d': number | null; '3d_beat': number | null; '3d_n': number
+  '5d': number | null; '5d_beat': number | null; '5d_n': number
+  '10d': number | null; '10d_beat': number | null; '10d_n': number
+  hold: number | null; hold_n: number; closed: number; win_rate: number | null
+}
+export interface TrackResponse { rows: TrackRow[]; since: string | null; scored: number; first?: string | null }
+
 export type LabUniverse = 'all' | 'large'
 export interface LabSignalRef { name: string; family: string; t: number }
 export interface LabBucketInfo {
@@ -569,6 +602,11 @@ export const api = {
   },
   labLeads: (p: { bucket?: number; side: 'long' | 'short'; top_n?: number; universe?: LabUniverse }) =>
     get<LabLeadsResponse>(`/leads/lab${qs(p)}`),
+  playbook: (p: { side: 'long' | 'short'; bucket?: number; universe?: LabUniverse; top_n?: number }) =>
+    get<PlaybookResponse>(`/playbook${qs(p)}`),
+  playbookBuckets: (side: 'long' | 'short', universe: LabUniverse = 'all') =>
+    get<{ buckets: PlaybookBucket[] }>(`/playbook/buckets${qs({ side, universe })}`),
+  playbookTrack: () => get<TrackResponse>('/playbook/track'),
   labBuckets: (side: 'long' | 'short', universe: LabUniverse = 'all') =>
     get<{ buckets: LabBucketInfo[] }>(`/lab/buckets${qs({ side, universe })}`),
   intradayLeads: () => get<IntradayLead[]>('/intraday/leads'),

@@ -16,6 +16,8 @@ PIPELINE_FAILED=
 .venv/bin/python scripts/precompute_leads.py      >> "$LOG" 2>&1 || PIPELINE_FAILED=1
 # lab leads: long/short per bucket from the signals the signal lab validated (lab Phase 3)
 .venv/bin/python scripts/precompute_lab_leads.py  >> "$LOG" 2>&1 || PIPELINE_FAILED=1
+# conviction (0-100) on every lead, long and short, and the combined playbook for Horizons
+.venv/bin/python scripts/precompute_conviction.py >> "$LOG" 2>&1 || PIPELINE_FAILED=1
 # evidence ledger: journal today's leads, stamp outcomes on older ones
 .venv/bin/python scripts/update_ledger.py         >> "$LOG" 2>&1 || PIPELINE_FAILED=1
 .venv/bin/python scripts/precompute_scored_leads.py >> "$LOG" 2>&1

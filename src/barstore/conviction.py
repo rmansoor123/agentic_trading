@@ -1,0 +1,189 @@
+"""Conviction: one deterministic 0-100 score per lead, from evidence known before the open.
+
+Five parts (raw points), summed and rescaled to 0-100 (max raw 85):
+
+  evidence   0..30  what stands behind the idea: a lab-tested signal (24), a legacy setup
+                    (12 with too little record, else 15), a screen (10) — moved up to +-6
+                    by that book's live record in the ledger (mean excess return vs SPY,
+                    +-2% saturates), once it has MIN_RECORD outcomes.
+  strength   0..25  the lead's own strength (its signal percentile), 0..1 x 25.
+  agreement  0..20  independent support: the same ticker the same way from another ENGINE
+                    (+5 each, max 10) — the lab's lists (all and large caps, every bucket)
+                    are one engine, the legacy setups another, each screen its own; a
+                    ticker on three lists of one engine is one opinion, not three; for lab
+                    leads, each extra kind of DATA at the extreme decile (+5 each, max 10) —
+                    price, earnings, insider, news; reversal and lottery are both price; insider buying in 30 days for a long
+                    (+6); an earnings beat (long) or miss (short) in the last 30 days (+5).
+  conflicts -15..0  the same ticker on a list the OTHER way (-10); an earnings report
+                    inside the holding period (-5, only when Context.earnings_next is given —
+                    the event store holds past reports, not a forward calendar, so today
+                    this term is inactive); a stock barely moving (ATR < 0.8%), which
+                    usually means a pending deal (-10).
+  fit        0..10  liquidity ($20M+/day +3, $5M+ +1); a stop 0.5-3 ATR away (+3); going
+                    with the market — long when SPY is above its 50-day average, short
+                    below (+4; +2 when the regime is unknown).
+
+Tiers: High >= 70, Medium 50-69, Low < 50. The ledger journals the score and its parts and
+reports results by tier, which is the test of whether the score means anything.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+import numpy as np
+import pandas as pd
+
+from barstore.lab.registry import BUCKET_HORIZONS
+
+MAX_RAW = 85.0
+MIN_RECORD = 30
+EXTREME = 0.90
+CALM_ATR = 0.008
+FRESH_DAYS = 30
+
+RecordKey = tuple[str, int, str, str]          # (source, bucket, setup, direction)
+
+
+def kind_of(source: str) -> str:
+    if source in ("lab", "lab_large"):
+        return "tested"
+    if source == "legacy":
+        return "setup"
+    return "screen"
+
+
+def engine_of(source: str) -> str:
+    """Lists built by the same code from the same inputs are one source of evidence."""
+    return "lab" if source in ("lab", "lab_large") else str(source)
+
+
+def tier_of(conviction: float) -> str:
+    return "High" if conviction >= 70 else "Medium" if conviction >= 50 else "Low"
+
+
+def setup_record(outcomes: pd.DataFrame, as_of: str) -> dict[RecordKey, tuple[int, float]]:
+    """Each book's live record from leads published BEFORE `as_of`: (n, mean excess return).
+    The excess at the lead's own holding period when known, else at 5 days."""
+    if outcomes is None or outcomes.empty:
+        return {}
+    o = outcomes[outcomes["as_of"].astype(str) < as_of]
+    hold = o["excess_hold"] if "excess_hold" in o.columns else pd.Series(np.nan, index=o.index)
+    five = o["excess_5d"] if "excess_5d" in o.columns else pd.Series(np.nan, index=o.index)
+    o = o.assign(_x=hold.where(hold.notna(), five)).dropna(subset=["_x"])
+    if o.empty:
+        return {}
+    g = o.groupby(["source", "bucket", "setup", "direction"])["_x"]
+    return {(str(s), int(b), str(st), str(d)): (int(n), float(m))
+            for (s, b, st, d), n, m in zip(g.size().index, g.size(), g.mean())}
+
+
+@dataclass
+class Context:
+    as_of: str
+    record: dict = field(default_factory=dict)
+    insider_buyers: set = field(default_factory=set)          # tickers with 30-day buying
+    earnings_last: dict = field(default_factory=dict)         # ticker -> (date, actual-est)
+    earnings_next: dict = field(default_factory=dict)         # ticker -> next report date
+    regime: str | None = None                                 # "up" | "down" | None
+
+
+def _hold_days(row) -> int:
+    hb = row.get("hold_bars")
+    if hb is not None and pd.notna(hb) and hb > 0:
+        return int(hb)
+    return BUCKET_HORIZONS.get(int(row["bucket"]), (5,))[0]
+
+
+def _evidence(row, ctx: Context) -> float:
+    kind = kind_of(str(row["source"]))
+    rec = ctx.record.get((str(row["source"]), int(row["bucket"]), str(row["setup"]),
+                          str(row["side"])))
+    has = rec is not None and rec[0] >= MIN_RECORD
+    base = {"tested": 24.0, "setup": 15.0 if has else 12.0, "screen": 10.0}[kind]
+    adj = float(np.clip(rec[1] / 0.02, -1, 1)) * 6.0 if has else 0.0
+    return float(np.clip(base + adj, 0, 30))
+
+
+DATA_OF_FAMILY = {"earnings": "earnings", "insider": "insider", "sentiment": "news"}
+
+
+def _families_extreme(signals: str, side: str) -> int:
+    """Distinct kinds of data with a signal at the extreme decile for this side."""
+    if not signals:
+        return 0
+    try:
+        items = json.loads(signals)
+    except (TypeError, ValueError):
+        return 0
+    fams = set()
+    for e in items:
+        p = e.get("percentile")
+        if p is None:
+            continue
+        oriented = p if side == "long" else 1.0 - p
+        if oriented >= EXTREME:
+            fams.add(DATA_OF_FAMILY.get(e.get("family"), "price"))
+    return len(fams)
+
+
+def _fresh(d: str, as_of: str) -> bool:
+    return date.fromisoformat(as_of) - date.fromisoformat(d) <= timedelta(days=FRESH_DAYS)
+
+
+def score(leads: pd.DataFrame, ctx: Context) -> pd.DataFrame:
+    """`leads` needs ticker, side, bucket, source, setup, strength, signals, risk_atr,
+    atr_pct, dollar_volume, hold_bars. Returns a copy with conviction, tier and
+    conviction_parts (JSON of the five parts)."""
+    out = leads.copy()
+    if out.empty:
+        for c in ("conviction", "tier", "conviction_parts"):
+            out[c] = pd.Series(dtype="object")
+        return out
+    lists: dict[tuple[str, str], set] = {}
+    for t, s, src in zip(out["ticker"], out["side"], out["source"]):
+        lists.setdefault((t, s), set()).add(engine_of(str(src)))
+    convs, tiers, parts = [], [], []
+    for _, r in out.iterrows():
+        t, side = r["ticker"], str(r["side"])
+        ev = _evidence(r, ctx)
+        st = float(np.clip(r.get("strength") if pd.notna(r.get("strength")) else 0, 0, 1)) * 25
+        others = len(lists.get((t, side), set()) - {engine_of(str(r["source"]))})
+        ag = min(others * 5, 10)
+        ag += min(max(_families_extreme(r.get("signals") or "", side) - 1, 0) * 5, 10)
+        if side == "long" and t in ctx.insider_buyers:
+            ag += 6
+        last = ctx.earnings_last.get(t)
+        if last and _fresh(last[0], ctx.as_of) and last[1] is not None and pd.notna(last[1]):
+            if (side == "long" and last[1] > 0) or (side == "short" and last[1] < 0):
+                ag += 5
+        ag = min(ag, 20)
+        cf = 0
+        if (t, "short" if side == "long" else "long") in lists:
+            cf -= 10
+        nxt = ctx.earnings_next.get(t)
+        if nxt and date.fromisoformat(nxt) <= date.fromisoformat(ctx.as_of) + \
+                timedelta(days=round(_hold_days(r) * 7 / 5)):
+            cf -= 5
+        atr = r.get("atr_pct")
+        if atr is not None and pd.notna(atr) and atr < CALM_ATR:
+            cf -= 10
+        cf = max(cf, -15)
+        dv = r.get("dollar_volume")
+        fit = 3 if (dv is not None and pd.notna(dv) and dv >= 20e6) else \
+            1 if (dv is not None and pd.notna(dv) and dv >= 5e6) else 0
+        ra = r.get("risk_atr")
+        fit += 3 if (ra is not None and pd.notna(ra) and 0.5 <= ra <= 3) else 0
+        if ctx.regime is None:
+            fit += 2
+        elif (side == "long") == (ctx.regime == "up"):
+            fit += 4
+        raw = ev + st + ag + cf + fit
+        c = int(round(100 * float(np.clip(raw, 0, MAX_RAW)) / MAX_RAW))
+        convs.append(c)
+        tiers.append(tier_of(c))
+        parts.append(json.dumps({"evidence": round(ev, 1), "strength": round(st, 1),
+                                 "agreement": ag, "conflicts": cf, "fit": fit}))
+    out["conviction"], out["tier"], out["conviction_parts"] = convs, tiers, parts
+    return out

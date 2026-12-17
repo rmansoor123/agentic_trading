@@ -233,3 +233,40 @@ class TestGapThroughStop:
                      highs=[101.0, 101.0, 90.0], lows=[99.0, 89.0, 87.0])
         r = simulate_trade(bars, "2026-01-01", 100.0, 95.0, 115.0)
         assert r.exit_reason == "stop" and r.r_multiple == pytest.approx(-1.0, abs=0.05)
+
+
+class TestConviction:
+    def test_journal_records_the_score_and_its_parts(self):
+        out = journal_leads(pd.DataFrame([_lead(conviction=74, conviction_parts='{"fit": 10}')]),
+                            "2026-01-02")
+        assert out.iloc[0]["conviction"] == 74
+        assert out.iloc[0]["conviction_parts"] == '{"fit": 10}'
+
+    def test_older_rows_without_a_score_are_unscored(self):
+        out = journal_leads(pd.DataFrame([_lead()]), "2026-01-02")
+        assert pd.isna(out.iloc[0]["conviction"])
+        o = evaluate(out, {"AAA": _bars([100 + i for i in range(30)])})
+        assert o.iloc[0]["tier"] == "Unscored"
+
+    def test_outcomes_carry_the_score_and_tier(self):
+        j = journal_leads(pd.DataFrame([_lead(conviction=81)]), "2026-01-02")
+        o = evaluate(j, {"AAA": _bars([100 + i for i in range(30)])})
+        assert o.iloc[0]["conviction"] == 81 and o.iloc[0]["tier"] == "High"
+
+    def test_by_conviction_reports_each_tier_at_each_horizon(self):
+        from barstore.ledger import by_conviction
+        o = pd.DataFrame({
+            "tier": ["High", "High", "Low", "Low"], "direction": ["long", "short"] * 2,
+            "excess_1d": [0.02, 0.00, -0.01, np.nan], "excess_3d": [0.03, 0.01, -0.02, -0.01],
+            "excess_5d": [np.nan] * 4, "excess_10d": [np.nan] * 4,
+            "excess_hold": [0.04, np.nan, np.nan, np.nan],
+            "r_multiple": [1.0, -1.0, np.nan, -1.0]})
+        t = by_conviction(o).set_index("tier")
+        assert list(t.index) == ["High", "Low"]                 # tiers in order, empty dropped
+        assert t.loc["High", "n"] == 2
+        assert t.loc["High", "1d"] == pytest.approx(0.01) and t.loc["High", "1d_beat"] == 0.5
+        assert t.loc["Low", "1d_n"] == 1
+        assert t.loc["High", "hold"] == pytest.approx(0.04)
+        assert t.loc["High", "closed"] == 2 and t.loc["High", "win_rate"] == 0.5
+        s = by_conviction(o, by=["tier", "direction"])
+        assert len(s) == 4

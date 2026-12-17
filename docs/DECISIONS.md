@@ -977,3 +977,28 @@ Also: a short's target is floored at a 90% decline (a 15%-ATR stock had a negati
 and R:R / reward are computed from the real distances.
 
 The weekly job runs both labs; the nightly builds both lead sets and journals both.
+
+---
+
+## 2026-12-16 — Conviction on every lead; Horizons shows longs and shorts again
+
+Phase 3 made the Horizons page show lab-tested leads only, which removed the legacy buy
+setups from the page (they were still built and journaled). That was a regression; the page
+now reads `data/playbook.parquet` — every lead, long and short, from every source — sorted by
+a conviction score. The lab endpoints are unchanged.
+
+**Conviction** (`barstore.conviction`, `scripts/precompute_conviction.py`, after the lead
+builders and before the ledger): deterministic, 0-100, five parts — evidence (tested signal /
+setup / screen, moved by that book's live record from leads published before today), strength,
+agreement (independent engines and kinds of data only: the lab's lists are one engine; reversal
+and lottery signals are both price), conflicts (other side, deal-like calm; the earnings-inside-the-hold
+penalty is inactive until the event store keeps upcoming report dates — follow-up) and fit (liquidity, stop distance, market regime). Tiers High >= 70, Medium 50-69, Low < 50.
+
+**First scoring (2026-12-16 leads, SPY below its 50-day average):** shorts 57-84 (86 High, 34
+Medium), longs 28-57 (14 Medium, 88 Low). The gap is the evidence: tested shorts with a positive
+live record going with the market, against legacy setups whose live record is flat to negative.
+
+**Ledger:** `conviction` and `conviction_parts` are journaled; outcomes carry `tier`; the nightly
+report and `/api/playbook/track` show results by tier and side at 1/3/5/10 days and the planned
+exit. Rows journaled before this are "Unscored". After 4-6 weeks the weights are re-fit on past
+results only and checked on later ones; if High does not beat Low, the report says so.
