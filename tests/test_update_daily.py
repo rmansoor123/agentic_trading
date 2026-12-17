@@ -145,3 +145,27 @@ def test_refresh_actions_bulk_replaces_a_redated_event_instead_of_doubling_it(tm
     ca = store._read_table("corporate_actions")
     splits = sorted((r.ticker, r.ex_date) for r in ca[ca["type"] == "split"].itertuples())
     assert splits == [("AAA", "2020-01-08"), ("BBB", "2019-06-01")]
+
+
+def test_refetch_last_replaces_the_last_stored_day_with_the_vendors_final_bars(tmp_path):
+    store = _store(tmp_path)
+    update_daily.update_to_current_bulk(store, BulkAdapter(), end="2020-01-07", vendor="eodhd")
+
+    class Revised(BulkAdapter):
+        DAYS = {"2020-01-07": [("AAA", 20.5), ("BBB", 21), ("SPY", 101)]}
+
+    n = update_daily.update_to_current_bulk(store, Revised(), end="2020-01-07", vendor="eodhd",
+                                            refetch_last=True)
+    assert n == 2
+    bars = store._read_table("bars")
+    day = bars[bars["date"] == "2020-01-07"].set_index("ticker")["close"]
+    assert day["AAA"] == 20.5 and len(day) == 2          # replaced, not duplicated
+    bench = store.benchmark("0000-01-01", "2020-01-07", as_of="2020-01-07")
+    assert bench.set_index("date").loc["2020-01-07", "close"] == 101
+
+
+def test_without_refetch_an_up_to_date_store_fetches_nothing(tmp_path):
+    store = _store(tmp_path)
+    update_daily.update_to_current_bulk(store, BulkAdapter(), end="2020-01-07", vendor="eodhd")
+    assert update_daily.update_to_current_bulk(store, BulkAdapter(), end="2020-01-07",
+                                               vendor="eodhd") == 0

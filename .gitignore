@@ -19,6 +19,9 @@ data_full/
 scripts/nightly.log
 scripts/nightly.stdout.log
 scripts/nightly.stderr.log
+scripts/eod.log
+scripts/eod.stdout.log
+scripts/eod.stderr.log
 scripts/weekly.log
 scripts/weekly.stdout.log
 scripts/weekly.stderr.log

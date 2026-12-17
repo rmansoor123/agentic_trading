@@ -16,13 +16,19 @@ request (EventStore.fetched_through) and widen the window back to it after misse
 nights; sentiment remembers a fetch date per ticker. A window never reaches back more
 than MAX_CATCHUP_DAYS — a longer gap needs scripts/backfill_events.py.
 
+Sentiment stops starting batches after EVENTS_SENTIMENT_MAX_SECONDS (default 1200).
+`--no-sentiment` / `--sentiment-only` split the run: the end-of-day job refreshes earnings
+and insider before the leads and sentiment last.
+
     BARSTORE_DATA_DIR=./data .venv/bin/python scripts/update_events.py [END_DATE]
+        [--no-sentiment | --sentiment-only]
 """
 from __future__ import annotations
 
 import logging
 import os
 import sys
+import time
 from datetime import datetime, timezone
 
 import pandas as pd
@@ -84,10 +90,15 @@ def update_insider(es, adapter, end: str, days: int = 35) -> int:
 
 
 def update_sentiment(es, adapter, tickers, end: str, max_calls: int = 30000,
-                     per_call: int = 10) -> int:
+                     per_call: int = 10, max_seconds: float | None = None,
+                     clock=time.monotonic) -> int:
     """Refresh the least recently fetched tickers first (never fetched since the
     backfill first, then by fetch date, then ticker); each batch reads from its oldest
-    fetch date minus SENTIMENT_OVERLAP_DAYS, floored at end - MAX_CATCHUP_DAYS."""
+    fetch date minus SENTIMENT_OVERLAP_DAYS, floored at end - MAX_CATCHUP_DAYS.
+
+    `max_seconds` stops starting new batches once that much time has passed (the vendor's
+    sentiment endpoint has timed out for hours); what was fetched is kept, and the
+    tickers not reached stay stalest, so the next run takes them first."""
     fetched = es.sentiment_fetched()
     floor = _back(end, MAX_CATCHUP_DAYS)
     order = sorted(tickers, key=lambda t: (t in fetched, fetched.get(t, ""), t))
@@ -96,7 +107,12 @@ def update_sentiment(es, adapter, tickers, end: str, max_calls: int = 30000,
         log.info("sentiment cap: refreshing %d of %d tickers", len(capped), len(order))
 
     frames, done = [], []
+    t0 = clock()
     for i in range(0, len(capped), per_call):
+        if max_seconds is not None and clock() - t0 >= max_seconds:
+            log.info("sentiment time limit (%ss): stopped after %d of %d tickers",
+                     max_seconds, len(done), len(capped))
+            break
         batch = capped[i:i + per_call]
         known = [fetched[t] for t in batch if t in fetched]
         start = floor if len(known) < len(batch) \
@@ -120,21 +136,28 @@ def trading_tickers(store, end: str, days: int = TRADING_LOOKBACK_DAYS) -> set[s
     return set(recent["ticker"])
 
 
-def run(data_dir: str, adapter, end: str) -> dict[str, int]:
+def run(data_dir: str, adapter, end: str, earnings_insider: bool = True,
+        sentiment: bool = True) -> dict[str, int]:
+    """The end-of-day run refreshes earnings and insider before the leads and sentiment
+    last (no live signal uses it), so a slow sentiment endpoint never delays the leads."""
     es = EventStore(data_dir)
     out: dict[str, int] = {}
-    for name, fn in (("earnings", lambda: update_earnings(es, adapter, end)),
-                     ("insider", lambda: update_insider(es, adapter, end))):
+    if earnings_insider:
+        for name, fn in (("earnings", lambda: update_earnings(es, adapter, end)),
+                         ("insider", lambda: update_insider(es, adapter, end))):
+            try:
+                out[name] = fn()
+            except Exception as e:                # noqa: BLE001 — one table, keep going
+                log.warning("%s refresh failed: %s", name, e)
+    if sentiment:
         try:
-            out[name] = fn()
-        except Exception as e:                    # noqa: BLE001 — one table, keep going
-            log.warning("%s refresh failed: %s", name, e)
-    try:
-        tickers = sorted(es.covered("sentiment") & trading_tickers(BarStore(data_dir), end))
-        cap = int(os.environ.get("EVENTS_SENTIMENT_MAX_CALLS", "30000"))
-        out["sentiment"] = update_sentiment(es, adapter, tickers, end, max_calls=cap)
-    except Exception as e:                        # noqa: BLE001
-        log.warning("sentiment refresh failed: %s", e)
+            tickers = sorted(es.covered("sentiment") & trading_tickers(BarStore(data_dir), end))
+            cap = int(os.environ.get("EVENTS_SENTIMENT_MAX_CALLS", "30000"))
+            limit = float(os.environ.get("EVENTS_SENTIMENT_MAX_SECONDS", "1200"))
+            out["sentiment"] = update_sentiment(es, adapter, tickers, end, max_calls=cap,
+                                                max_seconds=limit)
+        except Exception as e:                    # noqa: BLE001
+            log.warning("sentiment refresh failed: %s", e)
     return out
 
 
@@ -145,8 +168,11 @@ def main() -> int:
         log.error("EODHD_API_TOKEN not set")
         return 2
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
-    end = sys.argv[1] if len(sys.argv) > 1 else datetime.now(timezone.utc).date().isoformat()
-    out = run(data_dir, EODHDAdapter(api_token=token), end)
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    end = args[0] if args else datetime.now(timezone.utc).date().isoformat()
+    out = run(data_dir, EODHDAdapter(api_token=token), end,
+              earnings_insider="--sentiment-only" not in sys.argv,
+              sentiment="--no-sentiment" not in sys.argv)
     log.info("DONE. new rows: %s", out)
     return 0
 

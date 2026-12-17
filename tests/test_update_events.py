@@ -71,11 +71,17 @@ def test_sentiment_caps_calls_and_batches(tmp_path):
 
 
 def test_nightly_runs_update_events_after_the_daily_update():
-    with open(os.path.join(os.path.dirname(ue.__file__), "run_nightly.sh")) as f:
+    here = os.path.dirname(ue.__file__)
+    with open(os.path.join(here, "run_nightly.sh")) as f:
         sh = f.read()
     assert "scripts/update_events.py" in sh
     assert sh.index("update_daily.py") < sh.index("update_events.py") \
-        < sh.index("precompute_leads.py")
+        < sh.index("source scripts/pipeline.sh")
+    with open(os.path.join(here, "run_eod.sh")) as f:
+        eod = f.read()
+    # evening: earnings + insider before the leads, sentiment after them
+    assert eod.index("update_daily.py") < eod.index("--no-sentiment") \
+        < eod.index("source scripts/pipeline.sh") < eod.index("--sentiment-only")
 
 
 def test_insider_continues_on_failed_day(tmp_path, caplog):
@@ -188,3 +194,31 @@ def test_nightly_sentiment_refreshes_covered_tickers_still_trading(tmp_path, mon
     ue.run(d, a, end)
     fetched = {t for c in a.calls if c[0] == "sentiment" for t in c[1]}
     assert fetched == set(DEMO_TICKERS[:4])
+
+
+def test_sentiment_stops_at_its_time_limit_and_keeps_what_it_fetched(tmp_path):
+    a = FakeAdapter()
+    es = EventStore(str(tmp_path))
+    clock = iter([0.0, 0.0, 50.0, 200.0, 300.0])           # start, batch 1, 2, 3 (past limit)
+    n = ue.update_sentiment(es, a, [f"T{i}" for i in range(40)], "2026-12-04",
+                            max_calls=1000, per_call=10, max_seconds=100,
+                            clock=lambda: next(clock))
+    assert len([c for c in a.calls if c[0] == "sentiment"]) == 2
+    assert n == 20
+    assert set(es.sentiment_fetched()) == set(sorted(f"T{i}" for i in range(40))[:20])
+
+
+def test_run_can_skip_or_isolate_sentiment(tmp_path):
+    d = str(tmp_path)
+    generate_demo_store(d, seed=1, years=1)
+    es = EventStore(d)
+    es.mark_covered("sentiment", DEMO_TICKERS)
+    end = BarStore(d).store_meta()["history_range"].split("..")[1]
+    a = FakeAdapter()
+    out = ue.run(d, a, end, sentiment=False)
+    assert set(out) == {"earnings", "insider"}
+    assert not [c for c in a.calls if c[0] == "sentiment"]
+    b = FakeAdapter()
+    out = ue.run(d, b, end, earnings_insider=False)
+    assert set(out) == {"sentiment"}
+    assert {c[0] for c in b.calls} == {"sentiment"}

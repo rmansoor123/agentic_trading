@@ -1,0 +1,26 @@
+# Everything after the data update: reports, indicators, leads, ledger. Sourced by
+# run_eod.sh (evening, as soon as EODHD has the day) and run_nightly.sh (6 AM, only when
+# the evening run did not complete). Expects the caller's cwd, .env and $LOG. Sets
+# PIPELINE_FAILED=1 when a step the leads or the ledger depend on fails, so the evening
+# run does not mark itself done and the 6 AM run rebuilds.
+PIPELINE_FAILED=
+.venv/bin/python scripts/refresh_report.py       >> "$LOG" 2>&1
+.venv/bin/python scripts/precompute_indicators.py >> "$LOG" 2>&1 || PIPELINE_FAILED=1
+# /market page: ETF returns + SPY attribution by sector and stock
+.venv/bin/python scripts/precompute_market_map.py >> "$LOG" 2>&1
+# idea book: score the user's own ideas at their 1/2/3/5/10-day checkpoints
+.venv/bin/python scripts/update_ideas.py          >> "$LOG" 2>&1
+# horizon-declared metrics for buckets 2-7 (setup detection + composite input)
+.venv/bin/python scripts/precompute_metrics.py    >> "$LOG" 2>&1 || PIPELINE_FAILED=1
+# horizon-bucket leads: setup detection -> trade construction -> sizing -> gating
+.venv/bin/python scripts/precompute_leads.py      >> "$LOG" 2>&1 || PIPELINE_FAILED=1
+# lab leads: long/short per bucket from the signals the signal lab validated (lab Phase 3)
+.venv/bin/python scripts/precompute_lab_leads.py  >> "$LOG" 2>&1 || PIPELINE_FAILED=1
+# evidence ledger: journal today's leads, stamp outcomes on older ones
+.venv/bin/python scripts/update_ledger.py         >> "$LOG" 2>&1 || PIPELINE_FAILED=1
+.venv/bin/python scripts/precompute_scored_leads.py >> "$LOG" 2>&1
+# coverage guardrail: alert (non-fatal) if the store falls behind the authoritative
+# symbol list, so a gap like the RBLX/SNOW miss can never sit silent again.
+# threshold 300 reflects ~227 closed-end funds/preferreds in the CEF/preferred tail
+.venv/bin/python scripts/audit_coverage.py --max-missing 300 >> "$LOG" 2>&1 \
+  || echo "WARNING: coverage audit failed — run scripts/ingest_missing.py" >> "$LOG"
