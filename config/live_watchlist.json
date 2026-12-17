@@ -1,0 +1,189 @@
+{
+ "cap": 50,
+ "symbols": [
+  {
+   "ticker": "SPY",
+   "group": "indices"
+  },
+  {
+   "ticker": "QQQ",
+   "group": "indices"
+  },
+  {
+   "ticker": "DIA",
+   "group": "indices"
+  },
+  {
+   "ticker": "IWM",
+   "group": "indices"
+  },
+  {
+   "ticker": "RSP",
+   "group": "indices"
+  },
+  {
+   "ticker": "XLB",
+   "group": "sectors"
+  },
+  {
+   "ticker": "XLC",
+   "group": "sectors"
+  },
+  {
+   "ticker": "XLE",
+   "group": "sectors"
+  },
+  {
+   "ticker": "XLF",
+   "group": "sectors"
+  },
+  {
+   "ticker": "XLI",
+   "group": "sectors"
+  },
+  {
+   "ticker": "XLK",
+   "group": "sectors"
+  },
+  {
+   "ticker": "XLP",
+   "group": "sectors"
+  },
+  {
+   "ticker": "XLRE",
+   "group": "sectors"
+  },
+  {
+   "ticker": "XLU",
+   "group": "sectors"
+  },
+  {
+   "ticker": "XLV",
+   "group": "sectors"
+  },
+  {
+   "ticker": "XLY",
+   "group": "sectors"
+  },
+  {
+   "ticker": "SMH",
+   "group": "themes"
+  },
+  {
+   "ticker": "IGV",
+   "group": "themes"
+  },
+  {
+   "ticker": "KRE",
+   "group": "themes"
+  },
+  {
+   "ticker": "XBI",
+   "group": "themes"
+  },
+  {
+   "ticker": "MAGS",
+   "group": "themes"
+  },
+  {
+   "ticker": "MTUM",
+   "group": "themes"
+  },
+  {
+   "ticker": "TLT",
+   "group": "cross_asset"
+  },
+  {
+   "ticker": "HYG",
+   "group": "cross_asset"
+  },
+  {
+   "ticker": "GLD",
+   "group": "cross_asset"
+  },
+  {
+   "ticker": "USO",
+   "group": "cross_asset"
+  },
+  {
+   "ticker": "IBIT",
+   "group": "cross_asset"
+  },
+  {
+   "ticker": "VTI",
+   "group": "broad_etfs"
+  },
+  {
+   "ticker": "SCHD",
+   "group": "broad_etfs"
+  },
+  {
+   "ticker": "AAPL",
+   "group": "stocks"
+  },
+  {
+   "ticker": "AMZN",
+   "group": "stocks"
+  },
+  {
+   "ticker": "META",
+   "group": "stocks"
+  },
+  {
+   "ticker": "MSFT",
+   "group": "stocks"
+  },
+  {
+   "ticker": "GOOG",
+   "group": "stocks"
+  },
+  {
+   "ticker": "NVDA",
+   "group": "stocks"
+  },
+  {
+   "ticker": "TSLA",
+   "group": "stocks"
+  },
+  {
+   "ticker": "ORCL",
+   "group": "stocks"
+  },
+  {
+   "ticker": "AVGO",
+   "group": "stocks"
+  },
+  {
+   "ticker": "MU",
+   "group": "stocks"
+  },
+  {
+   "ticker": "TSM",
+   "group": "stocks"
+  },
+  {
+   "ticker": "SNDK",
+   "group": "stocks"
+  },
+  {
+   "ticker": "BE",
+   "group": "stocks"
+  },
+  {
+   "ticker": "SPCX",
+   "group": "stocks"
+  },
+  {
+   "ticker": "BA",
+   "group": "stocks"
+  },
+  {
+   "ticker": "BTI",
+   "group": "stocks"
+  },
+  {
+   "ticker": "ANT",
+   "group": "stocks"
+  }
+ ]
+}

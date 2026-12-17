@@ -19,13 +19,22 @@ from barstore.intraday.signals import (SignalContext, SignalEngine, LevelCross,
                                        OpeningRangeBreakout, VWAPMomentum, VolumeSurge)
 from barstore.intraday.leads import IntradayLeadJournal
 from barstore.intraday.watchlist import select_watchlist
-from barstore.intraday.session import MarketState, market_state, is_late_start, next_open
+from barstore.intraday.session import (MarketState, market_state, is_late_start, next_open,
+                                       session_bounds)
+from barstore.intraday.watchlist_store import WatchlistStore, WatchlistFull, DEFAULT_CAP
+from barstore.intraday import live_tmp
+from barstore.intraday.feed import Tick
 
-_CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config.yaml")
+_REPO = os.path.join(os.path.dirname(__file__), "..", "..")
+_CONFIG_PATH = os.path.join(_REPO, "config.yaml")
+SEED_WATCHLIST = os.path.join(_REPO, "config", "live_watchlist.json")
+# A restored spill that starts this close to the open counts as having seen the open.
+_OPEN_GRACE_SECONDS = 120
 
 
 class IntradayService:
-    def __init__(self, data_dir: str):
+    def __init__(self, data_dir: str, watchlist_path: str | None = None,
+                 seed_path: str | None = SEED_WATCHLIST):
         self.data_dir = data_dir
         self.store = BarStore(data_dir)
         self.journal = IntradayLeadJournal(os.path.join(data_dir, "intraday_leads.parquet"))
@@ -33,9 +42,17 @@ class IntradayService:
             self.intraday_cfg = load_config(_CONFIG_PATH).intraday or {}
         except Exception:                            # noqa: BLE001
             self.intraday_cfg = {}
+        # the user's saved list (edited from the Live page); see watchlist_store
+        self.saved = WatchlistStore(
+            watchlist_path or os.path.join(data_dir, "live_watchlist.json"),
+            seed_path=seed_path, cap=int(self.intraday_cfg.get("watchlist_cap", DEFAULT_CAP)))
+        live_tmp.purge(data_dir)                     # yesterday's live data never survives
         self.running = False
         self.source: str | None = None
-        self.watchlist: list[str] = []
+        self.watchlist: list[str] = self.saved.tickers()
+        self._feed = None
+        self._spill: live_tmp.TickSpill | None = None
+        self.restored_ticks = 0
         self._states: dict[str, IntradayState] = {}
         self._engines: dict[str, SignalEngine] = {}
         self._ctx: dict[str, SignalContext] = {}
@@ -94,7 +111,8 @@ class IntradayService:
     # ---- lifecycle ------------------------------------------------------
     def _build_feed(self, source: str):
         if source == "live":
-            return LiveFeed(os.environ.get("EODHD_API_TOKEN", ""), self.watchlist)
+            self._feed = LiveFeed(os.environ.get("EODHD_API_TOKEN", ""), self.watchlist)
+            return self._feed
         bars = self.store._read_table("bars")
         recent = bars[bars["ticker"].isin(self.watchlist)]
         # Genuinely the last SESSION: replaying a market holiday would feed a handful
@@ -109,15 +127,27 @@ class IntradayService:
         if self.running:
             return self.status()
         self.source = source
+        now = _dt.datetime.now(_dt.timezone.utc)
         orm = int(self.intraday_cfg.get("opening_range_minutes", 30))
-        self.late_start = is_late_start(_dt.datetime.now(_dt.timezone.utc), orm)
         self._last_tick_ts = None
         n = int(self.intraday_cfg.get("watchlist_size", 25))
-        self.watchlist = watchlist if watchlist is not None else self._seed_watchlist(n)
+        if watchlist is not None:                    # a one-session override, not saved
+            self.watchlist = list(watchlist)
+        else:
+            self.watchlist = self.saved.tickers() or self._seed_watchlist(n)
+        # Live data for today survives a restart via the spill (see live_tmp); replay
+        # is a test harness and never touches it.
+        restore = None
+        self._spill = None
+        if source == "live":
+            self._spill = live_tmp.TickSpill(self.data_dir)
+            restore = self._spill.load(live_tmp.et_date(now))
+        self.late_start = is_late_start(now, orm) and not self._saw_open(restore, now)
         recs = self._report_recs()
         self._states, self._engines, self._ctx, self._prices = {}, {}, {}, {}
         for t in self.watchlist:
             self._init_ticker(t, recs)
+        self.restored_ticks = self._replay_restore(restore)
         feed = self._build_feed(source)
         self.running = True
         self._task = asyncio.create_task(self._consume(feed))
@@ -134,6 +164,36 @@ class IntradayService:
             self._task = None
         return self.status()
 
+    @staticmethod
+    def _saw_open(restore, now: _dt.datetime) -> bool:
+        """Whether today's spill already holds the opening range (a mid-day restart)."""
+        if restore is None or restore.empty:
+            return False
+        reg = restore[restore["market_state"] == "regular"]
+        if reg.empty:
+            return False
+        open_ts, _ = session_bounds(now)
+        return float(reg["ts"].min()) <= open_ts.timestamp() + _OPEN_GRACE_SECONDS
+
+    def _replay_restore(self, restore) -> int:
+        """Rebuild state from today's spilled ticks. Signal engines see the ticks too, so
+        their own memory (crossing counts, fired levels) is right — but the leads they
+        emit are dropped: those were journaled the first time round."""
+        if restore is None or restore.empty:
+            return 0
+        n = 0
+        for r in restore.itertuples(index=False):
+            st = self._states.get(r.ticker)
+            if st is None:
+                continue
+            tick = Tick(r.ticker, float(r.ts), float(r.price), float(r.volume), str(r.market_state))
+            st.update(tick)
+            self._engines[r.ticker].on_tick(st, self._ctx[r.ticker])
+            self._prices[r.ticker] = {"price": tick.price, "vwap": st.vwap,
+                                      "day_volume": st.day_volume, "ts": tick.ts}
+            n += 1
+        return n
+
     async def _consume(self, feed) -> None:
         try:
             async for tick in feed.stream():
@@ -142,10 +202,12 @@ class IntradayService:
                 st = self._states.get(tick.ticker)
                 if st is None:
                     continue
+                if self._spill is not None:
+                    self._spill.add(tick)
                 st.update(tick)
                 self._last_tick_ts = _dt.datetime.now(_dt.timezone.utc).timestamp()
                 self._prices[tick.ticker] = {"price": tick.price, "vwap": st.vwap,
-                                             "day_volume": st.day_volume}
+                                             "day_volume": st.day_volume, "ts": tick.ts}
                 for lead in self._engines[tick.ticker].on_tick(st, self._ctx[tick.ticker]):
                     self.journal.append(lead)
                     await self._publish({"type": "lead", **lead.to_row()})
@@ -153,6 +215,11 @@ class IntradayService:
         except asyncio.CancelledError:
             pass
         finally:
+            if self._spill is not None:
+                try:
+                    self._spill.flush()
+                except Exception:                      # noqa: BLE001
+                    pass
             self.running = False
 
     # ---- SSE pub/sub ----------------------------------------------------
@@ -186,6 +253,9 @@ class IntradayService:
         ms = market_state(now)
         return {"running": self.running, "source": self.source,
                 "watchlist": list(self.watchlist),
+                "saved_watchlist": self.saved.items(),
+                "watchlist_cap": self.saved.cap,
+                "restored_ticks": self.restored_ticks,
                 "prices": self._prices, "leads": len(self.journal.load()),
                 "market_state": ms.value,
                 "can_connect": ms is MarketState.OPEN,
@@ -194,18 +264,42 @@ class IntradayService:
                 "open_anchored_signals_armed": not self.late_start,
                 "stalled": self._is_stalled()}
 
-    def set_watchlist(self, add: list[str] | None = None, remove: list[str] | None = None) -> dict:
+    def set_watchlist(self, add: list[str] | None = None, remove: list[str] | None = None,
+                      group: str = "stocks") -> dict:
+        """Edit the saved list and the running session together. Raises WatchlistFull
+        (nothing changed) when the adds would pass the cap. A live socket is resubscribed
+        in place — no reconnect, no lost state for the names that stay."""
+        add = [str(t).strip().upper() for t in (add or []) if str(t).strip()]
+        remove = [str(t).strip().upper() for t in (remove or []) if str(t).strip()]
+        after = [t for t in self.watchlist if t not in remove]
+        new = [t for t in dict.fromkeys(add) if t not in after]
+        if len(after) + len(new) > self.saved.cap:
+            raise WatchlistFull(f"live watchlist is capped at {self.saved.cap} symbols "
+                                f"(EODHD real-time limit); {len(after)} used, "
+                                f"cannot add {len(new)} more")
+        self.saved.remove(remove)
+        self.saved.add(add, group=group)
         recs = self._report_recs()
-        for t in (add or []):
-            if t not in self.watchlist:
-                self.watchlist.append(t)
-                self._init_ticker(t, recs)
-        for t in (remove or []):
+        for t in remove:
             if t in self.watchlist:
                 self.watchlist.remove(t)
                 self._states.pop(t, None); self._engines.pop(t, None)
                 self._ctx.pop(t, None); self._prices.pop(t, None)
-        return {"watchlist": list(self.watchlist)}
+        for t in new:
+            self.watchlist.append(t)
+            self._init_ticker(t, recs)
+        if self.running and self._feed is not None and (new or remove):
+            try:
+                asyncio.get_running_loop().create_task(
+                    self._feed.resubscribe(add=new, remove=remove))
+            except RuntimeError:                       # no loop (sync caller): list only
+                self._feed.symbols = list(self.watchlist)
+        return {"watchlist": list(self.watchlist), "saved_watchlist": self.saved.items(),
+                "watchlist_cap": self.saved.cap}
+
+    def stream_prices(self) -> dict[str, dict]:
+        """Latest stream price per ticker (for the movers panel)."""
+        return {t: {"price": p.get("price"), "ts": p.get("ts")} for t, p in self._prices.items()}
 
     def todays_leads(self) -> list[dict]:
         return self.journal.load().to_dict("records")
@@ -216,5 +310,7 @@ class IntradayService:
         removed = os.path.exists(path)
         if removed:
             os.remove(path)
+        et_today = live_tmp.et_date(_dt.datetime.now(_dt.timezone.utc))
+        removed = live_tmp.purge_day(self.data_dir, et_today) or removed
         self._states.clear(); self._prices.clear()
         return {"purged": True, "removed_buffer": removed}

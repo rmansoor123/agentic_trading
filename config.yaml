@@ -22,6 +22,9 @@ intraday:
   momentum_pct: 0.03
   volume_surge_mult: 2.0
   watchlist_size: 25
+  # the user's saved live list (config/live_watchlist.json seeds data/live_watchlist.json);
+  # EODHD real-time: 50 symbol subscriptions per API token (trades channel)
+  watchlist_cap: 50
   replay_speed: 600
   # VWAP hysteresis: price must move this far past VWAP for a side flip to count, and
   # at most this many crossings per session. Without both, a name oscillating around
@@ -34,6 +37,14 @@ intraday:
     min_market_cap: 300000000
     min_dollar_volume: 5000000
     min_price: 5
+# Daytime delayed-quote poller (scripts/live_poll.py): S&P 500 + live watchlist through the
+# session, 1 API call per symbol per round. Budget lines protect the nightly jobs.
+live:
+  poll_every_minutes: 5
+  slow_every_minutes: 15
+  batch_size: 20
+  budget_slow_at: 80000
+  budget_stop_at: 90000
 indicators:
   rsi: {oversold: 30, overbought: 70}
   ma_cross: {band: 0.005}

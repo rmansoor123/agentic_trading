@@ -1002,3 +1002,57 @@ live record going with the market, against legacy setups whose live record is fl
 report and `/api/playbook/track` show results by tier and side at 1/3/5/10 days and the planned
 exit. Rows journaled before this are "Unscored". After 4-6 weeks the weights are re-fit on past
 results only and checked on later ones; if High does not beat Low, the report says so.
+
+## 2026-12-17 — Saved live watchlist, S&P 500 movers poller, intraday research history
+
+**Live watchlist.** The Live page streamed an auto-picked 25 most-liquid stocks, held in
+memory only. It now streams the user's own list: 46 names (indices, all 11 sectors, themes
+and factors incl. MAGS and MTUM, cross-asset, VTI/SCHD and 17 stocks), seeded from
+`config/live_watchlist.json` (tracked) into `data/live_watchlist.json` on the first edit.
+Add/remove on the Live page saves the list and changes the open socket's subscription in
+place (no reconnect). Hard cap 50 — EODHD's real-time limit per API token (trades channel);
+an add past it is refused with a 422. The liquidity pick remains the fallback when no list
+exists.
+
+**Live data is temporary** (user's choice). Ticks are kept in memory plus a spill under
+`data/live_tmp/<ET date>/` so a mid-day backend restart rebuilds the opening range, VWAP and
+day volume (signal engines replay them with their leads dropped, so nothing is journaled
+twice). Everything under `data/live_tmp` is deleted after 20:00 ET (post-market close) by
+launchd `com.agentictrading.livepurge` (daily 5:05 PM PT) and at backend start. The intraday
+leads journal is kept — it is the record that intraday signals will be scored against.
+
+**S&P 500 movers.** `scripts/live_poll.py` (launchd `com.agentictrading.livepoll`, weekdays
+6:25 AM PT) polls EODHD's delayed `real-time` quotes (15-20 min behind, 1 API call per symbol,
+batches of 20) for the S&P 500 (latest SPY holdings snapshot) plus the watchlist — 536 symbols —
+every 5 minutes 09:30-16:00 ET plus a 16:20 closing round: 80 rounds, about 43,000 calls a day.
+Chosen as a launchd job rather than inside the backend because the backend is not always
+running and the poll must not depend on the page being open; the backend only reads the polls.
+Budget guard: before every round the vendor's own usage counter (`/api/user`, not metered) is
+read; at 80,000 used the rounds drop to every 15 minutes, at 90,000 (or when the round itself
+would cross it) polling stops for the day, so the evening download and the ~30,000-call
+sentiment refresh keep their calls. Holidays are detected from the data (SPY quote not dated
+today after 09:50 ET), not a hard-coded calendar.
+
+`/api/live/movers`: contribution to the index = SPY weight × return from the previous close;
+top 10 up/down, sector sums, advancers/decliners, unusual volume. Quotes not dated today (the
+first ~20 minutes after the open, or a holiday) are excluded, never counted as today's move. A
+stream price newer than the quote replaces the price; volume always comes from the quote,
+because the stream is one exchange (Cboe EDGX) and its volume is not comparable to the daily
+average. Relative volume = volume / (20-day average daily volume × expected share of the day
+by the quote's time), the expected share read from a measured U-shaped curve
+(`data/intraday_hist/_volume_curve.json`, mean of the watchlist names' last year, ET-aligned)
+— a straight line would call every normal open a surge. Linear is used, and labelled, only
+until that curve exists.
+
+**Intraday research history** (`scripts/ingest_intraday_hist.py`, `data/intraday_hist/`, kept
+permanently): 5 years of 1-minute bars, pre/post market included, for the watchlist names —
+118-day windows (vendor cap 120) at 5 calls each, ~80 calls a name, checkpointed and
+budget-stopped like the poller. The 6 AM job tops it up (and backfills names added since),
+non-fatally. Separate from `data/intraday_1m` (the earlier 90-day liquidity-universe ingest),
+which is unchanged. This is the data step 4 (intraday strategy lab) tests on.
+
+**New listings never entered the store.** The daily bulk update only extends tickers already
+stored; `scripts/ingest_missing.py` existed but only ran by hand, while the nightly coverage
+audit warned (391 missing). That is why ANT (Anthropic, listed 2026-11-18) was absent. It now
+runs in the weekly job; run once on 2026-12-17: 369 tickers added (138 common, 231 ETFs), ANT
+among them, and ANT's fundamentals fetched (market cap $1.76T).

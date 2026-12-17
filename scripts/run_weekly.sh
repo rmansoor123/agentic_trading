@@ -8,6 +8,9 @@ set -a; source .env; set +a
 export BARSTORE_DATA_DIR="$(pwd)/data"
 LOG="$(pwd)/scripts/weekly.log"
 echo "=== $(date) weekly start ===" >> "$LOG"
+# new listings: the daily update only extends tickers already stored, so an IPO (ANT,
+# 2026-12) never entered the store until this ran by hand. ~3 calls per new ticker.
+.venv/bin/python scripts/ingest_missing.py                 >> "$LOG" 2>&1
 .venv/bin/python scripts/refresh_fundamentals_weekly.py    >> "$LOG" 2>&1
 # SPY holdings snapshot for the /market attribution (one API call)
 .venv/bin/python scripts/refresh_spy_holdings.py           >> "$LOG" 2>&1

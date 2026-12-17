@@ -27,3 +27,9 @@ scripts/weekly.stdout.log
 scripts/weekly.stderr.log
 scripts/backfill_events.log
 .worktrees/
+scripts/live_poll.log
+scripts/live_poll.stdout.log
+scripts/live_poll.stderr.log
+scripts/live_purge.stdout.log
+scripts/live_purge.stderr.log
+scripts/intraday_hist.log

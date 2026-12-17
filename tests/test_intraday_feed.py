@@ -35,3 +35,25 @@ def test_livefeed_parse_message_maps_fields():
 def test_livefeed_parse_message_ignores_non_trade():
     assert LiveFeed.parse_message('{"status_code":200,"message":"Authorized"}') is None
     assert LiveFeed.parse_message("not json") is None
+
+
+def test_livefeed_resubscribe_updates_open_socket_and_symbol_list():
+    import asyncio
+    import json as _json
+    from barstore.intraday.feed import LiveFeed
+
+    class FakeWS:
+        def __init__(self):
+            self.sent = []
+
+        async def send(self, m):
+            self.sent.append(_json.loads(m))
+
+    f = LiveFeed("tok", ["AAPL", "MSFT"])
+    asyncio.run(f.resubscribe(add=["NVDA"], remove=["MSFT"]))    # no socket yet: list only
+    assert f.symbols == ["AAPL", "NVDA"]
+    f._ws = FakeWS()
+    asyncio.run(f.resubscribe(add=["TSLA", "AAPL"], remove=["NVDA"]))
+    assert f.symbols == ["AAPL", "TSLA"]
+    assert f._ws.sent == [{"action": "unsubscribe", "symbols": "NVDA"},
+                          {"action": "subscribe", "symbols": "TSLA"}]
