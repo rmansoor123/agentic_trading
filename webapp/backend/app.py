@@ -21,6 +21,7 @@ from indicators_service import IndicatorsService
 from scoring_service import ScoringService
 from bucket_leads_service import BucketLeadsService
 from lab_leads_service import LabLeadsService
+from playbook_service import PlaybookService
 from barstore.lab.universes import UNIVERSES
 from reports_service import ReportsService
 from research_service import ResearchService
@@ -36,6 +37,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     scoring = ScoringService(data_dir)
     bucket_leads = BucketLeadsService(data_dir)
     lab_leads = {name: LabLeadsService(data_dir, name) for name in UNIVERSES}
+    playbook = PlaybookService(data_dir)
     research_svc = ResearchService(data_dir)
     reports_svc = ReportsService(data_dir)
     market = MarketService(data_dir)
@@ -167,6 +169,23 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         sector_list = [s for s in sectors.split(",") if s] if sectors else None
         return bucket_leads.leads(bucket=bucket, sectors=sector_list,
                                   min_rr=min_rr, top_n=top_n)
+
+    @app.get("/api/playbook")
+    def playbook_leads(side: Literal["long", "short"] = "long", bucket: int | None = None,
+                       universe: Literal["all", "large"] = "all",
+                       top_n: int = Query(50, ge=1, le=500)):
+        """Every lead for one side, from every source, sorted by conviction."""
+        return playbook.leads(side=side, bucket=bucket, universe=universe, top_n=top_n)
+
+    @app.get("/api/playbook/buckets")
+    def playbook_buckets(side: Literal["long", "short"] = "long",
+                         universe: Literal["all", "large"] = "all"):
+        return {"buckets": playbook.buckets(side, universe)}
+
+    @app.get("/api/playbook/track")
+    def playbook_track(since: str | None = None):
+        """Ledger results by conviction tier and side (scored leads only)."""
+        return playbook.track(since)
 
     @app.get("/api/lab/buckets")
     def lab_bucket_list(side: Literal["long", "short"] = "short",
