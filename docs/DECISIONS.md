@@ -1058,3 +1058,33 @@ stored; `scripts/ingest_missing.py` existed but only ran by hand, while the nigh
 audit warned (391 missing). That is why ANT (Anthropic, listed 2026-11-18) was absent. It now
 runs in the weekly job; run once on 2026-12-17: 369 tickers added (138 common, 231 ETFs), ANT
 among them, and ANT's fundamentals fetched (market cap $1.76T).
+
+## 2026-12-17 — Intraday strategy lab: seven strategies, none passes
+
+`scripts/run_intraday_lab.py` (spec `docs/superpowers/specs/2026-12-17-intraday-lab-design.md`,
+code `src/barstore/intraday_lab/`) tests seven pre-registered intraday strategies on the
+watchlist's 1-minute research history (46 names, Dec 2021 – Dec 2026). Reproduce:
+`BARSTORE_DATA_DIR=./data .venv/bin/python scripts/run_intraday_lab.py` (~25 s, no API calls);
+output `data/intraday_lab/runs/<date>.md` + `<date>_trades.parquet`.
+
+Rules, fixed before the first run: each strategy has a grid of ≤ 12 combos; the combo is
+chosen on train (≤ 2024-12-31, highest day-aggregated t with ≥ 60 days) and judged only
+out-of-sample on test (2025 →). t is computed on day-aggregated returns (one observation
+per day — same-day trades share the market's move). Pass = test t ≥ 3, positive on SPY-up
+and SPY-down days, ≥ 3 of 4 test half-years positive, and beating the baseline (the same
+ticker/side/entry bar/planned exit taken every day of the period, so a time-of-day drift is
+not mistaken for a signal). Signals read closed bars only and enter at the next bar's open
+(the gap strategy enters 09:31); a bar touching stop and target counts as the stop.
+Intraday prices are split-adjusted from `corporate_actions` (the vendor's intraday bars are
+raw); sessions are ET with DST (bar 0 = 09:30 in both seasons); days with < 300 of 390
+bars are dropped. No costs or sizing (out of scope).
+
+First run (2026-12-17), test period, train-chosen combos — all FAIL:
+ORB 30-min + 2R t 0.45; gap-and-go 1–2% confirmed t 0.89; VWAP rejection after 60 bars
+t 1.90; stock-vs-sector revert at 10:00 t −0.80 (train t 2.37, 7/7 half-years — flipped
+sign out of sample); lead-lag mega→index 15-min t −0.64 (train t 3.71 — the clearest
+overfit); first→last half-hour momentum t −0.52; reversal-short entry timing t −0.62.
+Negative results are recorded as such: nothing is promoted to a live alert. Closest
+out-of-sample shapes (not chosen on train, so not eligible): fading gaps > 4% after a
+15-minute confirmation (test +29 bps/trade, t 1.73, 4/4 half-years; train same sign) and
+stock-vs-sector reversion at 12:00 (test t 2.08).
