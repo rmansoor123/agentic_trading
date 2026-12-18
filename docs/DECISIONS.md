@@ -1028,9 +1028,11 @@ every 5 minutes 09:30-16:00 ET plus a 16:20 closing round: 80 rounds, about 43,0
 Chosen as a launchd job rather than inside the backend because the backend is not always
 running and the poll must not depend on the page being open; the backend only reads the polls.
 Budget guard: before every round the vendor's own usage counter (`/api/user`, not metered) is
-read; at 80,000 used the rounds drop to every 15 minutes, at 90,000 (or when the round itself
+read; at 55,000 used the rounds drop to every 15 minutes, at 65,000 (or when the round itself
 would cross it) polling stops for the day, so the evening download and the ~30,000-call
-sentiment refresh keep their calls. Holidays are detected from the data (SPY quote not dated
+sentiment refresh keep their calls. (First set at 80k/90k; lowered 2026-12-17 because the
+vendor's counter resets at 4 PM PT, so the morning poll and the 1:15-2:30 PM PT evening jobs
+fall in the same counting day and 90k could leave sentiment ~10k short.) Holidays are detected from the data (SPY quote not dated
 today after 09:50 ET), not a hard-coded calendar.
 
 `/api/live/movers`: contribution to the index = SPY weight × return from the previous close;

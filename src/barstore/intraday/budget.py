@@ -23,8 +23,8 @@ class Pace(str, Enum):
 
 @dataclass(frozen=True)
 class BudgetGuard:
-    slow_at: int = 80_000
-    stop_at: int = 90_000
+    slow_at: int = 55_000
+    stop_at: int = 65_000
 
     def pace(self, used: int) -> Pace:
         if used >= self.stop_at:
@@ -40,8 +40,8 @@ class BudgetGuard:
     @classmethod
     def from_config(cls, cfg: dict | None) -> "BudgetGuard":
         cfg = cfg or {}
-        return cls(slow_at=int(cfg.get("budget_slow_at", 80_000)),
-                   stop_at=int(cfg.get("budget_stop_at", 90_000)))
+        return cls(slow_at=int(cfg.get("budget_slow_at", 55_000)),
+                   stop_at=int(cfg.get("budget_stop_at", 65_000)))
 
 
 def api_usage(token: str, session=None, timeout: float = 20) -> dict:

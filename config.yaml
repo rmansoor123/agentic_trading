@@ -43,8 +43,10 @@ live:
   poll_every_minutes: 5
   slow_every_minutes: 15
   batch_size: 20
-  budget_slow_at: 80000
-  budget_stop_at: 90000
+  # EODHD's counter resets at 4 PM PT, so the poller (morning) and the evening download +
+  # sentiment (~32k, 1:15-2:30 PM PT) share one counting day: stop early enough to leave them 35k.
+  budget_slow_at: 55000
+  budget_stop_at: 65000
 indicators:
   rsi: {oversold: 30, overbought: 70}
   ma_cross: {band: 0.005}
