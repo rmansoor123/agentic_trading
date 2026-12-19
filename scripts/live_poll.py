@@ -85,11 +85,12 @@ def run(data_dir: str, token: str, cfg: dict, once: bool = False) -> int:
     status: dict = {"day": day, "started_at": start.isoformat(), "pace": Pace.NORMAL.value}
     log.info("polling %d tickers (S&P 500 + live watchlist), every %d min", len(tickers), every)
     pace = Pace.NORMAL
+    last = None                                      # last slot run — never run a slot twice
     while True:
         now = dt.datetime.now(dt.timezone.utc)
         if live_tmp.et_date(now) != day:
             break
-        nxt = now if once else poller.next_round(now, every, pace, slow)
+        nxt = now if once else poller.next_round(now, every, pace, slow, after=last)
         if nxt is None:
             log.info("session done: %d rounds, %d calls", status.get("rounds", 0),
                      status.get("calls_spent", 0))
@@ -116,6 +117,7 @@ def run(data_dir: str, token: str, cfg: dict, once: bool = False) -> int:
             _write_status(data_dir, day, status)
             return 0
         q = one_round(data_dir, token, tickers, cfg, session, status)
+        last = nxt
         log.info("round %s ET: %d quotes, %d calls (usage before %d, pace %s)",
                  dt.datetime.now(poller.ET).strftime("%H:%M"), len(q),
                  status["last_round_calls"], usage["used"], pace.value)

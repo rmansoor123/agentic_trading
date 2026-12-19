@@ -29,6 +29,12 @@ def test_next_round_normal_slow_and_done():
     assert poller.next_round(_et(16, 21)) is None
 
 
+def test_next_round_never_repeats_a_slot_just_run():
+    # a round takes ~6 s; within the 30 s grace the slot just run must not be due again
+    assert poller.next_round(_et(9, 35, 8), after=_et(9, 35)) == _et(9, 40)
+    assert poller.next_round(_et(9, 35, 8)) == _et(9, 35)             # without `after`: still due
+
+
 class _Resp:
     def __init__(self, payload, status=200):
         self.payload, self.status = payload, status

@@ -46,12 +46,17 @@ def round_times(day: dt.date, every_minutes: int = 5) -> list[dt.datetime]:
 
 
 def next_round(now: dt.datetime, every_minutes: int = 5,
-               pace: Pace = Pace.NORMAL, slow_minutes: int = 15) -> dt.datetime | None:
+               pace: Pace = Pace.NORMAL, slow_minutes: int = 15,
+               after: dt.datetime | None = None) -> dt.datetime | None:
     """The next round at or after `now` (ET day of `now`), or None when the day is done.
-    Slow pace keeps only rounds on the slow grid (and the closing round)."""
+    Slow pace keeps only rounds on the slow grid (and the closing round). `after` is the
+    last round already run: a slot is never run twice (a round takes seconds, so without it
+    the 30-second grace re-ran the same slot until the grace expired)."""
     local = now.astimezone(ET)
     for t in round_times(local.date(), every_minutes):
         if t < local.replace(microsecond=0) - dt.timedelta(seconds=30):
+            continue
+        if after is not None and t <= after:
             continue
         if pace is Pace.SLOW and t.time() != CLOSING_ROUND:
             mins = (t.hour * 60 + t.minute) - (OPEN.hour * 60 + OPEN.minute)
