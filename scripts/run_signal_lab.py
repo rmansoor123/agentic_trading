@@ -27,6 +27,7 @@ from barstore.events.tables import EventStore                   # noqa: E402
 from barstore.lab.catalog import TABLE_FAMILY, default_registry, full_registry  # noqa: E402
 from barstore.lab.event_signals import load_event_tables  # noqa: E402
 from barstore.lab.evaluate import evaluate_all                  # noqa: E402
+from barstore.lab.leader_signals import load_leader_context     # noqa: E402
 from barstore.lab.panel import (benchmark_forward_returns, build_lab_panel,  # noqa: E402
                                 load_adjusted_bars, load_benchmark)
 from barstore.lab.registry import ALL_HORIZONS                  # noqa: E402
@@ -85,11 +86,15 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None,
                  f"{len(events.insider):,} insider ({len(events.insider_covered):,} tickers), "
                  f"{len(events.sentiment):,} sentiment ({len(events.sentiment_covered):,} tickers)")
     shares = share_counts(secs) if uni.min_market_cap > 0 else None
+    leaders = load_leader_context(data_dir, secs)
+    if leaders.industry_ret63 is None:
+        progress("no data/macro/industries.parquet — rs_vs_industry_63 has no values "
+                 "(run scripts/update_macro.py market --full)")
     progress(f"building panel ({len(bars):,} bars, universe {uni.label})")
     panel = build_lab_panel(bars, bench, reg.columns(), min_price=min_price,
                             min_dollar_volume=min_dollar_volume, keep_from=eval_start,
                             events=events, min_market_cap=uni.min_market_cap,
-                            shares=shares)
+                            shares=shares, leaders=leaders)
     del bars                              # cut peak memory before evaluation
     progress(f"panel: {len(panel):,} ticker-days, {panel['date'].nunique():,} dates "
              f"({time.time() - t0:.0f}s)")

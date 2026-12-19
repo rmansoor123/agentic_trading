@@ -18,6 +18,11 @@ echo "=== $(date) weekly start ===" >> "$LOG"
 # signal lab event tables: refetch the earnings calendar (~17 calls; keeps the EPS split
 # basis current) and backfill uncovered tickers such as new listings, within budget
 .venv/bin/python scripts/backfill_events.py --reserve 30000 >> "$LOG" 2>&1
+# Market View: full breadth/industry rebuild, then the macro & industry lab
+# (docs/superpowers/specs/2026-12-19-market-view-design.md). Before the signal lab, whose
+# rs_vs_industry_63 reads the industry indexes.
+.venv/bin/python scripts/update_macro.py market --full    >> "$LOG" 2>&1
+.venv/bin/python scripts/run_macro_lab.py                  >> "$LOG" 2>&1
 # signal lab: score every signal for every bucket and side (docs/superpowers/specs/2026-12-06-signal-lab-design.md)
 .venv/bin/python scripts/run_signal_lab.py --years 13       >> "$LOG" 2>&1
 # the same signals tested on stocks worth $2B+ that day -> data/lab_large/

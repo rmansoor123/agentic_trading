@@ -5,7 +5,7 @@ from barstore.lab.catalog import AMBIGUOUS_COLUMNS, default_registry
 
 def test_catalog_has_unique_names_and_both_orientations_for_ambiguous_metrics():
     reg = default_registry()
-    assert len(reg) == 39          # 23 one-way + 8 ambiguous x 2
+    assert len(reg) == 49          # 23 one-way + 8 ambiguous x 2 + 10 leaders
     by_col: dict[str, set[int]] = {}
     for s in reg.all():
         by_col.setdefault(s.column, set()).add(s.orientation)

@@ -30,6 +30,7 @@ from barstore.events.tables import EventStore                     # noqa: E402
 from barstore.lab.catalog import TABLE_FAMILY, full_registry      # noqa: E402
 from barstore.lab.event_signals import EVENT_COLUMNS, load_event_tables  # noqa: E402
 from barstore.lab.lab_leads import LAB_LEAD_COLUMNS, build_lab_leads  # noqa: E402
+from barstore.lab.leader_signals import load_leader_context        # noqa: E402
 from barstore.lab.live import lab_version, latest_run_date, live_signals  # noqa: E402
 from barstore.lab.panel import build_lab_panel, load_adjusted_bars, load_benchmark  # noqa: E402
 from barstore.lab.universes import UNIVERSES, Universe, universe  # noqa: E402
@@ -104,7 +105,7 @@ def today_frame(store, data_dir: str, columns: list[str], events,
     cols = sorted(set(columns) | BASE_COLUMNS)
     panel = build_lab_panel(bars, bench, cols, horizons=(1,), min_price=MIN_PRICE,
                             min_dollar_volume=MIN_DOLLAR_VOLUME, keep_from=as_of,
-                            events=events)
+                            events=events, leaders=load_leader_context(data_dir, secs))
     today = panel[panel["date"] == as_of].copy()
     meta = common.set_index("ticker")[["sector", "market_cap"]]
     today = today.join(meta, on="ticker")
