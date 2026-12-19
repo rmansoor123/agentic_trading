@@ -34,11 +34,12 @@ from barstore.store.barstore import BarStore                      # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def run(data_dir: str, universe_name: str = "all", years: float = 13.0, progress=print) -> str:
+def run(data_dir: str, universe_name: str = "all", years: float = 13.0, progress=print,
+        results_path: str | None = None) -> str:
     t0 = time.time()
     uni = universe(universe_name)
     lab_dir = os.path.join(data_dir, uni.lab_subdir)
-    res = pd.read_parquet(os.path.join(lab_dir, "results.parquet"))
+    res = pd.read_parquet(results_path or os.path.join(lab_dir, "results.parquet"))
     shorts = res[res["passed"] & (res["side"] == "short")]
     if shorts.empty:
         return f"no passing short signals in {lab_dir}"
