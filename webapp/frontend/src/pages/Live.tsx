@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type IntradayStatus, type IntradayLead, type Movers, type MoverRow } from '../lib/api'
+import { api, type IntradayStatus, type IntradayLead, type Movers, type MoverRow, type NetBuy } from '../lib/api'
 import { usd, num, signedPct } from '../lib/format'
 import { Card, PageHeader, Button, Badge, Empty } from '../components/ui'
 
@@ -16,6 +16,26 @@ const GROUPS: { key: string; label: string }[] = [
 ]
 
 const MOVERS_REFRESH_MS = 60_000
+const NETBUY_REFRESH_MS = 15_000
+
+/** Cumulative net buying since the open: a tiny line, green above zero, red below. */
+function Sparkline({ points }: { points: [number, number][] }) {
+  if (points.length < 2) return null
+  const w = 56, h = 16
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1])
+  const x0 = Math.min(...xs), x1 = Math.max(...xs)
+  const lo = Math.min(0, ...ys), hi = Math.max(0, ...ys)
+  const sx = (x: number) => (x1 > x0 ? ((x - x0) / (x1 - x0)) * w : 0)
+  const sy = (y: number) => (hi > lo ? h - ((y - lo) / (hi - lo)) * h : h / 2)
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${sx(p[0]).toFixed(1)},${sy(p[1]).toFixed(1)}`).join('')
+  const last = ys[ys.length - 1]
+  return (
+    <svg width={w} height={h} className="inline-block align-middle" aria-hidden="true">
+      <line x1={0} x2={w} y1={sy(0)} y2={sy(0)} stroke="currentColor" strokeOpacity={0.15} />
+      <path d={d} fill="none" strokeWidth={1.5} stroke={last >= 0 ? '#16a34a' : '#dc2626'} />
+    </svg>
+  )
+}
 
 /** One honest sentence about what the system is doing — never an ambiguous empty panel. */
 function statusLine(s: IntradayStatus | null, leadCount: number):
@@ -71,10 +91,12 @@ export default function Live() {
   const [prices, setPrices] = useState<PriceMap>({})
   const [leads, setLeads] = useState<IntradayLead[]>([])
   const [movers, setMovers] = useState<Movers | null>(null)
+  const [netBuy, setNetBuy] = useState<Record<string, NetBuy>>({})
   const esRef = useRef<EventSource | null>(null)
 
   const refreshStatus = () => api.intradayStatus().then(setStatus).catch(() => {})
   const refreshMovers = () => api.liveMovers(10).then(setMovers).catch(() => {})
+  const refreshNetBuy = () => api.intradayNetBuy().then(setNetBuy).catch(() => {})
 
   // Reattach to a session that is already streaming (started elsewhere, or before a
   // page reload). Without this the status badge reads "streaming" while no EventSource
@@ -95,8 +117,10 @@ export default function Live() {
         .catch(() => {})
     }).catch(() => {})
     refreshMovers()
+    refreshNetBuy()
     const id = window.setInterval(refreshMovers, MOVERS_REFRESH_MS)
-    return () => window.clearInterval(id)
+    const nb = window.setInterval(refreshNetBuy, NETBUY_REFRESH_MS)
+    return () => { window.clearInterval(id); window.clearInterval(nb) }
   }, [])
 
   useEffect(() => () => closeStream(), [])
@@ -216,12 +240,13 @@ export default function Live() {
                     <th className="px-3 py-2 text-right font-medium">Day</th>
                     <th className="px-3 py-2 text-right font-medium">VWAP</th>
                     <th className="px-3 py-2 text-right font-medium" title="Consolidated volume vs its 20-day average at this time of day (delayed quotes)">RVOL</th>
+                    <th className="px-3 py-2 text-right font-medium" title="Net buying since the open: (buyer- minus seller-initiated volume) / volume, by the tick rule on the live stream (one exchange). The line is cumulative net shares by minute.">Net buy</th>
                     <th className="px-2 py-2"></th>
                   </tr>
                 </thead>
                 {grouped.map((g) => (
                   <tbody key={g.key}>
-                    <tr><td colSpan={6} className="bg-gray-50 px-4 py-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                    <tr><td colSpan={7} className="bg-gray-50 px-4 py-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
                       {g.label} <span className="font-normal text-gray-400">({g.tickers.length})</span></td></tr>
                     {g.tickers.map((t) => {
                       const { p, q, price, ret } = rowFor(t)
@@ -232,6 +257,11 @@ export default function Live() {
                           <td className={`tnum px-3 py-1.5 text-right ${tone(ret)}`}>{ret != null ? signedPct(ret, 2) : '—'}</td>
                           <td className="tnum px-3 py-1.5 text-right text-gray-500">{p?.vwap ? usd(p.vwap, 2) : '—'}</td>
                           <td className="tnum px-3 py-1.5 text-right text-gray-500">{q?.rvol != null ? `${num(q.rvol, 1)}×` : '—'}</td>
+                          <td className={`tnum whitespace-nowrap px-3 py-1.5 text-right ${tone(netBuy[t]?.ratio)}`} data-testid={`netbuy-${t}`}>
+                            {netBuy[t]?.ratio != null
+                              ? <><Sparkline points={netBuy[t].points} /> <span className="ml-1">{signedPct(netBuy[t].ratio as number, 0)}</span></>
+                              : '—'}
+                          </td>
                           <td className="px-2 py-1.5 text-right">
                             <button onClick={() => removeTicker(t)} title={`remove ${t}`} aria-label={`remove ${t}`}
                               className="text-gray-300 hover:text-red-500">✕</button>

@@ -126,6 +126,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--strategies", help="comma list of " + ",".join(strategies.GRIDS))
     ap.add_argument("--names", help="comma list of tickers (default: the live watchlist)")
+    ap.add_argument("--tag", help="suffix for the report name (<date>_<tag>.md), e.g. for a "
+                                  "run of one strategy beside the full scorecard")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(REPO, "data"))
@@ -133,7 +135,8 @@ def main(argv=None) -> int:
     unknown = set(only or []) - set(strategies.GRIDS)
     if unknown:
         ap.error(f"unknown strategies: {sorted(unknown)}")
-    run(data_dir, a.names.split(",") if a.names else None, only)
+    run_date = f"{dt.date.today().isoformat()}_{a.tag}" if a.tag else None
+    run(data_dir, a.names.split(",") if a.names else None, only, run_date=run_date)
     return 0
 
 

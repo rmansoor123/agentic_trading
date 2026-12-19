@@ -19,6 +19,9 @@ def test_intraday_endpoints(tmp_path):
     c.post("/api/intraday/watchlist", json={"add": ["MSFT"]})
     assert "MSFT" in c.get("/api/intraday/watchlist").json()["watchlist"]
 
+    nb = c.get("/api/intraday/netbuy").json()
+    assert set(nb) >= {"AAPL"} and {"buy", "sell", "net", "ratio", "points"} <= set(nb["AAPL"])
+
     assert c.post("/api/intraday/stop").status_code == 200
     assert isinstance(c.get("/api/intraday/leads").json(), list)
     assert c.post("/api/intraday/purge").json()["purged"] is True

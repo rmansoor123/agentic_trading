@@ -1088,3 +1088,49 @@ Negative results are recorded as such: nothing is promoted to a live alert. Clos
 out-of-sample shapes (not chosen on train, so not eligible): fading gaps > 4% after a
 15-minute confirmation (test +29 bps/trade, t 1.73, 4/4 half-years; train same sign) and
 stock-vs-sector reversion at 12:00 (test t 2.08).
+
+## 2026-12-19 — Flow: FINRA short data, pressure metrics, net buying (one pass)
+
+Spec `docs/superpowers/specs/2026-12-19-flow-design.md`, code `src/barstore/flow/`. The user
+asked how we can tell where marginal buying or selling is. Every trade has a buyer and a
+seller, so what is measured is pressure: volume on up vs down days, where the close sits
+in the range, who paid up (tick rule / bulk volume classification), and short selling.
+
+Data (free, no EODHD calls), refreshed in the 6 AM run as warnings-only steps
+(`scripts/ingest_finra.py update`, then `scripts/precompute_flow.py`):
+- FINRA Reg SHO consolidated daily short-sale volume, `data/flow/short_volume/<date>.parquet`,
+  2018-08-01 → (earlier days are not published as a consolidated file), 2,108 sessions.
+  Published ~6 PM ET, after the evening run, so a day's file is used from the NEXT session.
+  FINRA's TotalVolume is off-exchange only; short / FINRA volume and short / consolidated
+  volume are both kept.
+- FINRA short interest (public API, partitioned by settlement date),
+  `data/flow/short_interest.parquet`, 215 settlement dates 2017-12-29 → 2026-11-30, 2.24M
+  exchange-listed rows. The data has no publication date; a figure is used from 8 sessions
+  after settlement (FINRA disseminates ~7 business days after).
+- ETF flows from shares outstanding: skipped — EODHD gives one current figure per fund,
+  not a daily history, so flows could not be tested.
+
+Evaluation (`scripts/run_flow_eval.py`, ~10 min, no API calls; report
+`data/flow/runs/<date>.md`): 14 metrics with directions fixed in advance, quintile spreads
+at 5/21/63 sessions, all-stock and $2B+ universes, judged on a held-out test period (price
+metrics 2018 →, FINRA metrics 2022 →) with the signal lab's pass bar plus a positive train
+mean. First run (2026-12-18 data): **1 of 84 passes** — `short_of_consolidated_5`, all
+stocks, 5 sessions: names whose recent volume was most heavily sold short underperform
+those with the least, +0.23% per 5 days top-minus-bottom, t 3.46 (non-overlapping 3.30),
+5/5 sub-periods, positive in up and down markets, train +0.20% (same sign); two-thirds of
+it is the short leg. It is not significant at 21/63 days or in large caps (t 2.0–2.7).
+Caveat recorded: off-exchange volume share (much of it retail) moves this ratio, so it
+mixes short pressure with venue mix. The classic buying-pressure measures —
+accumulation/distribution days, up/down volume, money flow, OBV — do NOT predict
+cross-sectionally (accumulation is mildly negative at 5 days: short-term reversal).
+Close location over 60 days at 63 sessions came closest among them (t 2.6, failed the
+down-market test). Nothing is wired into the lab or the leads yet; the passing metric is
+the candidate for the lab follow-up after the market-view branch merges.
+
+Intraday: `IntradayState` keeps tick-rule net buying (buy, sell, net/total, cumulative
+line by minute); `/api/intraday/netbuy` and the Live page's "Net buy" column with a
+sparkline. One venue's trades (EDGX), temporary like every live tick, rebuilt from the
+day's spill on restart. Intraday lab strategy 8 `net_buying` (bulk volume classification
+on 1-minute bars, σ from the previous session; 8 combos fixed in advance;
+`run_intraday_lab.py --strategies net_buying --tag net_buying`): FAIL — train-chosen
+60-minute follow, test t 1.13, +2.2 bps a trade, 2/4 half-years.

@@ -504,6 +504,15 @@ export interface PollStatus {
   usage?: { used: number; limit: number }; tickers?: number
 }
 
+/** Tick-rule signed volume per live ticker since the open (/api/intraday/netbuy). */
+export interface NetBuy {
+  buy: number
+  sell: number
+  net: number
+  ratio: number | null
+  points: [number, number][]      // [minute since 09:30 ET, cumulative net shares]
+}
+
 export interface Movers {
   day: string; as_of: number | null; polled_at: number | null
   index_move: number; index_move_scaled: number | null; covered_weight: number
@@ -624,6 +633,7 @@ export const api = {
     post<WatchlistResponse>('/intraday/watchlist', { add, remove, group }),
   intradayWatchlist: () => get<WatchlistResponse>('/intraday/watchlist'),
   liveMovers: (top = 10) => get<Movers>(`/live/movers?top=${top}`),
+  intradayNetBuy: (points = 78) => get<Record<string, NetBuy>>(`/intraday/netbuy?points=${points}`),
   glossary: () => get<GlossaryResponse>('/glossary'),
   research: (ticker: string) => get<ResearchReport>(`/research/${ticker}`),
   reference: () => get<ReferenceResponse>('/reference'),

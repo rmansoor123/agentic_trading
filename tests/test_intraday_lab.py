@@ -163,3 +163,42 @@ def test_reversal_short_next_close_exit():
 
 def test_every_grid_is_small():
     assert all(len(g) <= 12 for g in strategies.GRIDS.values())
+
+
+# ---- net buying (flow spec 2026-12-19) ------------------------------------------------
+
+def _rising_day(n_days=3):
+    """Days whose first hour steps up on heavy volume, then flat."""
+    days = [dt.date(2025, 3, 3) + dt.timedelta(days=i) for i in range(n_days)]
+    C = np.full((n_days, 390), 100.0)
+    base = 100.0
+    for d in range(n_days):
+        C[d, :60] = base + 0.01 + np.arange(60) * 0.01 * (d + 1)   # steady buying from the
+        C[d, 60:] = C[d, 59]                                       # prior close, then flat
+        base = C[d, -1]
+    O = np.hstack([np.full((n_days, 1), 100.0), C[:, :-1]])
+    V = np.full((n_days, 390), 1000.0)
+    return data.Sessions.from_arrays("X", days, O, np.maximum(O, C), np.minimum(O, C), C, V)
+
+
+def test_net_buying_enters_after_the_window_and_follows_its_sign():
+    S = _rising_day()
+    trades = strategies.net_buying(S, window=30, mode="follow", thr=0.1)
+    # day 0 has no previous-session sigma -> no signal; days 1-2 are bought at bar 30
+    assert [t.day for t in trades] == list(S.days[1:])
+    assert all(t.entry_m == 30 and t.side == 1 and t.exit_m == 389 for t in trades)
+
+
+def test_net_buying_signal_ignores_bars_after_the_window():
+    S = _rising_day()
+    before = strategies.net_buying(S, window=30, mode="follow", thr=0.1)
+    S2 = _rising_day()
+    S2.C[-1, 30:] = 50.0                                 # crash after the last day's window
+    S2._signed = None
+    after = strategies.net_buying(S2, window=30, mode="follow", thr=0.1)
+    assert [(t.day, t.side, t.entry_m) for t in before] == [(t.day, t.side, t.entry_m) for t in after]
+
+
+def test_net_buying_divergence_needs_price_against_flow():
+    S = _rising_day()                                    # buying AND price up: no divergence
+    assert strategies.net_buying(S, window=30, mode="divergence", thr=0.1) == []

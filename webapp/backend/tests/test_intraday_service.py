@@ -65,6 +65,11 @@ def test_live_restart_rebuilds_state_from_todays_spill(tmp_path, monkeypatch):
     assert st.vwap == (100 * 10 + 102 * 30) / 40
     assert svc._states["MSFT"].day_volume == 0          # pre-market print is not the session
     assert svc.late_start is False                      # the spill saw the open
+    # net buying is rebuilt from the spill too: 100 -> 102 is an uptick (30 bought)
+    nb = svc.net_buying()
+    assert nb["AAPL"]["buy"] == 30 and nb["AAPL"]["sell"] == 0 and nb["AAPL"]["ratio"] == 1.0
+    assert nb["AAPL"]["points"][-1] == [1, 30.0]
+    assert svc.status()["prices"]["AAPL"]["net_buy_ratio"] == 1.0
 
 
 def test_purge_today_removes_live_tmp(tmp_path):

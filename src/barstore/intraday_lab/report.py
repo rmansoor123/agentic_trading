@@ -11,6 +11,7 @@ TITLES = {
     "lead_lag": "5. Lead-lag (mega-caps vs index)",
     "momentum": "6. First half-hour → last half-hour momentum",
     "reversal_short": "7. Entry timing for reversal shorts after a big up day",
+    "net_buying": "8. Net buying in the first 30/60 minutes → rest of day",
 }
 
 

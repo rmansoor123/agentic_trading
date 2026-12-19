@@ -1,7 +1,21 @@
-"""Per-ticker intraday state accumulated from ticks: VWAP, opening range, day volume."""
+"""Per-ticker intraday state accumulated from ticks: VWAP, opening range, day volume,
+and net buying (tick-rule signed volume, barstore.flow.netbuy)."""
 from __future__ import annotations
 
+import datetime as _dt
+from zoneinfo import ZoneInfo
+
+from barstore.flow.netbuy import NetBuying
+
 from .feed import Tick
+
+_ET = ZoneInfo("America/New_York")
+
+
+def session_minute(ts: float) -> int:
+    """Minutes since 09:30 ET on the tick's own date (bar 0 = 09:30)."""
+    t = _dt.datetime.fromtimestamp(ts, _ET)
+    return t.hour * 60 + t.minute - 570
 
 
 class IntradayState:
@@ -18,6 +32,7 @@ class IntradayState:
         self.or_high: float | None = None
         self.or_low: float | None = None
         self.or_ready = False
+        self.net_buying = NetBuying()
 
     def update(self, tick: Tick) -> None:
         # Pre- and post-market prints are real trades but they are not the session.
@@ -33,6 +48,7 @@ class IntradayState:
         self.day_volume += tick.volume
         self._pv += tick.price * tick.volume
         self._v += tick.volume
+        self.net_buying.update(tick.price, tick.volume, session_minute(tick.ts))
         within_or = (tick.ts - self.session_open_ts) <= self.opening_range_minutes * 60
         if within_or:
             self.or_high = tick.price if self.or_high is None else max(self.or_high, tick.price)
