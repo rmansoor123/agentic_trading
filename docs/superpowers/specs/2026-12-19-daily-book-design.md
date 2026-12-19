@@ -64,3 +64,52 @@ intraday lab. The platform's layers: ideas by persona -> Market View -> Daily Bo
 Report both variants side by side in every replay and in the live track record; the one
 with the better test-period result is shown as the default "Today's Book", the other one
 tab away.
+
+## Addendum — pre-registered replay rules (written before the first run, 2026-12-19)
+
+Everything below is fixed before any replay result is seen.
+
+**Dates.** The lab panel's 13 years (same loader as `run_signal_lab.py`). Train = sessions
+before 2022-01-01; test = 2022-01-03 onward (about 5 years). Signal statistics read only
+train dates whose 5-day forward window ends before 2022 (10-session embargo).
+
+**Signal selection (train only).** Candidates: every signal in the lab's full registry
+(price/volume, lottery, liquidity, leaders, and event families whose backfill is
+complete — the same rule as the weekly lab) plus the flow metric
+`short_of_consolidated_5` (orientation -1, from 2018-08 when FINRA data starts).
+Orientation is the declared one, never flipped. For each candidate, the long-minus-short
+leg spread (top fifth minus bottom fifth, each vs the ranked-set mean, the lab's legs) at
+horizons 2 and 5 sessions is judged with the lab's `judge()` and a near-pass bar of
+t >= 2.0 (other tests unchanged: >= 4 of 5 periods positive, positive in up and down
+markets). A candidate enters the composite if it passes at either horizon. Selection is
+done separately for each universe.
+
+**Composite.** Per date, each selected signal's oriented percentile rank minus 0.5;
+signals are averaged within their group, groups averaged equally. Groups = lab family,
+except every `reversal_*` signal forms its own group "reversal" — so no family, and not
+the reversal signals, can carry more than one group's weight. A stock needs at least half
+of the groups present to be scored.
+
+**Books** (one per universe — all stocks, $2B+ — and construction variant):
+- Daily rebalance at the close; positions held from the next open to the following open
+  (open-to-open return, the lab's next-open entry). Stock daily returns clipped to
+  [-50%, +100%] (unrecorded corporate actions, as in the industry indexes).
+- 100 longs (highest composite) and 100 shorts (lowest), equal weight: +1% each long,
+  -1% each short.
+- **Unconstrained:** at most 25 names per sector per side.
+- **Sector-neutral:** each sector gets long and short slots in proportion to its share of
+  that day's scored universe (largest-remainder allocation of 100); top/bottom within
+  the sector.
+- **Beta-neutral hedge:** SPY weight = -(sum of weight x 252-day beta), beta known on the
+  day (missing beta = 1).
+
+**Verdict** (per universe x variant, test period only): positive on >= 55% of days,
+>= 75% of calendar months positive, Sharpe (daily mean / std x sqrt 252) >= 1.5, mean daily
+return > 0 on both up-market and down-market days (lab regime: SPY 63-day return).
+
+**Reported, not part of the verdict:** train-period metrics; long side, short side and
+hedge contributions; unhedged short side alone (like today's idea list) and long side
+alone; one book per group (composite of that group only); sector contributions; and two
+labelled sensitivity variants — regime lean (SPY weight +0.20 in Market View risk-on,
+-0.20 in risk-off) and industry tilt (an extra group: the stock's industry 6-1 month
+momentum).

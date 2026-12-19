@@ -1183,3 +1183,39 @@ filter is not adopted. LSCC (short 2026-12-16 at its relative-strength high) was
 unprofitable instance of a rule that pays on average.
 
 Cost: the weekly all-stocks lab grew from ~12 to ~15 minutes; peak memory 9.5 GB.
+
+## 2026-12-19 — Daily Book replay: no book passes (closest: all stocks, sector-neutral)
+
+Spec `docs/superpowers/specs/2026-12-19-daily-book-design.md` (addendum = pre-registered
+rules). `scripts/run_book_replay.py` (no API calls, ~12 min, ~8 GB) → `data/book/runs/<date>.md`
+plus daily returns, train selection, metrics. Code `src/barstore/book/`
+(composite, construct, replay). 100 longs + 100 shorts, lab-scored stocks, equal weight,
+daily rebalance, next-open to next-open returns, SPY beta hedge; selection on train
+(before 2022) only; verdict on 2022-01 → 2026-12.
+
+Selected on train — all stocks: reversal_1d/3d/5d/10d, max_daily_return, weak_close,
+mfi_reversal, bands_tight_vs_history, earnings_surprise, short_of_consolidated_5; large:
+reversal_1d/3d, low_realized_vol, narrow_bands, max_daily_return, idiosyncratic_vol,
+bands_tight_vs_history, earnings_surprise, short_of_consolidated_5.
+
+Test (2022-2026), pass bar ≥55% positive days, ≥75% positive months, Sharpe ≥1.5, up and down:
+
+| Universe / variant | Days + | Months + | Sharpe | Ann. | Worst month | Net beta | Verdict |
+|---|---|---|---|---|---|---|---|
+| All, unconstrained | 53.3% | 66.7% | 1.30 | +31.0% | -7.1% | -0.06 | fail |
+| All, sector-neutral | 53.2% | 73.3% | 1.59 | +32.9% | -6.8% | -0.06 | fail (days, months) |
+| Large, unconstrained | 52.2% | 65.0% | 1.01 | +22.7% | -12.0% | -0.13 | fail |
+| Large, sector-neutral | 51.6% | 66.7% | 1.22 | +24.4% | -10.2% | -0.14 | fail |
+
+All four books are positive in up and down markets and roughly beta-neutral; the binding
+constraint is consistency (about 52-53% positive days). Weak layer: the short side is
+regime-dependent — it LOST money in the train years (-5% to -8% a year, 2014-2021) and made
++7% to +20% a year in the test years; the long side is steady but modest. Per-group books:
+the flow group (short_of_consolidated_5) alone is the steadiest (all stocks test Sharpe 2.58,
+58% days, 78% months) but it was put in the candidate list because the flow evaluation had
+already seen 2022+ data, so that number is not out of sample. Sensitivities (not verdict):
+industry tilt lifts all-stock unconstrained to Sharpe 1.56 / 55.0% days / 70% months;
+regime lean changes nothing. Data fix before the full run: 252-day betas clipped to [-1, 3]
+(bad prints set the hedge to hundreds of times the book in a smoke run).
+
+Not live: no nightly build, no Horizons section (spec: only if it passes).
