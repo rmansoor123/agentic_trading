@@ -1,7 +1,6 @@
-# Daily Book — design (DRAFT, pending user review)
+# Daily Book — design (approved 2026-12-19)
 
-**Status:** user decisions recorded 2026-12-19 (100 per side, lab-scored stocks only). Draft written 2026-12-19 while Market View and Flow were building. Not approved
-for implementation yet; the inputs it consumes (regime, industry ranking, leader and flow
+**Status:** user decisions recorded 2026-12-19 (100 per side, lab-scored stocks only). Draft written 2026-12-19 while Market View and Flow were building. Approved; implementation starts after Market View merges, because the inputs it consumes (regime, industry ranking, leader and flow
 signals) come from those two branches.
 
 ## Problem
@@ -60,6 +59,8 @@ including the legacy setups and the Live page for day trading), conviction score
 their track record, the Market View (macro regime, industries), flow data, and the
 intraday lab. The platform's layers: ideas by persona -> Market View -> Daily Book.
 
-## Open questions for the user
+## Sector-neutral vs not (user decision)
 
-- Whether to show sector-neutral as the default.
+Report both variants side by side in every replay and in the live track record; the one
+with the better test-period result is shown as the default "Today's Book", the other one
+tab away.
