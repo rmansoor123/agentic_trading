@@ -346,6 +346,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     def live_movers(top: int = Query(10, ge=1, le=50)):
         return movers.movers(top=top)
 
+    @app.get("/api/intraday/netbuy")
+    def intraday_netbuy(points: int = Query(78, ge=2, le=390)):
+        return intraday.net_buying(max_points=points)
+
     @app.get("/api/intraday/leads")
     def intraday_leads():
         return intraday.todays_leads()

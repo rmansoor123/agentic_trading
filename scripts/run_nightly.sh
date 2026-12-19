@@ -31,4 +31,11 @@ fi
 # watchlist, final by now. Research data only — a failure never fails the morning run.
 .venv/bin/python scripts/ingest_intraday_hist.py topup >> "$LOG" 2>&1 \
   || echo "WARNING: intraday history top-up failed (research data; next run retries)" >> "$LOG"
+# flow data (data/flow): FINRA's daily short-sale volume (published ~6 PM ET, after the
+# evening run) and new short-interest settlement dates, then the pressure metrics.
+# Research data — a failure never fails the morning run.
+.venv/bin/python scripts/ingest_finra.py update >> "$LOG" 2>&1 \
+  || echo "WARNING: FINRA flow update failed (research data; next run retries)" >> "$LOG"
+.venv/bin/python scripts/precompute_flow.py >> "$LOG" 2>&1 \
+  || echo "WARNING: flow pressure metrics failed (research data; next run retries)" >> "$LOG"
 echo "=== $(date) nightly done ===" >> "$LOG"

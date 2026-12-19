@@ -10,6 +10,8 @@ import itertools
 
 import numpy as np
 
+from barstore.flow.netbuy import bvc_signed, net_ratio, prev_sigma
+
 from .sim import Trade, fill
 
 LAST_ENTRY = 330                  # entries no later than the 15:00 bar
@@ -193,6 +195,36 @@ def reversal_short(S, x_atr: float, entry: str, exit: str) -> list[Trade]:
     return out
 
 
+# 8 (flow spec 2026-12-19) ------------------------------------------------------------
+def _signed(S):
+    """Bulk-volume-classified signed volume for every bar, cached on the Sessions."""
+    if getattr(S, "_signed", None) is None:
+        S._signed = bvc_signed(S.C, S.V, first_close=S.O[:, 0], sigma=prev_sigma(S.C))
+    return S._signed
+
+
+def net_buying(S, window: int, mode: str, thr: float) -> list[Trade]:
+    """Net buying over the first `window` minutes (signed / total volume, bulk volume
+    classification with the previous session's sigma). follow: trade its sign when
+    |net| >= thr. divergence: buy when net >= thr but price is down from the prior
+    close at the window's end (accumulation into weakness), sell the mirror. Enter at
+    the next bar's open, exit at the close."""
+    out = []
+    nb = net_ratio(_signed(S), S.V, window)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        r = S.C[:, window - 1] / S.prev_close - 1.0
+    for d in range(len(S.days)):
+        x = nb[d]
+        if not np.isfinite(x) or abs(x) < thr:
+            continue
+        side = 1 if x > 0 else -1
+        if mode == "divergence":
+            if not np.isfinite(r[d]) or np.sign(r[d]) != -side:
+                continue
+        out.append(_time_trade(S, d, window, 389, side))
+    return out
+
+
 # ---- registry ---------------------------------------------------------------------
 GRIDS = {
     "orb": [dict(or_min=a, rvol_min=b, target_r=c)
@@ -211,6 +243,8 @@ GRIDS = {
     "reversal_short": [dict(x_atr=x, entry=e, exit=ex)
                        for x, e, ex in itertools.product((1.5, 2.5), ("open", "vwap_loss", "or_fail"),
                                                          ("close", "next_close"))],
+    "net_buying": [dict(window=w, mode=m, thr=t)
+                   for w, m, t in itertools.product((30, 60), ("follow", "divergence"), (0.1, 0.2))],
 }
 
 MEGA = ("MAGS", "SMH", "NVDA")
@@ -240,7 +274,8 @@ def run(name: str, params: dict, U: dict, stocks: set) -> list[Trade]:
             if (t in stocks) == want_stocks:
                 out += momentum(S, **p)
         return out
-    fn = {"orb": orb, "gap": gap, "vwap": vwap, "reversal_short": reversal_short}[name]
+    fn = {"orb": orb, "gap": gap, "vwap": vwap, "reversal_short": reversal_short,
+          "net_buying": net_buying}[name]
     for S in U.values():
         out += fn(S, **params)
     return out

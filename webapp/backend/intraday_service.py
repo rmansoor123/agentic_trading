@@ -189,8 +189,7 @@ class IntradayService:
             tick = Tick(r.ticker, float(r.ts), float(r.price), float(r.volume), str(r.market_state))
             st.update(tick)
             self._engines[r.ticker].on_tick(st, self._ctx[r.ticker])
-            self._prices[r.ticker] = {"price": tick.price, "vwap": st.vwap,
-                                      "day_volume": st.day_volume, "ts": tick.ts}
+            self._prices[r.ticker] = self._price_row(st, tick)
             n += 1
         return n
 
@@ -206,8 +205,7 @@ class IntradayService:
                     self._spill.add(tick)
                 st.update(tick)
                 self._last_tick_ts = _dt.datetime.now(_dt.timezone.utc).timestamp()
-                self._prices[tick.ticker] = {"price": tick.price, "vwap": st.vwap,
-                                             "day_volume": st.day_volume, "ts": tick.ts}
+                self._prices[tick.ticker] = self._price_row(st, tick)
                 for lead in self._engines[tick.ticker].on_tick(st, self._ctx[tick.ticker]):
                     self.journal.append(lead)
                     await self._publish({"type": "lead", **lead.to_row()})
@@ -221,6 +219,12 @@ class IntradayService:
                 except Exception:                      # noqa: BLE001
                     pass
             self.running = False
+
+    @staticmethod
+    def _price_row(st, tick) -> dict:
+        nb = st.net_buying
+        return {"price": tick.price, "vwap": st.vwap, "day_volume": st.day_volume,
+                "ts": tick.ts, "net_buy": nb.net, "net_buy_ratio": nb.ratio}
 
     # ---- SSE pub/sub ----------------------------------------------------
     def subscribe(self) -> asyncio.Queue:
@@ -300,6 +304,17 @@ class IntradayService:
     def stream_prices(self) -> dict[str, dict]:
         """Latest stream price per ticker (for the movers panel)."""
         return {t: {"price": p.get("price"), "ts": p.get("ts")} for t, p in self._prices.items()}
+
+    def net_buying(self, max_points: int = 78) -> dict[str, dict]:
+        """Per watchlist ticker: tick-rule buy/sell volume since the open, net / total,
+        and the cumulative net line by minute (for the Live page's sparkline). Live,
+        on-stream data only (one venue); temporary like every live tick."""
+        out = {}
+        for t, st in self._states.items():
+            nb = st.net_buying
+            out[t] = {"buy": nb.buy, "sell": nb.sell, "net": nb.net, "ratio": nb.ratio,
+                      "points": nb.points(max_points)}
+        return out
 
     def todays_leads(self) -> list[dict]:
         return self.journal.load().to_dict("records")
