@@ -1,0 +1,56 @@
+# Daily Book — design (DRAFT, pending user review)
+
+**Status:** draft written 2026-12-19 while Market View and Flow were building. Not approved
+for implementation yet; the inputs it consumes (regime, industry ranking, leader and flow
+signals) come from those two branches.
+
+## Problem
+
+The system produces individual ideas, mostly shorts. The tested shorts beat the S&P
+(+2.2% to +2.8% at the planned exit for all-stock 1-3 day shorts), but every idea carries
+the market's move, so a broad rally (Dec 17 +3.2%, Dec 18 +1.1%) makes the whole list
+lose cash together. The user's goal is a platform that is positive on most days and
+almost every month. Consistency comes from the portfolio, not the pick.
+
+## What it is
+
+Each evening, turn that day's evidence into one long/short book of relative weights
+(no account size, no dollar amounts), and track its daily P&L as the platform's
+headline number.
+
+1. **Score.** One composite score per stock per horizon, from every lab signal
+   (passing and near-passing), combined by a pre-registered rule (equal-weight of
+   standardized signal ranks within signal family, families capped so one family
+   cannot dominate — the reversal_* cap noted in Phase 1). No fitting on the test period.
+2. **Select.** Longs = top of the composite, shorts = bottom, 50-100 names per side,
+   eligible universe = lab universe (all / large-cap variants reported separately).
+3. **Weight.** Equal or conviction-tilted weights within each side; caps per name and
+   per sector; sector-neutral variant reported alongside.
+4. **Hedge.** Net exposure set by the Market View regime: beta-neutral by default,
+   leaning net long in risk-on and net short in risk-off only if the macro lab shows
+   regime odds that pass. Hedge instruments: the long side itself, SPY, or sector ETFs.
+5. **Tilt.** Industry ranking from the industry-rotation lab, applied only if it passes.
+6. **Leaders filter.** Never short a market leader, if the leader-filter study passes.
+
+## Replay (the research check)
+
+- Daily rebalance on the existing lab panel (point-in-time, next-open entry, same
+  conventions as the signal lab), 13 years by default, longer when memory allows.
+- Train/test split: every choice (signal set, book size, caps, hedge rule) made on the
+  earlier years only; verdict on the untouched later years.
+- Report: % positive days / weeks / months, longest losing streak, worst month,
+  annualized return and Sharpe of the book, net beta, contribution by side, by family,
+  by sector; up-market vs down-market split; comparison with the unhedged idea list.
+- Pass bar (pre-registered): positive in ≥ 55% of test days and ≥ 75% of test months,
+  test Sharpe ≥ 1.5, positive in both up and down markets.
+
+## Live
+
+If it passes: built nightly after conviction, journaled like the ideas, scored daily,
+and shown on Horizons as "Today's Book" with the track record (daily P&L, positive-day
+and positive-month rates).
+
+## Open questions for the user
+
+- Book size per side (50 / 100) and whether to show sector-neutral as the default.
+- Whether the book should include the legacy setups or only lab-scored stocks.
