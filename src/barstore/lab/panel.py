@@ -17,6 +17,8 @@ import pandas as pd
 from barstore.adjust.engine import adjust_bars
 from barstore.calibration import add_professional, attach_forward_returns, build_panel
 from barstore.lab.event_signals import EventTables, add_event_signals
+from barstore.lab.leader_signals import (LEADER_COLUMNS, LeaderContext, add_leader_signals,
+                                         young_rows)
 from barstore.lab.price_signals import add_lab_signals, raw_dollar_volume_20
 from barstore.lab.registry import ALL_HORIZONS
 from barstore.lab.universes import market_cap_series
@@ -82,7 +84,9 @@ def benchmark_forward_returns(bench: pd.DataFrame, horizons) -> pd.DataFrame:
 
 
 def prepare_returns(panel: pd.DataFrame, horizons, lo: float = 0.01,
-                    hi: float = 0.99) -> pd.DataFrame:
+                    hi: float = 0.99, bound_rows: pd.Series | None = None) -> pd.DataFrame:
+    """Winsorise each date's forward returns at its [lo, hi] quantiles. `bound_rows`
+    (a boolean mask) limits which rows set the bounds — every row is still clipped."""
     if panel.empty:
         for h in horizons:
             panel[f"w_fwd_{h}"] = pd.Series(dtype="float32")
@@ -90,7 +94,8 @@ def prepare_returns(panel: pd.DataFrame, horizons, lo: float = 0.01,
         return panel
     for h in horizons:
         col = f"fwd_{h}d"
-        q = panel.groupby("date")[col].quantile([lo, hi]).unstack()
+        src = panel if bound_rows is None else panel[bound_rows]
+        q = src.groupby("date")[col].quantile([lo, hi]).unstack()
         low = panel["date"].map(q[lo])
         high = panel["date"].map(q[hi])
         w = panel[col].clip(lower=low, upper=high).astype("float32")
@@ -104,25 +109,46 @@ def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
                     min_dollar_volume: float = 1e6, chunk: int = 500,
                     keep_from: str | None = None,
                     events: EventTables | None = None,
-                    min_market_cap: float = 0.0, shares=None) -> pd.DataFrame:
+                    min_market_cap: float = 0.0, shares=None,
+                    leaders: LeaderContext | None = None) -> pd.DataFrame:
     """`keep_from`: drop rows dated before it (the warm-up) chunk by chunk, so the full
     pre-trim panel is never held. Signals and forward returns are computed per ticker
     first and winsorising is per date, so this equals trimming the finished panel.
     `min_market_cap` > 0 also gates on the point-in-time market cap (split_close x
-    `shares`, a ticker -> share count mapping); rows with no share count are dropped."""
+    `shares`, a ticker -> share count mapping); rows with no share count are dropped.
+    `leaders`: context for the leaders family (industry index, first-trade dates). When
+    `new_listing_ret` is requested, listings too young for the panel builder are added
+    with that column only, and they do not move any date's winsorising bounds."""
     if min_market_cap > 0 and shares is None:
         raise ValueError("a market-cap gate needs share counts")
     fwd_cols = [f"fwd_{h}d" for h in horizons]
     keep = ["ticker", "date", *columns, *fwd_cols]
     tickers = bars["ticker"].unique()
+    want_leaders = any(c in LEADER_COLUMNS for c in columns)
+    want_young = "new_listing_ret" in columns
     parts = []
     for i in range(0, len(tickers), chunk):
         b = bars[bars["ticker"].isin(tickers[i:i + chunk])]
+        if want_young:
+            y = young_rows(b, bench, leaders or LeaderContext(), horizons)
+            if not y.empty:
+                price, dv20 = gate_inputs(y)
+                ok = (price >= min_price) & (dv20 >= min_dollar_volume)
+                if min_market_cap > 0:
+                    ok &= market_cap_series(y, shares) >= min_market_cap
+                if keep_from is not None:
+                    ok &= y["date"] >= keep_from
+                y = y.loc[ok, [c for c in keep if c in y.columns]].reindex(columns=keep)
+                num = [c for c in keep if c not in ("ticker", "date")]
+                y[num] = y[num].astype("float32")
+                parts.append(y.assign(_young=True))
         p = build_panel(b)
         if p.empty:
             continue
         p = add_professional(p, bench)
         p = add_lab_signals(p, bench)
+        if want_leaders:
+            p = add_leader_signals(p, bench, leaders)
         if events is not None:
             p = add_event_signals(p, events, bench)
         p = attach_forward_returns(p, horizons)
@@ -142,5 +168,6 @@ def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
     if not parts:
         return prepare_returns(pd.DataFrame(columns=["regime", *keep]), horizons)
     panel = pd.concat(parts, ignore_index=True)
+    young = panel.pop("_young").eq(True) if "_young" in panel.columns else None
     panel["regime"] = panel["date"].map(market_regime(bench))
-    return prepare_returns(panel, horizons)
+    return prepare_returns(panel, horizons, bound_rows=None if young is None else ~young)

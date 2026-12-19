@@ -37,6 +37,23 @@ _ONE_WAY = [
     ("illiquidity", "log_dollar_volume", -1, "liquidity", "illiquidity premium (Amihud 2002); ICIR -0.49 measured 2026-09-08"),
 ]
 
+# The leaders family (2026-12-19, spec docs/superpowers/specs/2026-12-19-market-view-design.md
+# section C; columns from barstore.lab.leader_signals). All declared +1: leaders keep leading.
+_LEADERS = [
+    ("momentum_12_1", "mom_12_1", "12-1 month momentum (Jegadeesh & Titman 1993)"),
+    ("momentum_6_1", "mom_6_1", "6-1 month momentum"),
+    ("rs_vs_spy_63", "rs_spy_63", "relative strength vs SPY, 63 sessions"),
+    ("rs_vs_spy_126", "rs_spy_126", "relative strength vs SPY, 126 sessions"),
+    ("rs_vs_industry_63", "rs_ind_63", "strength vs own industry (Moskowitz & Grinblatt 1999 "
+     "separate industry from stock momentum)"),
+    ("rs_line_high", "rs_line_high", "relative-strength line at a new high (O'Neil)"),
+    ("leader_in_drawdown", "leader_dd", "near its high while SPY is 5%+ off its high"),
+    ("down_day_resilience_20", "resil_20", "holds up on market down days (20 sessions)"),
+    ("down_day_resilience_60", "resil_60", "holds up on market down days (60 sessions)"),
+    ("new_listing_momentum", "new_listing_ret", "return since listing, 21-125 sessions old"),
+]
+LEADER_SIGNAL_NAMES: tuple[str, ...] = tuple(n for n, *_ in _LEADERS)
+
 # column -> (name if +1, name if -1, rationale)
 _BOTH_WAYS = {
     "rsi": ("rsi_strength", "rsi_reversal", "RSI: momentum or mean reversion"),
@@ -61,6 +78,9 @@ def default_registry() -> Registry:
                             rationale=why + " (higher is better)"))
         reg.register(Signal(name=down, family="price_volume", orientation=-1, column=column,
                             rationale=why + " (lower is better)"))
+    for name, column, why in _LEADERS:
+        reg.register(Signal(name=name, family="leaders", orientation=1, column=column,
+                            rationale=why))
     return reg
 
 

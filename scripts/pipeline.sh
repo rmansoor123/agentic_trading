@@ -8,6 +8,11 @@ PIPELINE_FAILED=
 .venv/bin/python scripts/precompute_indicators.py >> "$LOG" 2>&1 || PIPELINE_FAILED=1
 # /market page: ETF returns + SPY attribution by sector and stock
 .venv/bin/python scripts/precompute_market_map.py >> "$LOG" 2>&1
+# Market View data: macro series (FRED, EODHD fallback), breadth and industry indexes for
+# the last 260 sessions. Feeds rs_vs_industry_63 in the lab leads; a failure keeps the
+# stored copy and never fails the pipeline.
+.venv/bin/python scripts/update_macro.py all >> "$LOG" 2>&1 \
+  || echo "WARNING: macro update failed (stored Market View data kept; next run retries)" >> "$LOG"
 # idea book: score the user's own ideas at their 1/2/3/5/10-day checkpoints
 .venv/bin/python scripts/update_ideas.py          >> "$LOG" 2>&1
 # horizon-declared metrics for buckets 2-7 (setup detection + composite input)

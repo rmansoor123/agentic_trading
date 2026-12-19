@@ -1134,3 +1134,52 @@ day's spill on restart. Intraday lab strategy 8 `net_buying` (bulk volume classi
 on 1-minute bars, σ from the previous session; 8 combos fixed in advance;
 `run_intraday_lab.py --strategies net_buying --tag net_buying`): FAIL — train-chosen
 60-minute follow, test t 1.13, +2.2 bps a trade, 2/4 half-years.
+
+## 2026-12-19 — Market View data, macro & industry lab, leaders signal family
+
+Spec `docs/superpowers/specs/2026-12-19-market-view-design.md` (every input, signal and horizon
+pre-registered before any run; amendments made while building are listed there).
+
+**Data (`data/macro/`).** `series.parquet`: macro series with an `available` stamp (daily
+values used from the next session; NFCI/claims from their release day; dollar and oil +7
+days). FRED's keyless CSV endpoint blocked this machine (403 / silent timeouts) after two
+series on 2026-12-19, so the updater stops asking FRED for the rest of a run once it blocks
+and uses EODHD where a fallback exists (VIX.INDX, US10Y/US2Y/US3M.GBOND, DXY.INDX; the
+10y-3m curve is derived). Credit spreads, NFCI, claims and breakevens stay absent until FRED
+answers or a free FRED_API_KEY is set. `breadth.parquet` (1990-today: % above 50/200-day,
+new highs/lows, advance/decline) and `industries.parquet` (172 sector/industry indexes,
+equal and cap weight, previous-day membership, member returns clipped to [-50%, +100%]
+after one unrecorded reverse split of +3,700% dominated an index) are built from our own
+bars by `scripts/update_macro.py` — nightly last 260 sessions (pipeline.sh, non-fatal),
+weekly full rebuild (~3 min) before the signal lab.
+
+**Macro lab (`scripts/run_macro_lab.py`, weekly).** Train 2000-2015, test 2016-today. No macro
+input passes the lab's bar on SPY, QQQ or IWM at 5/21/63 days. Short-horizon breadth and
+trend lean contrarian (negative t, not significant). The steadiest is the 2-year yield's
+63-day change (falling yields → stocks up): same sign in train and test for all three
+indexes, t 1.4-3.0, but EODHD's 2-year history only starts in 2012. Nothing reached the
+pre-registered train t >= 2 at SPY 21 days, so the composite is the plain average of all
+inputs; its test timing t is -0.15 — it is a description of the backdrop, not a forecast.
+`data/macro/regime.parquet` holds it daily for the Market View panel.
+
+**Industry rotation.** Industry momentum (3-1, 6-1, 12-1 months, top fifth of industries vs
+the average industry) is positive at 21 and 63 days in 4-5 of 5 periods, in up and down
+markets, full-sample t 2.0-2.6 and test t 1.5-1.9 — consistent, below the t >= 3 bar.
+Industry breadth and the rates/oil/dollar "macro fit" do not work.
+
+**Leaders family (10 signals, family `leaders`).** None passes in either universe at any
+bucket. Two are significant the OPPOSITE way from the declared orientation at 5 days:
+new-listing momentum (biggest gainers since listing underperform, t -3.41 all stocks, -2.35
+large) and strength vs own industry over 63 days (t -3.15 / -2.18) — short-term reversal,
+as in the passing reversal shorts. The 6-month signals do better on the short side (the
+weakest 6-month names keep lagging, large caps t 2.0-2.2 at 63 days) than on the long side.
+Kept in the weekly lab so they enter lab leads automatically if they ever pass.
+
+**Leader filter on the passing shorts (`scripts/study_leader_filter.py`).** Removing leaders
+(near the high in a 5%+ SPY drawdown, or top-decile 63-day strength) from the bottom fifth
+LOWERED t in 28 of 29 passing shorts across both universes (e.g. reversal_1d 5 days, all
+stocks: 5.43 → 3.97). The recent big runners are the best reversal shorts on average, so the
+filter is not adopted. LSCC (short 2026-12-16 at its relative-strength high) was an
+unprofitable instance of a rule that pays on average.
+
+Cost: the weekly all-stocks lab grew from ~12 to ~15 minutes; peak memory 9.5 GB.
