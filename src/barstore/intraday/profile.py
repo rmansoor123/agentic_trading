@@ -18,10 +18,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-# Regular session in minutes from midnight UTC-naive local exchange time. EODHD returns
-# `datetime` at gmtoffset 0, i.e. UTC, so 13:30-20:00 UTC is 09:30-16:00 ET.
-SESSION_START_MIN = 13 * 60 + 30
-SESSION_END_MIN = 20 * 60
+# Regular session in minutes from midnight, US/Eastern exchange time. EODHD returns
+# `datetime` at gmtoffset 0 (UTC); it is converted to America/New_York so the session is
+# 09:30-16:00 ET all year (a fixed 13:30-20:00 UTC window is an hour off in winter).
+EXCHANGE_TZ = "America/New_York"
+SESSION_START_MIN = 9 * 60 + 30
+SESSION_END_MIN = 16 * 60
 SESSION_MINUTES = SESSION_END_MIN - SESSION_START_MIN      # 390
 
 
@@ -34,7 +36,7 @@ def _prepare(bars: pd.DataFrame) -> pd.DataFrame | None:
     df = df[dt.notna()]
     if df.empty:
         return None
-    dt = dt[dt.notna()]
+    dt = dt[dt.notna()].dt.tz_convert(EXCHANGE_TZ)
     df["_day"] = dt.dt.date.astype(str)
     df["_min"] = dt.dt.hour * 60 + dt.dt.minute
     df = df[(df["_min"] >= SESSION_START_MIN) & (df["_min"] < SESSION_END_MIN)]

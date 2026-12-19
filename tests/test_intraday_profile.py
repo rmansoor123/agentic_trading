@@ -166,3 +166,18 @@ class TestSessionProfile:
 
     def test_returns_none_without_enough_history(self):
         assert session_profile(_bars(days=3)) is None
+
+
+def test_session_follows_eastern_time_in_winter():
+    # January is EST: the session is 14:30-21:00 UTC. Front-load volume in the first 15
+    # minutes after 14:30 UTC; a fixed 13:30 UTC window would put it in the second hour.
+    rows = []
+    for d in range(1, 26):
+        for i in range(SESSION_MINUTES):
+            mins = 14 * 60 + 30 + i
+            rows.append({"datetime": f"2026-01-{d:02d} {mins // 60:02d}:{mins % 60:02d}:00",
+                         "open": 100.0, "high": 100.2, "low": 99.8, "close": 100.0,
+                         "volume": 10000.0 if i < 15 else 100.0})
+    curve = volume_curve(pd.DataFrame(rows), buckets=26, min_days=20)
+    assert curve is not None
+    assert curve[0] > 0.5            # first 15 ET minutes carry most of the day
