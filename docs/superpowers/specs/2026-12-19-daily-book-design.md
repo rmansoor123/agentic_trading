@@ -1,6 +1,6 @@
 # Daily Book — design (DRAFT, pending user review)
 
-**Status:** draft written 2026-12-19 while Market View and Flow were building. Not approved
+**Status:** user decisions recorded 2026-12-19 (100 per side, lab-scored stocks only). Draft written 2026-12-19 while Market View and Flow were building. Not approved
 for implementation yet; the inputs it consumes (regime, industry ranking, leader and flow
 signals) come from those two branches.
 
@@ -22,8 +22,10 @@ headline number.
    (passing and near-passing), combined by a pre-registered rule (equal-weight of
    standardized signal ranks within signal family, families capped so one family
    cannot dominate — the reversal_* cap noted in Phase 1). No fitting on the test period.
-2. **Select.** Longs = top of the composite, shorts = bottom, 50-100 names per side,
-   eligible universe = lab universe (all / large-cap variants reported separately).
+2. **Select.** Longs = top of the composite, shorts = bottom, **100 names per side**
+   (user decision), **lab-scored stocks only** — the legacy setups are not in the book
+   (user decision). Eligible universe = lab universe (all / large-cap variants reported
+   separately).
 3. **Weight.** Equal or conviction-tilted weights within each side; caps per name and
    per sector; sector-neutral variant reported alongside.
 4. **Hedge.** Net exposure set by the Market View regime: beta-neutral by default,
@@ -50,7 +52,14 @@ If it passes: built nightly after conviction, journaled like the ideas, scored d
 and shown on Horizons as "Today's Book" with the track record (daily P&L, positive-day
 and positive-month rates).
 
+## Nothing is replaced (user requirement)
+
+The book is an additional layer. Everything built so far keeps running and keeps its
+place in the app: per-persona long and short ideas for every style (buckets 0-7,
+including the legacy setups and the Live page for day trading), conviction scores and
+their track record, the Market View (macro regime, industries), flow data, and the
+intraday lab. The platform's layers: ideas by persona -> Market View -> Daily Book.
+
 ## Open questions for the user
 
-- Book size per side (50 / 100) and whether to show sector-neutral as the default.
-- Whether the book should include the legacy setups or only lab-scored stocks.
+- Whether to show sector-neutral as the default.
