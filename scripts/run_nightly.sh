@@ -36,6 +36,9 @@ fi
 # Research data — a failure never fails the morning run.
 .venv/bin/python scripts/ingest_finra.py update >> "$LOG" 2>&1 \
   || echo "WARNING: FINRA flow update failed (research data; next run retries)" >> "$LOG"
+# FINRA weekly off-exchange volume (dark pools, wholesalers): new weeks + last six refetched
+.venv/bin/python scripts/ingest_offexchange.py >> "$LOG" 2>&1 \
+  || echo "WARNING: FINRA off-exchange update failed (research data; next run retries)" >> "$LOG"
 .venv/bin/python scripts/precompute_flow.py >> "$LOG" 2>&1 \
   || echo "WARNING: flow pressure metrics failed (research data; next run retries)" >> "$LOG"
 echo "=== $(date) nightly done ===" >> "$LOG"
