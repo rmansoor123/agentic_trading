@@ -1246,3 +1246,21 @@ stocks (two in large caps), so the long side stays weak. Caveat recorded in adva
 industry group was suggested by the first replay's test results, so the promoted book's
 test is not untouched; probation decides. The promoted book (`industry_sector_neutral`,
 all stocks) is the Horizons default; the first-replay variants stay one click away.
+
+## 2026-12-19 — Free flow sources and Schwab read-only market data
+
+Spec docs/superpowers/specs/2026-12-19-flow-sources-design.md (inputs pre-registered before runs).
+- **Schwab:** read-only market-data client (`src/barstore/schwab`): only GET /marketdata/v1/ and
+  the OAuth token POST are possible (tested); the app must have ONLY the "Market Data
+  Production" product. Login `scripts/schwab_auth.py login` (every 7 days); nightly
+  option-chain snapshot `scripts/snapshot_options.py` (not scheduled until credentials exist).
+  Tick-level trade flow is not available this way (needs the trading product — not used).
+- **Macro lab:** SqueezeMetrics DIX/GEX (2011+) and CFTC E-mini positioning (2006+) via
+  `update_macro.py positioning` (nightly in `all`). None passes (best GEX train t 2.1-2.3 at
+  5d, test < 1.8; DIX test t 2.0 QQQ 5d). These late inputs never enter the regime through
+  the "none qualified" fallback, so the Market View regime is unchanged.
+- **Flow lab:** FINRA weekly ATS (dark pool) and non-ATS OTC (wholesaler) volume per stock,
+  2021-12 onward (the API keeps ~5 years), `ingest_offexchange.py` (6 AM run) and
+  `run_offexchange_eval.py`. 0 of 12 pass; dark-pool share jumps +5 bp at 5d (t 1.3);
+  retail-share jumps lean the opposite of the declared direction (not flipped).
+- **13F:** deferred — needs a CUSIP -> ticker map (not stored today).
