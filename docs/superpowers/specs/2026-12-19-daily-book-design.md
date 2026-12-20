@@ -113,3 +113,62 @@ alone; one book per group (composite of that group only); sector contributions; 
 labelled sensitivity variants — regime lean (SPY weight +0.20 in Market View risk-on,
 -0.20 in risk-off) and industry tilt (an extra group: the stock's industry 6-1 month
 momentum).
+
+## Addendum 2 — probation tracking and replay v2 (written before any v2 run, 2026-12-19)
+
+User decision 2026-12-19: do both.
+
+### A. Probation (live tracking, starts tonight)
+
+The first replay's books are tracked live even though none passed. They are labelled
+**"Candidate — on probation"** everywhere they are shown, and they never feed the ideas or
+the conviction score.
+- Each evening after the ledger step, build today's book for both universes and both
+  construction variants with exactly the replay's code: the signals chosen in the latest
+  replay (`data/book/runs/<date>_chosen.json`), the same composite, construction and
+  beta hedge, and the same panel gates. Default shown: all stocks, sector-neutral (the
+  best test result).
+- Journal every position (date, universe, variant, ticker, side, weight, plus the SPY
+  hedge row) to `data/book/journal.parquet`; never rewrite a past day.
+- Score each journaled day with the replay's return: next open to the open after, clipped
+  to [-50%, +100%]. Record long, short, hedge and total per day in `data/book/track.parquet`.
+- Horizons shows today's positions, the live record (days, cumulative return, % positive
+  days and months, Sharpe so far) next to the replay's test-period numbers.
+- Probation review after 60 live sessions: a variant earns "Live" if its live record has
+  >= 55% positive days and a positive cumulative return; otherwise it stays on probation.
+  The live bar can't change the replay verdict, and the replay verdict can't change it.
+
+### B. Replay v2 — what changes
+
+Same data, dates, train/test split (test 2022-01-03 onward), embargo, candidates, returns,
+100 per side, equal weight, beta hedge and pass bar as the first addendum. **Caveat,
+recorded now:** the v2 changes are motivated by the first replay's test results (industry
+tilt helped; shorts lost money in 2014-21), so the test period is no longer untouched for
+v2. The live probation record is therefore the deciding evidence for any v2 book.
+
+Three constructions of the score, each run with both variants (unconstrained,
+sector-neutral) in both universes:
+
+1. **v2_industry** — the first replay's selected signals plus an always-on "industry"
+   group: the stock's industry 6-1 month momentum (orientation +1). Same as the first
+   replay's industry-tilt sensitivity book; it is repeated here as the reference.
+2. **v2_sided** — side-specific selection, so the long side gets its own evidence. For
+   every candidate, the long leg (top fifth vs ranked-set mean) and the short leg (bottom
+   fifth, sign-flipped) are judged separately on train with the near-pass bar (t >= 2.0,
+   >= 4 of 5 periods positive, positive in up and down markets) at horizons 2 and 5. The
+   long composite uses the long-leg passes, the short composite the short-leg passes (same
+   grouping, group-equal averaging and half-the-groups rule). The industry group is added
+   to both. Longs = top 100 of the long composite, shorts = bottom 100 of the short
+   composite. If a side has no passing signal, that side uses the first replay's composite.
+3. **v2_sided_gated** — v2_sided plus an industry gate that fixes the shorts' bull-market
+   drag: per date, rank each stock's industry momentum within its sector (percentile).
+   Longs only from the stronger half (percentile > 0.5); shorts only from the weaker half
+   (<= 0.5). There is no gate for a stock whose industry momentum is missing, or a sector
+   with fewer than two industries scored that day. Sector-neutral slots are allocated as
+   before; a sector with too few eligible names on a side leaves its slots unfilled, and
+   the side is re-weighted equally over the names it holds.
+
+**Verdict.** Each of the 6 books per universe gets the first addendum's pass bar on test.
+Because six are tried, a book is **promoted** only if it also has train Sharpe >= 1.0. A
+promoted book joins the probation tracker beside the first candidate. Promotion never
+skips probation.
