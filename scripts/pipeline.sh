@@ -26,6 +26,11 @@ PIPELINE_FAILED=
 # evidence ledger: journal today's leads, stamp outcomes on older ones
 .venv/bin/python scripts/update_ledger.py         >> "$LOG" 2>&1 || PIPELINE_FAILED=1
 .venv/bin/python scripts/precompute_scored_leads.py >> "$LOG" 2>&1
+# Daily Book on probation: today's hedged 100/100 book, journaled and scored (spec
+# 2026-12-19-daily-book-design.md addendum 2). A candidate, not an input to the ideas, so
+# a failure never fails the pipeline.
+.venv/bin/python scripts/precompute_book.py       >> "$LOG" 2>&1 \
+  || echo "WARNING: Daily Book build failed (probation tracker; next run retries)" >> "$LOG"
 # coverage guardrail: alert (non-fatal) if the store falls behind the authoritative
 # symbol list, so a gap like the RBLX/SNOW miss can never sit silent again.
 # threshold 300 reflects ~227 closed-end funds/preferreds in the CEF/preferred tail

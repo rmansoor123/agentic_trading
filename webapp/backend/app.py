@@ -24,6 +24,7 @@ from scoring_service import ScoringService
 from bucket_leads_service import BucketLeadsService
 from lab_leads_service import LabLeadsService
 from playbook_service import PlaybookService
+from book_service import BookService
 from barstore.lab.universes import UNIVERSES
 from reports_service import ReportsService
 from research_service import ResearchService
@@ -41,6 +42,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     bucket_leads = BucketLeadsService(data_dir)
     lab_leads = {name: LabLeadsService(data_dir, name) for name in UNIVERSES}
     playbook = PlaybookService(data_dir)
+    book = BookService(data_dir)
     research_svc = ResearchService(data_dir)
     reports_svc = ReportsService(data_dir)
     market = MarketService(data_dir)
@@ -189,6 +191,12 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     def playbook_track(since: str | None = None):
         """Ledger results by conviction tier and side (scored leads only)."""
         return playbook.track(since)
+
+    @app.get("/api/book")
+    def daily_book(universe: Literal["all", "large"] = "all",
+                   variant: Literal["sector_neutral", "unconstrained"] = "sector_neutral"):
+        """The Daily Book on probation: today's 100/100 hedged book and its live record."""
+        return book.book(universe=universe, variant=variant)
 
     @app.get("/api/lab/buckets")
     def lab_bucket_list(side: Literal["long", "short"] = "short",
