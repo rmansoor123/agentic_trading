@@ -31,3 +31,15 @@ t >= 2): `dix` (+1, 5-session mean), `gex` (-1), `cot_levfund` (-1, leveraged-fu
 E-mini position / OI), `cot_assetmgr_change` (+1, 13-week change of asset-manager net / OI).
 DIX/GEX start 2011, so their train window is short (z-scores from ~2012); that is reported,
 not worked around.
+
+## 4. Pre-registered off-exchange metrics (written before the first run, 2026-12-19)
+
+FINRA's API keeps only ~5 years (weeks from 2021-12), so: train = dates <= 2023-12-31,
+test = 2024-01-01 onward; horizons 5/21/63; universes all stocks and $2B+; the flow lab's
+quintile spread and the signal lab's pass bar (same as scripts/run_flow_eval.py).
+Weekly share = that kind's FINRA shares / the stock's total volume that week; metric = the
+share minus its own previous-12-week mean (>= 8 weeks), used from the session after FINRA
+first published the week.
+- `ats_share_change` (+1): a jump in dark-pool share — institutions working orders quietly.
+- `retail_share_change` (-1): a jump in wholesaler (mostly retail) share — attention
+  buying that later reverses.
