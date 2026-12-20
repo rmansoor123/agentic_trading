@@ -4,6 +4,9 @@ with a per-sector cap (unconstrained variant) or sector-proportional slots
 
 All functions work on many dates at once: `df` has columns date, ticker, score, sector,
 beta, and the result is one row per held position (date, ticker, sector, beta, weight).
+Replay v2 (spec addendum 2) may instead give each side its own score: columns
+`score_long` (longs = highest) and `score_short` (shorts = lowest). A name picked on both
+sides that way is held on neither — its evidence conflicts.
 """
 from __future__ import annotations
 
@@ -17,10 +20,21 @@ SECTOR_CAP = 25
 BETA_CLIP = (-1.0, 3.0)
 
 
+def _side_col(df: pd.DataFrame, side: str) -> str:
+    col = f"score_{side}"
+    return col if col in df.columns else "score"
+
+
 def _ranked(df: pd.DataFrame) -> pd.DataFrame:
-    d = df[df["score"].notna()].copy()
+    cols = [c for c in ("score", "score_long", "score_short") if c in df.columns]
+    d = df[df[cols].notna().any(axis=1)].copy()
     d["sector"] = d["sector"].fillna("Unknown").replace("", "Unknown")
     return d
+
+
+def _drop_conflicts(pos: pd.DataFrame) -> pd.DataFrame:
+    both = pos.groupby(["date", "ticker"])["side"].transform("nunique") > 1
+    return pos[~both]
 
 
 def unconstrained(df: pd.DataFrame, n: int = N_PER_SIDE, sector_cap: int = SECTOR_CAP) -> pd.DataFrame:
@@ -29,11 +43,12 @@ def unconstrained(df: pd.DataFrame, n: int = N_PER_SIDE, sector_cap: int = SECTO
     d = _ranked(df)
     out = []
     for side, asc in (("long", False), ("short", True)):
-        s = d.sort_values(["date", "score", "ticker"], ascending=[True, asc, True])
+        col = _side_col(d, side)
+        s = d[d[col].notna()].sort_values(["date", col, "ticker"], ascending=[True, asc, True])
         s = s[s.groupby(["date", "sector"]).cumcount() < sector_cap]
         s = s[s.groupby("date").cumcount() < n]
         out.append(s.assign(side=side))
-    return _weigh(pd.concat(out, ignore_index=True))
+    return _weigh(_drop_conflicts(pd.concat(out, ignore_index=True)))
 
 
 def _allocate(counts: pd.Series, n: int) -> pd.Series:
@@ -61,10 +76,12 @@ def sector_neutral(df: pd.DataFrame, n: int = N_PER_SIDE) -> pd.DataFrame:
     d = d.join(slots, on=["date", "sector"])
     out = []
     for side, asc in (("long", False), ("short", True)):
-        s = d.sort_values(["date", "sector", "score", "ticker"], ascending=[True, True, asc, True])
+        col = _side_col(d, side)
+        s = d[d[col].notna()].sort_values(["date", "sector", col, "ticker"],
+                                          ascending=[True, True, asc, True])
         s = s[s.groupby(["date", "sector"]).cumcount() < s["_slots"]]
         out.append(s.assign(side=side))
-    return _weigh(pd.concat(out, ignore_index=True).drop(columns="_slots"))
+    return _weigh(_drop_conflicts(pd.concat(out, ignore_index=True)).drop(columns="_slots"))
 
 
 def _weigh(pos: pd.DataFrame) -> pd.DataFrame:
@@ -72,6 +89,22 @@ def _weigh(pos: pd.DataFrame) -> pd.DataFrame:
     k = pos.groupby(["date", "side"])["ticker"].transform("size")
     pos["weight"] = np.where(pos["side"] == "long", 1.0, -1.0) / k
     return pos[["date", "ticker", "sector", "beta", "side", "weight"]].reset_index(drop=True)
+
+
+def industry_gate(df: pd.DataFrame, value: str = "ind_mom_6_1") -> pd.DataFrame:
+    """Replay v2 gate: rank each stock's industry momentum within its sector per date.
+    Longs only from the stronger half (percentile > 0.5), shorts only from the weaker
+    half; no gate when the value is missing or the sector has fewer than two industries
+    scored that day. Blanks `score_long` / `score_short` where the gate excludes a name."""
+    d = df.copy()
+    v = d[value].astype("float64")
+    key = [d["date"], d["sector"].fillna("Unknown").replace("", "Unknown")]
+    pct = v.groupby(key).rank(pct=True)
+    n_ind = d["industry"].where(v.notna()).groupby(key).transform("nunique")
+    gated = v.notna() & (n_ind >= 2)
+    d.loc[gated & (pct <= 0.5), "score_long"] = np.nan
+    d.loc[gated & (pct > 0.5), "score_short"] = np.nan
+    return d
 
 
 def hedge(pos: pd.DataFrame) -> pd.Series:

@@ -4,7 +4,8 @@ import pandas as pd
 import pytest
 
 from barstore.book import construct as C
-from barstore.book.composite import Candidate, composite, group_of, select, selected_candidates
+from barstore.book.composite import (Candidate, composite, group_of, select, select_sided,
+                                     selected_by_leg, selected_candidates)
 from barstore.book.replay import book_returns, open_to_open, score, spy_open_to_open
 
 DATES = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2020-01-01", periods=300)]
@@ -169,3 +170,41 @@ def test_hedge_clips_absurd_betas():
     pos.loc[pos.index[0], "beta"] = 50_000.0          # a bad print, not a real beta
     h = C.hedge(pos).iloc[0]
     assert abs(h) < 0.05
+
+
+def test_select_sided_judges_each_leg_on_its_own():
+    """A signal whose information sits only in its top fifth passes on the long leg and
+    not on the short leg."""
+    p, regime = _panel(informative=False)
+    r = p.groupby("date")["sig"].rank(pct=True)
+    # top fifth +1%, middle three fifths pay for it: the ranked-set mean stays put and
+    # the bottom fifth sits exactly on it
+    p.loc[r > 0.8, ["w_fwd_2", "w_fwd_5"]] += 0.01
+    p.loc[(r > 0.2) & (r <= 0.8), ["w_fwd_2", "w_fwd_5"]] -= 0.01 / 3
+    sel = select_sided(p, [Candidate("top_only", "sig", 1, "price_volume")], regime)
+    assert {c.name for c in selected_by_leg(sel, "long")} == {"top_only"}
+    assert selected_by_leg(sel, "short") == []
+
+
+def test_side_scores_pick_each_side_from_its_own_score_and_drop_conflicts():
+    d = _day("2020-01-02", n=300)
+    d["score_long"] = d["score"]
+    d["score_short"] = -d["score"]          # the best longs are also the "worst" shorts
+    d.loc[d.index[150:], "score_short"] = d.loc[d.index[150:], "score"]
+    pos = C.unconstrained(d.drop(columns="score"), n=100, sector_cap=100)
+    assert not pos.groupby("ticker")["side"].nunique().gt(1).any()
+    assert pos.loc[pos.side == "long", "weight"].sum() == pytest.approx(1.0)
+    assert pos.loc[pos.side == "short", "weight"].sum() == pytest.approx(-1.0)
+
+
+def test_industry_gate_splits_by_industry_strength_within_sector():
+    d = pd.DataFrame({"date": "2020-01-02", "ticker": list("abcdefgh"),
+                      "sector": ["A"] * 4 + ["B"] * 4,
+                      "industry": ["a1", "a1", "a2", "a2", "b1", "b1", "b1", "b1"],
+                      "ind_mom_6_1": [-0.1, -0.1, 0.2, 0.2, 0.3, 0.3, 0.3, np.nan],
+                      "score_long": 1.0, "score_short": 1.0})
+    g = C.industry_gate(d).set_index("ticker")
+    assert g.loc[["a", "b"], "score_long"].isna().all()           # weak industry: no longs
+    assert g.loc[["a", "b"], "score_short"].notna().all()
+    assert g.loc[["c", "d"], "score_short"].isna().all()          # strong industry: no shorts
+    assert g.loc[["e", "f", "g", "h"], ["score_long", "score_short"]].notna().all().all()
