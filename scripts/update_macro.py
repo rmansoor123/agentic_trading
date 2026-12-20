@@ -4,7 +4,8 @@
     update_macro.py series            # refetch every macro series (FRED, EODHD fallback)
     update_macro.py market --full     # breadth + industry indexes from 1990 (weekly, ~5 min)
     update_macro.py market            # recompute the last 260 sessions (nightly)
-    update_macro.py all               # series + market (nightly)
+    update_macro.py positioning       # SqueezeMetrics DIX/GEX + CFTC E-mini positioning (free)
+    update_macro.py all               # series + positioning + market (nightly)
 
 Writes data/macro/series.parquet, breadth.parquet, industries.parquet. Uses no EODHD calls
 unless a FRED series is unavailable and has an EODHD fallback (1 call each).
@@ -23,7 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from barstore import sessions                                      # noqa: E402
 from barstore.lab.panel import load_adjusted_bars                  # noqa: E402
 from barstore.lab.universes import share_counts                    # noqa: E402
-from barstore.macro import market, series                          # noqa: E402
+from barstore.macro import market, positioning, series             # noqa: E402
 from barstore.store.barstore import BarStore                       # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -101,13 +102,26 @@ def main(argv: list[str]) -> int:
         failed = [k for k, v in rep.items() if v.startswith("FAILED")]
         if failed:
             log.warning("series not refreshed (stored copy kept): %s", ", ".join(failed))
+    if cmd in ("positioning", "all"):
+        import requests
+        sess = requests.Session()
+        frames = []
+        for name, fn in (("DIX/GEX", positioning.fetch_dix), ("CFTC TFF", positioning.fetch_tff)):
+            try:
+                df = fn(sess)
+                frames.append(df)
+                log.info("%s: %d rows through %s", name, len(df), df["date"].max())
+            except Exception as e:                 # noqa: BLE001 — keep the stored copy
+                log.warning("%s failed (stored copy kept): %s", name, e)
+        if frames:
+            series.SeriesStore(data_dir).replace(frames)
     if cmd in ("market", "all"):
         try:
             build_market(data_dir, full="--full" in argv)
         except Exception:                          # noqa: BLE001
             log.exception("market breadth/industries failed")
             ok = False
-    if cmd not in ("series", "market", "all"):
+    if cmd not in ("series", "positioning", "market", "all"):
         print(__doc__)
         return 2
     return 0 if ok else 1

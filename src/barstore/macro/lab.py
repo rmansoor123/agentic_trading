@@ -48,7 +48,15 @@ MACRO_INPUTS: dict[str, tuple[int, str]] = {
     "nfci": (-1, "Chicago Fed financial conditions"),
     "claims_change": (-1, "log(4-week / 26-week mean) of jobless claims"),
     "breakeven_change": (1, "10y breakeven 63-session change"),
+    # free positioning data, declared 2026-12-19 before any result (flow-sources spec §2)
+    "dix": (1, "SqueezeMetrics dark-pool index, 5-session mean"),
+    "gex": (-1, "SqueezeMetrics dealer gamma exposure (low gamma = more upside)"),
+    "cot_levfund": (-1, "leveraged funds' net E-mini S&P position / open interest (crowding)"),
+    "cot_assetmgr_change": (1, "13-week change in asset managers' net E-mini position / OI"),
 }
+# inputs added after the Market View spec: they enter the composite only by qualifying on
+# train, never through the "none qualified -> average everything" fallback
+LATE_INPUTS = {"dix", "gex", "cot_levfund", "cot_assetmgr_change"}
 
 
 def dollar_series(ser: pd.DataFrame, idx) -> pd.Series:
@@ -112,6 +120,11 @@ def macro_inputs(dates, spy_close: pd.Series, breadth: pd.DataFrame | None,
         else np.nan
     be = v("BREAKEVEN_10Y")
     out["breakeven_change"] = be - be.shift(63)
+    out["dix"] = v("DIX").rolling(5, min_periods=5).mean()
+    out["gex"] = v("GEX")
+    out["cot_levfund"] = v("COT_ES_LEVFUND_NET")
+    am = v("COT_ES_ASSETMGR_NET")
+    out["cot_assetmgr_change"] = am - am.shift(63)
     return out.reindex(columns=list(MACRO_INPUTS))
 
 
@@ -172,7 +185,7 @@ def evaluate_inputs(z: pd.DataFrame, fwd: dict[str, pd.DataFrame], regime: pd.Se
 def composite(z: pd.DataFrame, results: pd.DataFrame) -> tuple[pd.Series, list[str]]:
     sel = results[(results["target"] == "SPY") & (results["horizon"] == 21)
                   & (results["t_train"] >= COMPOSITE_T)]["input"].tolist()
-    use = sel or [c for c in MACRO_INPUTS if c in z.columns]
+    use = sel or [c for c in MACRO_INPUTS if c in z.columns and c not in LATE_INPUTS]
     oriented = pd.DataFrame({c: MACRO_INPUTS[c][0] * z[c] for c in use})
     return oriented.mean(axis=1, skipna=True), sel
 
