@@ -8,6 +8,7 @@ const UNIVERSES: { id: LabUniverse; label: string }[] = [
   { id: 'large', label: 'Large caps ($2B+)' },
 ]
 const VARIANTS: { id: BookVariant; label: string }[] = [
+  { id: 'industry_sector_neutral', label: 'Sector-neutral + industry' },
   { id: 'sector_neutral', label: 'Sector-neutral' },
   { id: 'unconstrained', label: 'Unconstrained' },
 ]
@@ -88,14 +89,14 @@ function Side({ title, rows, short }: { title: string; rows: BookPosition[]; sho
 
 export default function DailyBook() {
   const [universe, setUniverse] = useState<LabUniverse>('all')
-  const [variant, setVariant] = useState<BookVariant>('sector_neutral')
+  const [variant, setVariant] = useState<BookVariant>('industry_sector_neutral')
   const { data, loading, error } = useAsync(() => api.book(universe, variant), [universe, variant])
 
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Toggle items={UNIVERSES} value={universe} onChange={setUniverse} />
-        <Toggle items={VARIANTS} value={variant} onChange={setVariant} />
+        <Toggle items={UNIVERSES} value={universe} onChange={(u) => { setUniverse(u); if (u !== 'all' && variant === 'industry_sector_neutral') setVariant('sector_neutral') }} />
+        <Toggle items={universe === 'all' ? VARIANTS : VARIANTS.slice(1)} value={variant} onChange={setVariant} />
       </div>
       {loading && <Spinner />}
       {error && <ErrorBanner message={String(error)} />}

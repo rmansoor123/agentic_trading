@@ -44,6 +44,6 @@ def test_book_serves_latest_day_and_live_record(tmp_path):
 def test_book_endpoint_handles_missing_files(tmp_path):
     from app import create_app
     c = TestClient(create_app(str(tmp_path)))
-    r = c.get("/api/book")
+    r = c.get("/api/book?variant=sector_neutral")
     assert r.status_code == 200 and r.json()["long"] == [] and r.json()["live"]["days"] == 0
     assert c.get("/api/book?variant=bogus").status_code == 422

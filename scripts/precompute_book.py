@@ -52,19 +52,29 @@ def _write_parquet(df: pd.DataFrame, path: str) -> None:
     os.replace(path + ".tmp", path)
 
 
+def _ref(r) -> dict:
+    return {"pos_days": float(r.pos_days), "pos_months": float(r.pos_months),
+            "sharpe": float(r.sharpe), "ann_return": float(r.ann_return),
+            "worst_month": float(r.worst_month), "passed": bool(r.passed), "days": int(r.days)}
+
+
 def replay_reference(run_dir: str, run: str) -> dict:
     path = os.path.join(run_dir, f"{run}_metrics.parquet")
     if not os.path.exists(path):
         return {}
     m = pd.read_parquet(path)
-    m = m[(m["period"] == "test") & m["book"].isin(VERDICT_BOOKS)]
+    m = m[m["period"] == "test"]
     out = {}
+    v2_path = os.path.join(run_dir, f"{run}_v2_metrics.parquet")
+    v2 = pd.read_parquet(v2_path) if os.path.exists(v2_path) else None
     for key, (label, _) in L.UNIVERSES.items():
-        for r in m[m["universe"] == label].itertuples():
-            out[f"{key}:{r.book}"] = {"pos_days": float(r.pos_days), "pos_months": float(r.pos_months),
-                                      "sharpe": float(r.sharpe), "ann_return": float(r.ann_return),
-                                      "worst_month": float(r.worst_month), "passed": bool(r.passed),
-                                      "days": int(r.days)}
+        if v2 is not None:
+            for variant, (_, book) in L.PROMOTED.get(key, {}).items():
+                r = v2[(v2["period"] == "test") & (v2["universe"] == label) & (v2["book"] == book)]
+                if len(r):
+                    out[f"{key}:{variant}"] = _ref(next(r.itertuples()))
+        for r in m[(m["universe"] == label) & m["book"].isin(VERDICT_BOOKS)].itertuples():
+            out[f"{key}:{r.book}"] = _ref(r)
     return out
 
 

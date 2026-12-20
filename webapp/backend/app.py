@@ -194,7 +194,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
 
     @app.get("/api/book")
     def daily_book(universe: Literal["all", "large"] = "all",
-                   variant: Literal["sector_neutral", "unconstrained"] = "sector_neutral"):
+                   variant: Literal["industry_sector_neutral", "sector_neutral", "unconstrained"] = "industry_sector_neutral"):
         """The Daily Book on probation: today's 100/100 hedged book and its live record."""
         return book.book(universe=universe, variant=variant)
 

@@ -446,7 +446,7 @@ export interface TrackRow {
 export interface TrackResponse { rows: TrackRow[]; since: string | null; scored: number; first?: string | null }
 
 export type LabUniverse = 'all' | 'large'
-export type BookVariant = 'sector_neutral' | 'unconstrained'
+export type BookVariant = 'industry_sector_neutral' | 'sector_neutral' | 'unconstrained'
 export interface BookPosition { ticker: string; sector: string; weight: number; beta: number | null; score: number | null }
 export interface BookRecord {
   days: number; cumulative: number | null; spy_cumulative: number | null
@@ -669,7 +669,7 @@ export const api = {
   playbookBuckets: (side: 'long' | 'short', universe: LabUniverse = 'all') =>
     get<{ buckets: PlaybookBucket[] }>(`/playbook/buckets${qs({ side, universe })}`),
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
-  book: (universe: LabUniverse = 'all', variant: BookVariant = 'sector_neutral') =>
+  book: (universe: LabUniverse = 'all', variant: BookVariant = 'industry_sector_neutral') =>
     get<BookResponse>(`/book${qs({ universe, variant })}`),
   labBuckets: (side: 'long' | 'short', universe: LabUniverse = 'all') =>
     get<{ buckets: LabBucketInfo[] }>(`/lab/buckets${qs({ side, universe })}`),

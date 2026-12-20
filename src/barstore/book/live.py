@@ -13,15 +13,19 @@ import pandas as pd
 
 from barstore.book import construct as C
 from barstore.book.composite import Candidate, composite
+from barstore.book.inputs import IND
 from barstore.book.replay import book_returns
 
 STATUS = "Candidate — on probation"
 REVIEW_AFTER = 60                 # live sessions before the probation review
 LIVE_BAR = {"pos_days": 0.55}     # plus a positive cumulative return
 VARIANTS = {"sector_neutral": C.sector_neutral, "unconstrained": C.unconstrained}
+# books promoted by replay v2 (addendum 2): universe -> variant -> (builder, replay book)
+# industry_sector_neutral = the first replay's signals plus the industry group (v2_industry)
+PROMOTED = {"all": {"industry_sector_neutral": (C.sector_neutral, "v2_industry:sector_neutral")}}
 # key -> (replay universe label, minimum point-in-time market cap)
 UNIVERSES = {"all": ("all stocks", 0.0), "large": ("large caps ($2B+)", 2e9)}
-DEFAULT = ("all", "sector_neutral")
+DEFAULT = ("all", "industry_sector_neutral")
 HEDGE = "SPY"
 JOURNAL_COLUMNS = ["as_of", "universe", "variant", "ticker", "side", "weight", "sector",
                    "beta", "score"]
@@ -50,9 +54,14 @@ def build_books(today: pd.DataFrame, cands: dict[str, list[Candidate]], as_of: s
         if frame.empty:
             continue
         frame = frame.reset_index(drop=True)
-        comp = composite(frame, chosen)
-        base = frame[["date", "ticker", "sector", "beta"]].assign(score=comp["score"].to_numpy())
-        for variant, builder in VARIANTS.items():
+        scores = {"base": composite(frame, chosen)["score"].to_numpy()}
+        books = [(v, b, "base") for v, b in VARIANTS.items()]
+        promoted = PROMOTED.get(key, {})
+        if promoted and IND.column in frame.columns:
+            scores["industry"] = composite(frame, chosen + [IND])["score"].to_numpy()
+            books += [(v, b, "industry") for v, (b, _) in promoted.items()]
+        for variant, builder, which in books:
+            base = frame[["date", "ticker", "sector", "beta"]].assign(score=scores[which])
             pos = builder(base)
             if pos.empty:
                 continue
