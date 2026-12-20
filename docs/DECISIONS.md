@@ -1219,3 +1219,30 @@ regime lean changes nothing. Data fix before the full run: 252-day betas clipped
 (bad prints set the hedge to hundreds of times the book in a smoke run).
 
 Not live: no nightly build, no Horizons section (spec: only if it passes).
+
+## 2026-12-19 — Daily Book: probation tracker and replay v2
+
+User decision: do both. Rules pre-registered in the spec's addendum 2 before any v2 run.
+
+**Probation (live).** `scripts/precompute_book.py` (pipeline, non-fatal) builds tonight's book
+with the replay's own code (signals from the latest untagged replay's `_chosen.json`),
+journals it to `data/book/journal.parquet` (past days never rewritten), scores each day
+next-open to following-open into `data/book/track.parquet`. Horizons has a "Daily Book" tab
+labelled "Candidate — on probation"; review after 60 live sessions (Live = >= 55% positive
+days and positive cumulative). Never feeds the ideas or conviction.
+
+**Replay v2** (`run_book_replay.py --tag v2`, report `data/book/runs/2026-12-18_v2.md`; the
+first replay's books reproduce exactly). All stocks, test 2022-26:
+
+| Book | Days + | Months + | Sharpe | Ann. | Train Sharpe | Verdict |
+|---|---|---|---|---|---|---|
+| v2_industry, sector-neutral | 56.0% | 78.3% | 1.92 | +38.4% | 1.40 | PROMOTED |
+| v2_sided_gated, sector-neutral | 55.5% | 70.0% | 1.78 | +36.2% | 1.51 | fail (months) |
+| v2_sided, sector-neutral | 54.6% | 71.7% | 1.67 | +36.3% | 1.32 | fail |
+| v2_industry, unconstrained | 55.0% | 70.0% | 1.56 | +35.2% | 1.38 | fail (months) |
+
+No large-cap book passes (best 1.28). Side-specific selection finds no long-leg signal in all
+stocks (two in large caps), so the long side stays weak. Caveat recorded in advance: the
+industry group was suggested by the first replay's test results, so the promoted book's
+test is not untouched; probation decides. The promoted book (`industry_sector_neutral`,
+all stocks) is the Horizons default; the first-replay variants stay one click away.
