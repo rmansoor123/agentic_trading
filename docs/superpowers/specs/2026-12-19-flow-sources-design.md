@@ -22,3 +22,12 @@ market-data vendor (e.g. ORATS, Polygon) — never a brokerage.
 Each enters its lab with the existing pre-registered tests (train/test split, t >= 3,
 positive in most periods, up and down markets). Passing inputs feed the macro regime /
 lab leads; failing ones are reported and not used.
+
+## 3. Pre-registered macro inputs (written before the first run, 2026-12-19)
+
+Added to the macro lab's input list with the lab's unchanged rules (756-session z-score,
+train 2000-2015 / test 2016+, horizons 5/21/63 on SPY, QQQ, IWM, composite entry at train
+t >= 2): `dix` (+1, 5-session mean), `gex` (-1), `cot_levfund` (-1, leveraged-fund net
+E-mini position / OI), `cot_assetmgr_change` (+1, 13-week change of asset-manager net / OI).
+DIX/GEX start 2011, so their train window is short (z-scores from ~2012); that is reported,
+not worked around.
