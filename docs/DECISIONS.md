@@ -1264,3 +1264,14 @@ Spec docs/superpowers/specs/2026-12-19-flow-sources-design.md (inputs pre-regist
   `run_offexchange_eval.py`. 0 of 12 pass; dark-pool share jumps +5 bp at 5d (t 1.3);
   retail-share jumps lean the opposite of the declared direction (not flipped).
 - **13F:** deferred — needs a CUSIP -> ticker map (not stored today).
+
+## 2026-12-20 — FRED key added; credit input uses one series
+
+FRED_API_KEY is in .env; the official API now serves VIX, Treasuries, the curve, Baa and
+high-yield spreads, the dollar, oil, breakevens, NFCI and claims. None of the newly
+available inputs (credit level/change, NFCI, claims, breakevens) passes the macro lab bar.
+FRED now keeps only ~3 years of the ICE high-yield spread, so `credit_level` uses the Baa
+spread whenever the high-yield history does not reach the train start — never a splice
+(the splice made today's credit reading look extreme). These inputs were in the original
+Market View spec, so they enter the "none qualified" fallback composite: today's label
+moves from risk-off (-0.53) to neutral (-0.45); 11% of historical days change label.

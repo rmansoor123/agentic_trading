@@ -92,6 +92,17 @@ def test_dollar_prefers_the_long_series_when_broad_dollar_starts_late():
     assert v.iloc[-1] == 98.0
 
 
+def test_credit_uses_baa_when_high_yield_history_is_short_never_a_splice():
+    d = _dates(10, start="1999-12-27")      # high-yield starts after the train start
+    ser = pd.concat([
+        s.stamp(s.SERIES["HY_OAS"], pd.DataFrame({"date": d[-2:], "value": [3.5, 3.6]}), "fred"),
+        s.stamp(s.SERIES["BAA_SPREAD"], pd.DataFrame({"date": d, "value": np.arange(10.0) / 10 + 1}), "fred"),
+    ])
+    v = ml.credit_series(ser, d)
+    assert v.iloc[-1] == pytest.approx(1.8)
+    assert v.max() < 2
+
+
 def test_industry_panel_momentum_and_forward_returns():
     d = _dates(300)
     rows = []
