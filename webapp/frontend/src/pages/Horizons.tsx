@@ -6,8 +6,10 @@ import {
 import { useAsync } from '../lib/useAsync'
 import { usd } from '../lib/format'
 import { Card, PageHeader, Badge, Spinner, ErrorBanner, Empty } from '../components/ui'
+import DailyBook from '../components/DailyBook'
 
 type Side = 'long' | 'short'
+type View = 'ideas' | 'book'
 
 const UNIVERSES: { id: LabUniverse; label: string }[] = [
   { id: 'all', label: 'All stocks' },
@@ -206,6 +208,7 @@ function TrackRecord() {
 }
 
 export default function Horizons() {
+  const [view, setView] = useState<View>('ideas')
   const [side, setSide] = useState<Side>('long')
   const [universe, setUniverse] = useState<LabUniverse>('all')
   const [picked, setPicked] = useState<number | null>(null)
@@ -235,6 +238,22 @@ export default function Horizons() {
         subtitle="Long and short ideas for every trading style, sorted by conviction"
       />
 
+      <div className="mb-4 flex gap-1 border-b border-gray-200">
+        {([['ideas', 'Ideas by style'], ['book', 'Daily Book']] as [View, string][]).map(([v, label]) => (
+          <button
+            key={v}
+            onClick={() => setView(v)}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition ${
+              v === view ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            {label}
+            {v === 'book' && <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">probation</span>}
+          </button>
+        ))}
+      </div>
+
+      {view === 'book' ? <DailyBook /> : (<>
       <TrackRecord />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -333,6 +352,7 @@ export default function Horizons() {
           )}
         </>
       )}
+      </>)}
     </div>
   )
 }

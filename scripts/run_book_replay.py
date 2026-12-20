@@ -6,7 +6,7 @@ Signals are chosen on the train years (before 2022) only; the verdict is the tes
 No API calls. Writes data/book/runs/<date>.md, <date>_daily.parquet (daily returns of
 every book) and <date>_selection.parquet (the train verdict of every candidate signal).
 
-    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/run_book_replay.py [--years 13] [--limit N]
+    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/run_book_replay.py [--years 13] [--limit N] [--tag NAME]
 """
 from __future__ import annotations
 
@@ -24,18 +24,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from barstore import sessions                                    # noqa: E402
 from barstore.book import construct as C                         # noqa: E402
 from barstore.book.composite import (Candidate, composite, select,  # noqa: E402
-                                     selected_candidates)
+                                     select_sided, selected_by_leg, selected_candidates)
+from barstore.book.inputs import FLOW, IND, attach                # noqa: E402
 from barstore.book.replay import (book_returns, open_to_open, score,  # noqa: E402
                                   sector_pnl, spy_open_to_open)
 from barstore.events.tables import EventStore                   # noqa: E402
-from barstore.flow import finra                                  # noqa: E402
-from barstore.flow import pressure as FP                         # noqa: E402
 from barstore.lab.catalog import TABLE_FAMILY, default_registry, full_registry  # noqa: E402
 from barstore.lab.event_signals import load_event_tables         # noqa: E402
 from barstore.lab.leader_signals import load_leader_context      # noqa: E402
 from barstore.lab.panel import (build_lab_panel, load_adjusted_bars,  # noqa: E402
                                 load_benchmark, prepare_returns)
-from barstore.lab.universes import share_counts                  # noqa: E402
 from barstore.store.barstore import BarStore                     # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,42 +41,11 @@ TEST_START = "2022-01-01"
 EMBARGO = 10                     # sessions cut from the end of train (5-day windows + gap)
 HORIZONS = (2, 5)
 LARGE_CAP = 2e9
-FLOW = Candidate("short_of_consolidated_5", "short_of_consolidated_5", -1, "flow")
-IND = Candidate("industry_momentum_6_1", "ind_mom_6_1", 1, "industry")
+VERDICT_BOOKS = ("unconstrained", "sector_neutral")
+V2_SCORES = ("v2_industry", "v2_sided", "v2_sided_gated")
+V2_BOOKS = tuple(f"{s}:{v}" for s in V2_SCORES for v in VERDICT_BOOKS)
+PROMOTE_TRAIN_SHARPE = 1.0       # addendum 2: six v2 books are tried
 LEAN = 0.20                      # regime-lean sensitivity: extra SPY weight
-
-
-def _flow_column(bars: pd.DataFrame, data_dir: str) -> pd.DataFrame:
-    """short_of_consolidated_5 per (ticker, date), point-in-time (FINRA day D is seen
-    from D+1, barstore.flow.pressure)."""
-    sv = finra.ShortVolumeStore(data_dir).load(tickers=sorted(bars["ticker"].unique()))
-    if sv.empty:
-        return pd.DataFrame(columns=["ticker", "date", FLOW.column])
-    by = {t: g for t, g in sv.groupby("ticker", sort=False)}
-    parts = []
-    for t, g in bars.groupby("ticker", sort=False):
-        s = by.get(t)
-        if s is None:
-            continue
-        g = g.sort_values("date")[["date", "volume"]].reset_index(drop=True)
-        m = FP.short_volume_metrics(g, s[["date", "short_volume", "finra_volume"]])
-        parts.append(pd.DataFrame({"ticker": t, "date": m["date"],
-                                   FLOW.column: m[FLOW.column].astype("float32")}))
-    return pd.concat(parts, ignore_index=True)
-
-
-def _industry_momentum(data_dir: str, secs: pd.DataFrame) -> pd.DataFrame | None:
-    path = os.path.join(data_dir, "macro", "industries.parquet")
-    if not os.path.exists(path):
-        return None
-    ind = pd.read_parquet(path, columns=["level", "group", "date", "index_ew", "n"])
-    ind = ind[ind["level"] == "industry"].sort_values(["group", "date"])
-    lvl = ind["index_ew"].where(ind["n"] >= 5)
-    g = lvl.groupby(ind["group"])
-    ind = ind.assign(ind_mom_6_1=(g.shift(21) / g.shift(126) - 1.0).astype("float32"))
-    ind = ind[["group", "date", "ind_mom_6_1"]].dropna()
-    imap = secs.set_index("ticker")["industry"]
-    return ind, imap
 
 
 def _metrics_rows(name: str, daily: pd.DataFrame, regime: pd.Series) -> list[dict]:
@@ -105,20 +72,31 @@ def run_universe(label: str, panel: pd.DataFrame, cands: list[Candidate], rets: 
     train_dates = train_dates[:max(0, len(train_dates) - EMBARGO)]
     train = panel[panel["date"].isin(set(train_dates))]
     progress(f"[{label}] selecting on {len(train_dates)} train dates, {len(cands)} candidates")
-    sel = select(train, [c for c in cands if c.column != IND.column], regime)
-    del train
+    base_cands = [c for c in cands if c.column != IND.column]
+    sel = select(train, base_cands, regime)
     chosen = selected_candidates(sel)
     progress(f"[{label}] selected {len(chosen)}: {', '.join(c.name for c in chosen)} "
              f"({time.time() - t0:.0f}s)")
+    sel2 = select_sided(train, base_cands, regime)          # replay v2 (addendum 2)
+    del train
+    long_c, short_c = selected_by_leg(sel2, "long"), selected_by_leg(sel2, "short")
+    progress(f"[{label}] v2 long leg {len(long_c)}: {', '.join(c.name for c in long_c)}; "
+             f"short leg {len(short_c)}: {', '.join(c.name for c in short_c)} "
+             f"({time.time() - t0:.0f}s)")
 
     comp = composite(panel, chosen)
-    base = panel[["date", "ticker", "sector", "beta"]].copy()
+    base = panel[["date", "ticker", "sector", "industry", "beta", IND.column]].copy()
     daily: dict[str, pd.DataFrame] = {}
     metrics: list[dict] = []
     sectors: dict[str, pd.Series] = {}
 
-    def run_book(name, scores, builder=C.unconstrained, lean=None):
-        df = base.assign(score=scores.to_numpy())
+    def run_book(name, scores, builder=C.unconstrained, lean=None, sided=None, gate=False):
+        if sided is not None:
+            df = base.assign(score_long=sided[0].to_numpy(), score_short=sided[1].to_numpy())
+            if gate:
+                df = C.industry_gate(df, IND.column)
+        else:
+            df = base.assign(score=scores.to_numpy())
         pos = builder(df)
         h = C.hedge(pos)
         if lean is not None:
@@ -150,9 +128,34 @@ def run_universe(label: str, panel: pd.DataFrame, cands: list[Candidate], rets: 
     if IND.column in panel.columns and panel[IND.column].notna().any():
         comp_ind = composite(panel, chosen + [IND])
         run_book("sensitivity:industry_tilt", comp_ind["score"])
+
+    # replay v2 (addendum 2): industry group, side-specific selection, industry gate
+    extra = [IND] if IND.column in panel.columns and panel[IND.column].notna().any() else []
+    s_ind = composite(panel, chosen + extra)["score"]
+    s_long = composite(panel, (long_c or chosen) + extra)["score"]
+    s_short = composite(panel, (short_c or chosen) + extra)["score"]
+    for vname, builder in (("unconstrained", C.unconstrained), ("sector_neutral", C.sector_neutral)):
+        run_book(f"v2_industry:{vname}", s_ind, builder)
+        run_book(f"v2_sided:{vname}", None, builder, sided=(s_long, s_short))
+        run_book(f"v2_sided_gated:{vname}", None, builder, sided=(s_long, s_short), gate=True)
+        progress(f"[{label}] v2 {vname} done ({time.time() - t0:.0f}s)")
     progress(f"[{label}] all books done ({time.time() - t0:.0f}s)")
-    return {"selection": sel.assign(universe=label), "metrics": pd.DataFrame(metrics).assign(universe=label),
-            "daily": daily, "sectors": sectors, "chosen": [c.name for c in chosen]}
+    selection = pd.concat([sel.assign(leg="both"), sel2], ignore_index=True)
+    return {"selection": selection.assign(universe=label),
+            "metrics": promote(pd.DataFrame(metrics)).assign(universe=label),
+            "daily": daily, "sectors": sectors, "chosen": [c.name for c in chosen],
+            "chosen_long": [c.name for c in long_c], "chosen_short": [c.name for c in short_c]}
+
+
+def promote(m: pd.DataFrame) -> pd.DataFrame:
+    """Addendum 2: a v2 book is promoted when it passes on test AND has train Sharpe >=
+    PROMOTE_TRAIN_SHARPE. First-replay books keep their plain verdict."""
+    m = m.copy()
+    train = m[m["period"] == "train"].set_index("book")["sharpe"]
+    m["train_sharpe"] = m["book"].map(train)
+    m["promoted"] = (m["period"] == "test") & m["book"].isin(V2_BOOKS) & m["passed"] \
+        & (m["train_sharpe"] >= PROMOTE_TRAIN_SHARPE)
+    return m
 
 
 def _pct(x):
@@ -169,19 +172,23 @@ def render(run_date: str, out: dict[str, dict], info: dict) -> str:
     for label, res in out.items():
         m = res["metrics"]
         L += [f"## Universe: {label}", "",
-              f"Selected signals ({len(res['chosen'])}): {', '.join(res['chosen']) or 'none'}", ""]
+              f"Selected signals ({len(res['chosen'])}): {', '.join(res['chosen']) or 'none'}", "",
+              f"v2 long-leg signals ({len(res['chosen_long'])}): {', '.join(res['chosen_long']) or 'none'}", "",
+              f"v2 short-leg signals ({len(res['chosen_short'])}): {', '.join(res['chosen_short']) or 'none'}", ""]
         L += ["| Book | Period | Days + | Weeks + | Months + | Ann. return | Vol | Sharpe | Worst month "
               "| Longest losing streak | Up-mkt bps/day | Down-mkt bps/day | Net beta | Long / short / hedge ann. | Verdict |",
               "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for r in m.itertuples():
             verdict = "PASS" if r.passed else "fail"
-            if not (r.book in ("unconstrained", "sector_neutral") and r.period == "test"):
+            if r.book in V2_BOOKS and r.period == "test":
+                verdict = "PROMOTED" if r.promoted else ("pass, train Sharpe < 1" if r.passed else "fail")
+            elif not (r.book in VERDICT_BOOKS and r.period == "test"):
                 verdict = "—" if r.period == "train" else ("(info)" if r.passed is False else "(info) pass")
             L.append(f"| {r.book} | {r.period} | {_pct(r.pos_days)} | {_pct(r.pos_weeks)} | {_pct(r.pos_months)} | "
                      f"{_pct(r.ann_return)} | {_pct(r.ann_vol)} | {r.sharpe:.2f} | {_pct(r.worst_month)} | "
                      f"{r.longest_losing_streak} | {r.up_mean * 1e4:+.1f} | {r.down_mean * 1e4:+.1f} | "
                      f"{r.net_beta:+.2f} | {_pct(r.long_ann)} / {_pct(r.short_ann)} / {_pct(r.hedge_ann)} | {verdict} |")
-        for v in ("unconstrained", "sector_neutral"):
+        for v in VERDICT_BOOKS + V2_BOOKS:
             row = m[(m["book"] == v) & (m["period"] == "test")]
             if len(row) and not bool(row.iloc[0]["passed"]):
                 L += ["", f"{v} fails: {row.iloc[0]['reasons']}"]
@@ -190,6 +197,7 @@ def render(run_date: str, out: dict[str, dict], info: dict) -> str:
             L += ["", f"Sector P&L, {v}, test period (sum of daily weight x return): "
                   + ", ".join(f"{k} {x:+.1%}" for k, x in s.items())]
         sel = res["selection"]
+        sel = sel[sel["leg"] == "both"]
         top = sel.sort_values("t", ascending=False).drop_duplicates("signal")
         L += ["", "Train selection (best horizon per signal; selected = passes t >= 2 bar at 2 or 5 days):", "",
               "| Signal | Group | Horizon | t | Periods + | Up | Down | Selected | Reasons |", "|---|---|---|---|---|---|---|---|---|"]
@@ -200,7 +208,8 @@ def render(run_date: str, out: dict[str, dict], info: dict) -> str:
     return "\n".join(L)
 
 
-def run(data_dir: str, years: float = 13.0, limit: int | None = None, progress=print) -> dict:
+def run(data_dir: str, years: float = 13.0, limit: int | None = None, progress=print,
+        tag: str | None = None) -> dict:
     t0 = time.time()
     store = BarStore(data_dir)
     bars_all = store._read_table("bars")
@@ -235,23 +244,10 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None, progress=p
 
     rets = open_to_open(bars)
     spy = spy_open_to_open(bench)
-    shares = share_counts(secs)
-    cap = bars[["ticker", "date"]].assign(
-        cap=bars["split_close"].astype("float64") * bars["ticker"].map(shares).astype("float64"))
-    flow = _flow_column(bars, data_dir)
     panel = build_lab_panel(bars, bench, reg.columns(), horizons=HORIZONS,
                             keep_from=eval_start, events=events, leaders=leaders)
+    panel = attach(panel, bars, secs, data_dir)
     del bars
-    panel = panel.merge(cap, on=["ticker", "date"], how="left")
-    panel = panel.merge(flow, on=["ticker", "date"], how="left")
-    sector = secs.set_index("ticker")["sector"].replace({"Financials": "Financial Services"})
-    panel["sector"] = panel["ticker"].map(sector).fillna("Unknown").replace("", "Unknown")
-    im = _industry_momentum(data_dir, secs)
-    if im is not None:
-        ind, imap = im
-        panel["_ind"] = panel["ticker"].map(imap)
-        panel = panel.merge(ind.rename(columns={"group": "_ind"}), on=["_ind", "date"], how="left")
-        panel = panel.drop(columns="_ind")
     progress(f"panel {len(panel):,} rows, {panel['date'].nunique()} dates ({time.time() - t0:.0f}s)")
 
     mr = None
@@ -266,7 +262,7 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None, progress=p
     large = prepare_returns(large, HORIZONS)          # winsorise within the large set
     out["large caps ($2B+)"] = run_universe("large caps ($2B+)", large, cands, rets, spy, mr, progress)
 
-    run_date = end
+    run_date = f"{end}_{tag}" if tag else end
     odir = os.path.join(data_dir, "book", "runs")
     os.makedirs(odir, exist_ok=True)
     info = {"years": years, "tickers": len(tickers)}
@@ -284,6 +280,9 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None, progress=p
         os.path.join(odir, f"{run_date}_metrics.parquet"))
     with open(os.path.join(odir, f"{run_date}_chosen.json"), "w") as f:
         json.dump({k: v["chosen"] for k, v in out.items()}, f, indent=1)
+    with open(os.path.join(odir, f"{run_date}_chosen_v2.json"), "w") as f:
+        json.dump({k: {"long": v["chosen_long"], "short": v["chosen_short"]}
+                   for k, v in out.items()}, f, indent=1)
     progress(f"done in {time.time() - t0:.0f}s — {odir}/{run_date}.md")
     return {"out": out, "summary": md}
 
@@ -292,8 +291,9 @@ def main() -> int:
     args = sys.argv[1:]
     years = float(args[args.index("--years") + 1]) if "--years" in args else 13.0
     limit = int(args[args.index("--limit") + 1]) if "--limit" in args else None
+    tag = args[args.index("--tag") + 1] if "--tag" in args else None
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
-    print(run(data_dir, years=years, limit=limit)["summary"])
+    print(run(data_dir, years=years, limit=limit, tag=tag)["summary"])
     return 0
 
 

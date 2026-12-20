@@ -446,6 +446,23 @@ export interface TrackRow {
 export interface TrackResponse { rows: TrackRow[]; since: string | null; scored: number; first?: string | null }
 
 export type LabUniverse = 'all' | 'large'
+export type BookVariant = 'industry_sector_neutral' | 'sector_neutral' | 'unconstrained'
+export interface BookPosition { ticker: string; sector: string; weight: number; beta: number | null; score: number | null }
+export interface BookRecord {
+  days: number; cumulative: number | null; spy_cumulative: number | null
+  pos_days: number | null; pos_months: number | null; months: number; sharpe: number | null
+  first: string | null; last: string | null; review_in: number; status: string
+}
+export interface BookReplayRef {
+  pos_days: number; pos_months: number; sharpe: number; ann_return: number
+  worst_month: number; passed: boolean; days: number
+}
+export interface BookResponse {
+  as_of: string | null; status: string; universe: LabUniverse; variant: BookVariant
+  replay: string | null; signals: string[]; replay_test: BookReplayRef | null; review_after: number
+  long: BookPosition[]; short: BookPosition[]; hedge: number | null
+  live: BookRecord; daily: { date: string; total: number | null; cum: number | null; spy_cum: number | null }[]
+}
 export interface LabSignalRef { name: string; family: string; t: number }
 export interface LabBucketInfo {
   id: number; name: string; label: string; style: string
@@ -652,6 +669,8 @@ export const api = {
   playbookBuckets: (side: 'long' | 'short', universe: LabUniverse = 'all') =>
     get<{ buckets: PlaybookBucket[] }>(`/playbook/buckets${qs({ side, universe })}`),
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
+  book: (universe: LabUniverse = 'all', variant: BookVariant = 'industry_sector_neutral') =>
+    get<BookResponse>(`/book${qs({ universe, variant })}`),
   labBuckets: (side: 'long' | 'short', universe: LabUniverse = 'all') =>
     get<{ buckets: LabBucketInfo[] }>(`/lab/buckets${qs({ side, universe })}`),
   intradayLeads: () => get<IntradayLead[]>('/intraday/leads'),

@@ -92,3 +92,37 @@ def composite(panel: pd.DataFrame, chosen: list[Candidate],
     need = max(1, int(np.ceil(min_group_share * len(gcols))))
     out["score"] = out[gcols].mean(axis=1, skipna=True).where(present >= need)
     return out
+
+
+def select_sided(panel: pd.DataFrame, candidates: list[Candidate], regime: pd.Series,
+                 horizons=SELECTION_HORIZONS, bar: PassBar = NEAR_PASS) -> pd.DataFrame:
+    """Replay v2: judge each candidate's long leg and short leg separately (train slice
+    only). One row per candidate x leg x horizon; `selected` is True on every row of a
+    (candidate, leg) that passes at any horizon."""
+    rows = []
+    for c in candidates:
+        if c.column not in panel.columns:
+            continue
+        ranks = signal_ranks(panel, c.column, c.orientation)
+        for h in horizons:
+            legs = leg_series(panel, ranks, h)
+            for leg in ("long", "short"):
+                v = judge(legs[leg].dropna(), h, regime, bar)
+                rows.append({"signal": c.name, "column": c.column,
+                             "orientation": c.orientation, "family": c.family,
+                             "group": group_of(c), "leg": leg, "horizon": h,
+                             "n_dates": v.n_dates, "mean": v.mean, "t": v.t,
+                             "positive_periods": v.positive_periods, "up_mean": v.up_mean,
+                             "down_mean": v.down_mean, "passed": v.passed,
+                             "reasons": "; ".join(v.reasons)})
+    out = pd.DataFrame(rows)
+    if out.empty:
+        return out.assign(selected=pd.Series(dtype=bool))
+    out["selected"] = out.groupby(["signal", "leg"])["passed"].transform("any")
+    return out
+
+
+def selected_by_leg(sel: pd.DataFrame, leg: str) -> list[Candidate]:
+    s = sel[(sel["leg"] == leg) & sel["selected"]].drop_duplicates("signal")
+    return [Candidate(r.signal, r.column, int(r.orientation), r.family)
+            for r in s.itertuples()]
