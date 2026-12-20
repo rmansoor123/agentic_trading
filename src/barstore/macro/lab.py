@@ -37,7 +37,7 @@ MACRO_INPUTS: dict[str, tuple[int, str]] = {
     "nh_nl": (1, "10-day mean of (new highs - new lows) / stocks"),
     "vix_level": (1, "VIX (fear premium)"),
     "vix_change": (-1, "VIX 21-session change"),
-    "credit_level": (1, "high-yield spread (Baa spread when absent)"),
+    "credit_level": (1, "high-yield spread (Baa spread when its history is short)"),
     "credit_change": (-1, "21-session change of that spread"),
     "credit_etf": (1, "63-session change of log(HYG/IEF)"),
     "curve": (1, "10y - 3m Treasury curve"),
@@ -71,6 +71,19 @@ def dollar_series(ser: pd.DataFrame, idx) -> pd.Series:
     return dol
 
 
+def credit_series(ser: pd.DataFrame, idx) -> pd.Series:
+    """The high-yield spread when it covers the training start, else the Baa spread (FRED
+    keeps only ~3 years of the ICE high-yield index) — never a splice of the two, whose
+    levels differ."""
+    hy = asof(ser, "HY_OAS", idx)
+    first = hy.first_valid_index()
+    if first is None or first > TRAIN[0]:
+        baa = asof(ser, "BAA_SPREAD", idx)
+        if baa.notna().any():
+            return baa
+    return hy
+
+
 def zscore(x: pd.Series) -> pd.Series:
     m = x.rolling(Z_WINDOW, min_periods=Z_MIN).mean()
     s = x.rolling(Z_WINDOW, min_periods=Z_MIN).std()
@@ -99,8 +112,7 @@ def macro_inputs(dates, spy_close: pd.Series, breadth: pd.DataFrame | None,
     vix = v("VIX")
     out["vix_level"] = vix
     out["vix_change"] = vix - vix.shift(21)
-    hy, baa = v("HY_OAS"), v("BAA_SPREAD")
-    credit = hy.where(hy.notna(), baa)
+    credit = credit_series(ser, idx)
     out["credit_level"] = credit
     out["credit_change"] = credit - credit.shift(21)
     if hyg_ief is not None:
