@@ -33,3 +33,5 @@ scripts/live_poll.stderr.log
 scripts/live_purge.stdout.log
 scripts/live_purge.stderr.log
 scripts/intraday_hist.log
+scripts/web.log
+scripts/live_stream.log
