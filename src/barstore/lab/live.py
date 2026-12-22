@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from dataclasses import dataclass
 
 import pandas as pd
@@ -47,5 +48,6 @@ def latest_run_date(lab_dir: str) -> str:
     runs = os.path.join(lab_dir, "runs")
     if not os.path.isdir(runs):
         return "unknown"
-    stems = sorted(f[:-3] for f in os.listdir(runs) if f.endswith(".md"))
+    # the weekly lab's own runs only (<date>.md), not tagged side studies (<date>_long.md)
+    stems = sorted(f[:-3] for f in os.listdir(runs) if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.md", f))
     return stems[-1] if stems else "unknown"
