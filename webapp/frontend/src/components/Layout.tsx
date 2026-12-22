@@ -46,9 +46,15 @@ export default function Layout() {
           ))}
         </nav>
         <div className="border-t border-gray-100 px-5 py-4 text-[11px] leading-relaxed text-gray-400">
-          <div className="mb-1 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800">
-            Synthetic demo data
-          </div>
+          {meta && (meta.vendor === 'eodhd' ? (
+            <div className="mb-1 inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700">
+              Market data · EODHD
+            </div>
+          ) : (
+            <div className="mb-1 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800">
+              Synthetic demo data
+            </div>
+          ))}
           {meta && (
             <div className="tnum mt-1">
               {meta.history_range}

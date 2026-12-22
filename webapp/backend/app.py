@@ -196,6 +196,15 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         """Ledger results by conviction tier and side (scored leads only)."""
         return playbook.track(since)
 
+    @app.get("/api/briefing")
+    def premarket_briefing():
+        """The pre-market briefing (scripts/precompute_briefing.py), or available=false."""
+        path = os.path.join(data_dir, "briefing.json")
+        if not os.path.exists(path):
+            return {"available": False}
+        with open(path) as f:
+            return {"available": True, **json.load(f)}
+
     @app.get("/api/book")
     def daily_book(universe: Literal["all", "large"] = "all",
                    variant: Literal["industry_sector_neutral", "sector_neutral", "unconstrained"] = "industry_sector_neutral"):

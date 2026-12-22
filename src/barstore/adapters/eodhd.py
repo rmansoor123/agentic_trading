@@ -214,3 +214,33 @@ class EODHDAdapter(DataSourceAdapter):
             data = self._json(f"real-time/{s}.US")
             out[s] = float(data["close"])
         return out
+
+    def fetch_extended_quotes(self, tickers: list[str], batch: int = 50) -> pd.DataFrame:
+        """Delayed quotes with extended-hours trades (`us-quote-delayed`, one API call per
+        symbol, `batch` symbols per request): ticker, last (regular-session last trade),
+        eth_price / eth_time (latest pre- or after-market trade, epoch seconds)."""
+        rows = []
+        for i in range(0, len(tickers), batch):
+            part = tickers[i:i + batch]
+            data = (self._json("us-quote-delayed", s=",".join(f"{t}.US" for t in part))
+                    or {}).get("data") or {}
+            for code, q in data.items():
+                eth_ms = q.get("ethTime")
+                rows.append({"ticker": code.removesuffix(".US"),
+                             "last": _num(q.get("lastTradePrice")),
+                             "eth_price": _num(q.get("ethPrice")),
+                             "eth_time": float(eth_ms) / 1000 if eth_ms else float("nan")})
+        return pd.DataFrame(rows, columns=["ticker", "last", "eth_price", "eth_time"])
+
+    def fetch_economic_events(self, start: str, end: str, country: str = "US") -> pd.DataFrame:
+        """Scheduled and released economic events in [start, end] (one request): date
+        (exchange time as the vendor gives it), event, importance, actual, estimate,
+        previous, unit."""
+        data = self._json("economic-events", country=country, limit=1000,
+                          **{"from": start, "to": end}) or []
+        rows = [{"date": r.get("date"), "event": r.get("type"),
+                 "importance": r.get("importance"), "actual": _num(r.get("actual")),
+                 "estimate": _num(r.get("estimate")), "previous": _num(r.get("previous")),
+                 "unit": r.get("unit") or ""} for r in data]
+        return pd.DataFrame(rows, columns=["date", "event", "importance", "actual",
+                                           "estimate", "previous", "unit"])

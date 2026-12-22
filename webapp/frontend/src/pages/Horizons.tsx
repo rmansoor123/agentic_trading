@@ -7,9 +7,10 @@ import { useAsync } from '../lib/useAsync'
 import { usd } from '../lib/format'
 import { Card, PageHeader, Badge, Spinner, ErrorBanner, Empty } from '../components/ui'
 import DailyBook from '../components/DailyBook'
+import Briefing from '../components/Briefing'
 
 type Side = 'long' | 'short'
-type View = 'ideas' | 'book'
+type View = 'briefing' | 'ideas' | 'book'
 
 const UNIVERSES: { id: LabUniverse; label: string }[] = [
   { id: 'all', label: 'All stocks' },
@@ -239,7 +240,7 @@ export default function Horizons() {
       />
 
       <div className="mb-4 flex gap-1 border-b border-gray-200">
-        {([['ideas', 'Ideas by style'], ['book', 'Daily Book']] as [View, string][]).map(([v, label]) => (
+        {([['briefing', 'Pre-market'], ['ideas', 'Ideas by style'], ['book', 'Daily Book']] as [View, string][]).map(([v, label]) => (
           <button
             key={v}
             onClick={() => setView(v)}
@@ -253,7 +254,7 @@ export default function Horizons() {
         ))}
       </div>
 
-      {view === 'book' ? <DailyBook /> : (<>
+      {view === 'briefing' ? <Briefing /> : view === 'book' ? <DailyBook /> : (<>
       <TrackRecord />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
