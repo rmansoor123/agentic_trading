@@ -77,6 +77,14 @@ def context(data_dir: str, as_of: str, store=None) -> cv.Context:
                 zip(done["ticker"], done["report_date"], done["actual"], done["estimate"])}
         ahead = e[e["report_date"] > as_of].sort_values("report_date").groupby("ticker").head(1)
         nxt = dict(zip(ahead["ticker"], ahead["report_date"]))
+    # scheduled reports (scripts/update_events.py update_upcoming, replaced nightly)
+    u_path = os.path.join(data_dir, "earnings_upcoming.parquet")
+    if os.path.exists(u_path):
+        u = pd.read_parquet(u_path, columns=["ticker", "report_date"])
+        u = u[u["report_date"] > as_of]
+        for t, d in zip(u["ticker"], u["report_date"]):
+            if t not in nxt or d < nxt[t]:
+                nxt[t] = d
     regime = None
     try:
         store = store or BarStore(data_dir)

@@ -29,7 +29,7 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
@@ -70,6 +70,25 @@ def update_earnings(es, adapter, end: str, days: int = 21) -> int:
                   adapter.fetch_earnings_calendar(_start(es, "earnings", end, days), end))
     es.set_fetched_through("earnings", end)
     return n
+
+
+UPCOMING_DAYS = 90
+UPCOMING_FILE = "earnings_upcoming.parquet"
+
+
+def update_upcoming(data_dir: str, adapter, end: str, days: int = UPCOMING_DAYS) -> int:
+    """Scheduled reports after `end` (one request), replacing data/earnings_upcoming.parquet
+    whole each run so a moved date never leaves a stale copy. Read by the conviction score
+    (earnings inside the holding period); the lab never reads it."""
+    start = (date.fromisoformat(end) + timedelta(days=1)).isoformat()
+    stop = (date.fromisoformat(end) + timedelta(days=days)).isoformat()
+    df = adapter.fetch_earnings_calendar(start, stop)
+    df = df[(df["report_date"] > end) & df["actual"].isna()] if not df.empty else df
+    df = df.sort_values(["ticker", "report_date"]).drop_duplicates("ticker").reset_index(drop=True)
+    path = os.path.join(data_dir, UPCOMING_FILE)
+    df.to_parquet(path + ".tmp", index=False)
+    os.replace(path + ".tmp", path)
+    return len(df)
 
 
 def update_insider(es, adapter, end: str, days: int = 35) -> int:
@@ -144,7 +163,8 @@ def run(data_dir: str, adapter, end: str, earnings_insider: bool = True,
     out: dict[str, int] = {}
     if earnings_insider:
         for name, fn in (("earnings", lambda: update_earnings(es, adapter, end)),
-                         ("insider", lambda: update_insider(es, adapter, end))):
+                         ("insider", lambda: update_insider(es, adapter, end)),
+                         ("upcoming", lambda: update_upcoming(data_dir, adapter, end))):
             try:
                 out[name] = fn()
             except Exception as e:                # noqa: BLE001 — one table, keep going

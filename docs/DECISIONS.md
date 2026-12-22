@@ -1275,3 +1275,19 @@ spread whenever the high-yield history does not reach the train start — never 
 (the splice made today's credit reading look extreme). These inputs were in the original
 Market View spec, so they enter the "none qualified" fallback composite: today's label
 moves from risk-off (-0.53) to neutral (-0.45); 11% of historical days change label.
+
+## 2026-12-21 — First long-side passes; upcoming earnings calendar
+
+Pre-registered 9 long candidates (spec 2026-12-21-long-side-signals-design.md), lab bar,
+13 years. Long passes: beat_streak bucket 2 (all t 3.32, large t 3.56) and bucket 3 (large
+t 3.03); sue_yoy bucket 2 (all t 3.03). They beat the average stock the signal could pick,
+not SPY (mean_vs_spy slightly negative), and the edge is small (~2.4 bp per 2 days).
+Short passes: beat_streak (misses keep falling) and beat_and_oversold (names that ran
+after a beat give back) — overlap the existing earnings/reversal shorts. Short interest
+change, days to cover, insider-after-drop and the industry combinations: no pass.
+Next: register beat_streak and sue_yoy in the weekly lab catalog so passing longs reach
+Horizons through the normal path.
+
+Nightly event update now stores scheduled reports for the next 90 days in
+data/earnings_upcoming.parquet (replaced whole); the conviction score's earnings-ahead
+penalty is active. The vendor lists ~1,700 names, mostly dates within six weeks.
