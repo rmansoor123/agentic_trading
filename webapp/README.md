@@ -37,3 +37,12 @@ cd webapp/frontend && npm run build     # typecheck + production build
 
 The app reads a normal `BarStore`. Point `BARSTORE_DATA_DIR` at a store built from a
 real ingest and every page shows real output — no code changes.
+
+## Running as a service (this machine)
+
+`deploy/com.agentictrading.web.plist` (copy to ~/Library/LaunchAgents, `launchctl load`) keeps
+the app up on **http://localhost:8001** — `scripts/run_web.sh` builds the frontend and the
+backend serves it (port 8000 belongs to another app). `com.agentictrading.livestream` starts
+the Live stream weekdays 6:20 AM PT and `com.agentictrading.livestream-stop` stops it at
+1:10 PM PT (`scripts/live_stream.py start|stop`). For frontend development, run
+`API_TARGET=http://127.0.0.1:8001 npx vite --port 5174`.

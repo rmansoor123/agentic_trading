@@ -12,7 +12,7 @@ from typing import Literal
 
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from schemas import BacktestRequest
 from service import EngineService, BadRequest
@@ -32,8 +32,12 @@ from market_service import MarketService
 from ideas_service import IdeasService
 
 
-def create_app(data_dir: str | None = None) -> FastAPI:
+DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend", "dist")
+
+
+def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> FastAPI:
     data_dir = data_dir or os.environ.get("BARSTORE_DATA_DIR", "./data")
+    dist_dir = os.path.realpath(dist_dir or DIST)
     svc = EngineService(data_dir)
     intraday = IntradayService(data_dir)
     movers = MoversService(data_dir, intraday)
@@ -381,6 +385,18 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 intraday.unsubscribe(q)
 
         return StreamingResponse(event_gen(), media_type="text/event-stream")
+
+    # The built frontend (npm run build), when present: files as-is, any other non-API path
+    # gets index.html so client-side routes (/live, /horizons, ...) load directly.
+    @app.get("/{path:path}", include_in_schema=False)
+    def frontend(path: str):
+        index = os.path.join(dist_dir, "index.html")
+        if path == "api" or path.startswith("api/") or not os.path.exists(index):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        f = os.path.realpath(os.path.join(dist_dir, path))
+        if path and f.startswith(dist_dir + os.sep) and os.path.isfile(f):
+            return FileResponse(f)
+        return FileResponse(index)
 
     return app
 
