@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 FAMILIES = ("price_volume", "earnings", "insider", "lottery", "liquidity", "sentiment",
-            "relative", "leaders")
+            "relative", "leaders", "short_interest", "combo")
 SIDES = ("long", "short")
 
 # bucket -> (main horizon, robustness horizons), in trading sessions
