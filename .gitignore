@@ -36,3 +36,4 @@ scripts/intraday_hist.log
 scripts/web.log
 scripts/live_stream.log
 scripts/briefing.log
+scripts/options.log

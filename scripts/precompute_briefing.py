@@ -66,6 +66,20 @@ def last_closes(data_dir: str, tickers: set[str]) -> tuple[str, pd.Series]:
     return last, bars.set_index("ticker")["close"].astype("float64")
 
 
+def schwab_days(data_dir: str) -> float | None:
+    """Days left on the Schwab market-data login (None when never logged in). Reads the
+    stored token only — no Schwab call."""
+    try:
+        import time
+        from barstore.schwab import client as S
+        tok = S.TokenStore(data_dir).load()
+        if not tok or "refresh_expires_at" not in tok:
+            return None
+        return round((tok["refresh_expires_at"] - time.time()) / 86400, 1)
+    except Exception:                            # noqa: BLE001 — no banner rather than no briefing
+        return None
+
+
 def run(data_dir: str, adapter, now: dt.datetime | None = None) -> dict:
     now = now or dt.datetime.now(B.ET)
     today = now.astimezone(B.ET).date().isoformat()
@@ -88,6 +102,7 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None) -> dict:
     out = B.build(today, now.astimezone(B.ET).isoformat(timespec="minutes"), last_session,
                   x["regime"], x["watchlist"], x["ideas"], x["book"], quotes, close, close_ts,
                   x["reported"], x["upcoming"], events)
+    out["schwab_login_days"] = schwab_days(data_dir)
     path = os.path.join(data_dir, "briefing.json")
     with open(path + ".tmp", "w") as f:
         json.dump(out, f, default=str)

@@ -473,6 +473,7 @@ export interface BriefingEarning { ticker: string; report_date: string; timing: 
 export interface BriefingEvent { et_date: string; et_time: string; event: string; importance: string; estimate: number | null; previous: number | null; actual: number | null; unit: string }
 export interface BriefingResponse {
   available: boolean; today?: string; generated_at?: string; last_session?: string
+  schwab_login_days?: number | null
   regime?: { date: string; label: string; composite: number } | null
   watchlist?: BriefingMove[]; ideas?: BriefingIdea[]; idea_flags?: number; priced?: number
   book?: { names: number; priced: number; long_gap: number | null; short_gap: number | null; movers: BriefingMove[] }

@@ -1291,3 +1291,13 @@ Horizons through the normal path.
 Nightly event update now stores scheduled reports for the next 90 days in
 data/earnings_upcoming.parquet (replaced whole); the conviction score's earnings-ahead
 penalty is active. The vendor lists ~1,700 names, mostly dates within six weeks.
+
+## 2026-12-21 — Schwab market data connected (read-only)
+
+The user's Schwab app has only "Market Data Production"; keys in .env, login token in
+data/schwab/token.json (owner-only). Verified: quotes and option chains work; our client's
+guard blocks every /trader/ path and any non-market-data method before a request is sent.
+No request was sent to an account endpoint, even to confirm Schwab refuses it — the user
+asked that nothing touch the accounts. Option-chain snapshots run weekdays 12:30 PM PT
+(launchd com.agentictrading.options) into data/options/. Schwab's login lasts 7 days
+(their rule); the Pre-market briefing shows days left and turns amber at <= 2 days.

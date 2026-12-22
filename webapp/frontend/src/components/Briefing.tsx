@@ -126,8 +126,16 @@ export default function Briefing() {
   const book = b.book
   const earnToday = b.earnings?.today ?? []
   const earnWeek = b.earnings?.week ?? []
+  const sd = b.schwab_login_days
   return (
     <div className="space-y-4">
+      {sd != null && sd <= 2 && (
+        <div className={`rounded-lg border px-4 py-2 text-sm ${sd <= 0 ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+          {sd <= 0
+            ? 'Schwab market-data login has expired — options snapshots are paused. Ask Claude for a new login link (about a minute).'
+            : `Schwab market-data login expires in ${sd < 1 ? `${Math.round(sd * 24)} hours` : `${sd.toFixed(1)} days`} — ask Claude for a new login link before then.`}
+        </div>
+      )}
       <Card className="p-4">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
           <div><span className="text-gray-400">Briefing for </span><span className="font-semibold text-gray-900">{b.today}</span>
@@ -138,6 +146,9 @@ export default function Briefing() {
               <Badge tone={REGIME_TONE[b.regime.label] ?? 'gray'}>{b.regime.label}</Badge>
               <span className="tnum text-xs text-gray-500">score {b.regime.composite.toFixed(2)} ({b.regime.date})</span>
             </div>
+          )}
+          {sd != null && sd > 2 && (
+            <div className="text-xs text-gray-400">Schwab login {sd.toFixed(1)} days left</div>
           )}
           {book && (
             <div><span className="text-gray-400">Daily Book pre-market </span>
