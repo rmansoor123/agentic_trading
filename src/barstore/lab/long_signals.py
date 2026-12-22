@@ -14,12 +14,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from barstore.lab.event_signals import EARNINGS_CARRY_DAYS, earnings_events
+from barstore.lab.event_signals import EARNINGS_CARRY_DAYS, earnings_history
 from barstore.lab.registry import Registry, Signal
 
 SI_CARRY_DAYS = 45
-SUE_LAG, SUE_WINDOW, SUE_MIN = 4, 8, 4
-STREAK_CAP = 8
 
 LONG_COLUMNS = ("sue_yoy", "beat_streak", "si_change", "days_to_cover",
                 "dip_strong_ind", "high_strong_ind", "insider_dd", "beat_oversold",
@@ -47,29 +45,6 @@ def registry() -> Registry:
         reg.register(Signal(name=name, family=family, orientation=orientation,
                             column=column, rationale=why))
     return reg
-
-
-def earnings_history(earn: pd.DataFrame, sessions: np.ndarray) -> pd.DataFrame:
-    """Per report (ticker, avail): sue_yoy and beat_streak from that report's history."""
-    ev = earnings_events(earn, sessions)
-    if ev.empty:
-        return pd.DataFrame(columns=["ticker", "avail", "sue_yoy", "beat_streak"])
-    ev = ev.sort_values(["ticker", "avail"], kind="stable").reset_index(drop=True)
-    g = ev.groupby("ticker", sort=False)
-    change = ev["actual"] - g["actual"].shift(SUE_LAG)
-    sd = change.groupby(ev["ticker"], sort=False).transform(
-        lambda s: s.shift(1).rolling(SUE_WINDOW, min_periods=SUE_MIN).std())
-    ev["sue_yoy"] = change / sd.where(sd > 0)
-    beat = (ev["actual"] > ev["estimate"]).where(ev["estimate"].notna())
-    streak = np.zeros(len(ev))
-    run, prev = 0, None
-    for i, (t, b) in enumerate(zip(ev["ticker"].to_numpy(), beat.to_numpy())):
-        if t != prev:
-            run, prev = 0, t
-        run = run + 1 if b is True or b == 1.0 else 0
-        streak[i] = min(run, STREAK_CAP)
-    ev["beat_streak"] = np.where(beat.isna(), np.nan, streak)
-    return ev[["ticker", "avail", "sue_yoy", "beat_streak"]]
 
 
 def short_interest_metrics(si: pd.DataFrame) -> pd.DataFrame:
