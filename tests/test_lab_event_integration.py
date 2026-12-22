@@ -10,9 +10,9 @@ from barstore.store.barstore import BarStore
 from demo_data import DEMO_TICKERS, generate_demo_store
 
 
-def test_full_registry_adds_twelve_event_signals():
+def test_full_registry_adds_fourteen_event_signals():
     base, full = default_registry(), full_registry()
-    assert len(full) == len(base) + 12 == len(base) + len(EVENT_SIGNAL_NAMES)
+    assert len(full) == len(base) + 14 == len(base) + len(EVENT_SIGNAL_NAMES)
     fams = {full.get(n).family for n in EVENT_SIGNAL_NAMES}
     assert fams == {"earnings", "insider", "sentiment"}
     assert set(EVENT_COLUMNS) <= set(full.columns())
@@ -63,11 +63,11 @@ def test_run_scores_event_signals_when_tables_exist(tmp_path):
 def test_full_registry_can_be_limited_to_families():
     base = default_registry()
     earn = full_registry(families={"earnings"})
-    assert len(earn) == len(base) + 5
+    assert len(earn) == len(base) + 7
     assert {"earnings_surprise", "earnings_surprise_vs_price", "earnings_reaction",
             "late_in_quarter", "fresh_report"} <= {s.name for s in earn.all()}
     assert len(full_registry(families=set())) == len(base)
-    assert len(full_registry()) == len(base) + 12
+    assert len(full_registry()) == len(base) + 14
 
 
 def test_run_skips_families_whose_backfill_is_incomplete(tmp_path):

@@ -104,3 +104,18 @@ def test_a_stale_lead_file_is_neither_scored_nor_shown(tmp_path):
     assert json.loads(book["conviction_parts"].iloc[0])["conflicts"] == 0
     assert "conviction" not in pd.read_parquet(os.path.join(d, "lab_leads.parquet")).columns
     assert any("lab_leads.parquet" in m for m in logs)
+
+
+def test_context_takes_the_earliest_scheduled_report_from_the_upcoming_file(tmp_path):
+    d = str(tmp_path)
+    pd.DataFrame({"ticker": ["BBB"], "report_date": ["2027-01-20"], "actual": [np.nan],
+                  "estimate": [1.0]}).to_parquet(os.path.join(d, "earnings.parquet"))
+    pd.DataFrame({"ticker": ["BBB", "CCC", "DDD"],
+                  "report_date": ["2027-01-27", "2026-12-20", "2026-12-10"]}
+                 ).to_parquet(os.path.join(d, "earnings_upcoming.parquet"))
+
+    class NoStore:
+        def benchmark(self, *a, **k):
+            raise RuntimeError
+    ctx = pc.context(d, "2026-12-16", store=NoStore())
+    assert ctx.earnings_next == {"BBB": "2027-01-20", "CCC": "2026-12-20"}

@@ -53,3 +53,11 @@ def test_nan_passed_is_not_live():
     live = live_signals(r)
     assert [s.name for s in live[(2, "short")]] == ["reversal_1d"]
     assert lab_version(r, "d") == lab_version(r.iloc[:1], "d")
+
+
+def test_latest_run_date_ignores_tagged_side_studies(tmp_path):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    (runs / "2026-12-21.md").write_text("x")
+    (runs / "2026-12-21_long.md").write_text("x")
+    assert latest_run_date(str(tmp_path)) == "2026-12-21"

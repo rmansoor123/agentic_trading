@@ -463,6 +463,22 @@ export interface BookResponse {
   long: BookPosition[]; short: BookPosition[]; hedge: number | null
   live: BookRecord; daily: { date: string; total: number | null; cum: number | null; spy_cum: number | null }[]
 }
+export interface BriefingIdea {
+  ticker: string; side: 'long' | 'short'; styles: string; conviction: number | null; tier: string | null
+  entry: number | null; stop: number | null; target: number | null
+  prev_close: number | null; price: number | null; gap: number | null; flag: string
+}
+export interface BriefingMove { ticker: string; group?: string; side?: string; prev_close: number | null; price: number | null; gap: number | null; flag: string }
+export interface BriefingEarning { ticker: string; report_date: string; timing: string | null; estimate: number | null; actual: number | null; surprise: number | null }
+export interface BriefingEvent { et_date: string; et_time: string; event: string; importance: string; estimate: number | null; previous: number | null; actual: number | null; unit: string }
+export interface BriefingResponse {
+  available: boolean; today?: string; generated_at?: string; last_session?: string
+  regime?: { date: string; label: string; composite: number } | null
+  watchlist?: BriefingMove[]; ideas?: BriefingIdea[]; idea_flags?: number; priced?: number
+  book?: { names: number; priced: number; long_gap: number | null; short_gap: number | null; movers: BriefingMove[] }
+  earnings?: { today: BriefingEarning[]; week: BriefingEarning[] }
+  economy?: { today: BriefingEvent[]; week: BriefingEvent[] }
+}
 export interface LabSignalRef { name: string; family: string; t: number }
 export interface LabBucketInfo {
   id: number; name: string; label: string; style: string
@@ -669,6 +685,7 @@ export const api = {
   playbookBuckets: (side: 'long' | 'short', universe: LabUniverse = 'all') =>
     get<{ buckets: PlaybookBucket[] }>(`/playbook/buckets${qs({ side, universe })}`),
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
+  briefing: () => get<BriefingResponse>('/briefing'),
   book: (universe: LabUniverse = 'all', variant: BookVariant = 'industry_sector_neutral') =>
     get<BookResponse>(`/book${qs({ universe, variant })}`),
   labBuckets: (side: 'long' | 'short', universe: LabUniverse = 'all') =>

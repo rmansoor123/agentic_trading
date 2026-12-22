@@ -216,9 +216,24 @@ def test_run_can_skip_or_isolate_sentiment(tmp_path):
     end = BarStore(d).store_meta()["history_range"].split("..")[1]
     a = FakeAdapter()
     out = ue.run(d, a, end, sentiment=False)
-    assert set(out) == {"earnings", "insider"}
+    assert set(out) == {"earnings", "insider", "upcoming"}
     assert not [c for c in a.calls if c[0] == "sentiment"]
     b = FakeAdapter()
     out = ue.run(d, b, end, earnings_insider=False)
     assert set(out) == {"sentiment"}
     assert {c[0] for c in b.calls} == {"sentiment"}
+
+
+def test_upcoming_keeps_only_future_unreported_dates_and_replaces_the_file(tmp_path):
+    class Cal:
+        def fetch_earnings_calendar(self, start, end):
+            self.window = (start, end)
+            return pd.DataFrame([["AAA", "2026-12-10", "2026-12-31", "after", None, 1.0],
+                                 ["AAA", "2027-01-20", "2026-12-31", "after", None, 1.0],
+                                 ["BBB", "2026-12-05", "2026-09-30", "before", 1.0, 1.0]],
+                                columns=TABLES["earnings"][0])
+    a = Cal()
+    assert ue.update_upcoming(str(tmp_path), a, "2026-12-04") == 1
+    assert a.window == ("2026-12-05", "2027-03-04")
+    up = pd.read_parquet(tmp_path / ue.UPCOMING_FILE)
+    assert up[["ticker", "report_date"]].values.tolist() == [["AAA", "2026-12-10"]]

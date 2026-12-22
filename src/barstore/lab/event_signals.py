@@ -36,7 +36,11 @@ from barstore.store.barstore import BarStore
 
 EARNINGS_CARRY_DAYS = 95
 EARNINGS_COLUMNS_OUT = ("eps_surprise", "eps_surprise_price", "earnings_reaction",
-                        "days_since_report")
+                        "days_since_report", "sue_yoy", "beat_streak")
+# sue_yoy / beat_streak (pre-registered 2026-12-21, docs/superpowers/specs/
+# 2026-12-21-long-side-signals-design.md)
+SUE_LAG, SUE_WINDOW, SUE_MIN = 4, 8, 4
+STREAK_CAP = 8
 
 
 def sessions_of(bench: pd.DataFrame) -> np.ndarray:
@@ -104,6 +108,29 @@ def earnings_events(earn: pd.DataFrame, sessions: np.ndarray) -> pd.DataFrame:
     return e[["ticker", "avail", "actual", "estimate"]].reset_index(drop=True)
 
 
+def earnings_history(earn: pd.DataFrame, sessions: np.ndarray) -> pd.DataFrame:
+    """Per report (ticker, avail): sue_yoy and beat_streak from that report's history."""
+    ev = earnings_events(earn, sessions)
+    if ev.empty:
+        return pd.DataFrame(columns=["ticker", "avail", "sue_yoy", "beat_streak"])
+    ev = ev.sort_values(["ticker", "avail"], kind="stable").reset_index(drop=True)
+    g = ev.groupby("ticker", sort=False)
+    change = ev["actual"] - g["actual"].shift(SUE_LAG)
+    sd = change.groupby(ev["ticker"], sort=False).transform(
+        lambda s: s.shift(1).rolling(SUE_WINDOW, min_periods=SUE_MIN).std())
+    ev["sue_yoy"] = change / sd.where(sd > 0)
+    beat = (ev["actual"] > ev["estimate"]).where(ev["estimate"].notna())
+    streak = np.zeros(len(ev))
+    run, prev = 0, None
+    for i, (t, b) in enumerate(zip(ev["ticker"].to_numpy(), beat.to_numpy())):
+        if t != prev:
+            run, prev = 0, t
+        run = run + 1 if b is True or b == 1.0 else 0
+        streak[i] = min(run, STREAK_CAP)
+    ev["beat_streak"] = np.where(beat.isna(), np.nan, streak)
+    return ev[["ticker", "avail", "sue_yoy", "beat_streak"]]
+
+
 SPLIT_COLUMNS = ["ticker", "ex_date", "value"]
 
 
@@ -145,6 +172,7 @@ def add_earnings_signals(p: pd.DataFrame, earn: pd.DataFrame, bench: pd.DataFram
     ev["eps_surprise"] = diff / ev["estimate"].abs().clip(lower=0.01)
     ev["eps_surprise_price"] = diff / (ev["_raw"] / later_split_factor(ev, splits))
     ev["earnings_reaction"] = ev["_ar"]
+    ev = ev.merge(earnings_history(earn, sessions), on=["ticker", "avail"], how="left")
     ev["_d"] = pd.to_datetime(ev["avail"])
     ev["_avail"] = ev["_d"]
     ev = ev.sort_values("_d", kind="stable")
@@ -152,11 +180,13 @@ def add_earnings_signals(p: pd.DataFrame, earn: pd.DataFrame, bench: pd.DataFram
                          "_d": pd.to_datetime(p["date"]).to_numpy(),
                          "_i": np.arange(len(p))}).sort_values("_d", kind="stable")
     m = pd.merge_asof(keys, ev[["ticker", "_d", "_avail", "eps_surprise",
-                                "eps_surprise_price", "earnings_reaction"]],
+                                "eps_surprise_price", "earnings_reaction", "sue_yoy",
+                                "beat_streak"]],
                       on="_d", by="ticker", direction="backward",
                       tolerance=pd.Timedelta(days=carry_days))
     m = m.sort_values("_i")
-    for c in ("eps_surprise", "eps_surprise_price", "earnings_reaction"):
+    for c in ("eps_surprise", "eps_surprise_price", "earnings_reaction", "sue_yoy",
+              "beat_streak"):
         p[c] = m[c].to_numpy(dtype="float64")
     p["days_since_report"] = (m["_d"] - m["_avail"]).dt.days.to_numpy(dtype="float64")
     return p

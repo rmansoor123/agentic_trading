@@ -94,7 +94,7 @@ def test_add_event_signals_adds_every_column_and_keeps_rows():
                      insider_covered={"A"}, sentiment_covered=set())
     out = add_event_signals(p.copy(), ev, _bench())
     assert len(out) == len(p)
-    assert set(EVENT_COLUMNS) <= set(out.columns) and len(EVENT_COLUMNS) == 9
+    assert set(EVENT_COLUMNS) <= set(out.columns) and len(EVENT_COLUMNS) == 11
     assert out[["ticker", "date"]].equals(p[["ticker", "date"]])
 
 

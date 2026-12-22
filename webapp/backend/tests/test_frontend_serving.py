@@ -37,3 +37,13 @@ def test_no_files_outside_dist(client):
 def test_without_a_build_nothing_is_served(tmp_path):
     c = TestClient(create_app(str(tmp_path / "data"), dist_dir=str(tmp_path / "missing")))
     assert c.get("/").status_code == 404
+
+
+def test_briefing_endpoint_reads_the_precomputed_file(tmp_path):
+    import json
+    d = tmp_path / "data"
+    d.mkdir()
+    c = TestClient(create_app(str(d), dist_dir=str(tmp_path / "missing")))
+    assert c.get("/api/briefing").json() == {"available": False}
+    (d / "briefing.json").write_text(json.dumps({"today": "2026-12-22", "priced": 3}))
+    assert c.get("/api/briefing").json() == {"available": True, "today": "2026-12-22", "priced": 3}
