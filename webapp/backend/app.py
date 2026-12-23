@@ -196,6 +196,15 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         """Ledger results by conviction tier and side (scored leads only)."""
         return playbook.track(since)
 
+    @app.get("/api/data-health")
+    def data_health():
+        """The nightly data health check (scripts/check_health.py), or status unknown."""
+        path = os.path.join(data_dir, "health", "latest.json")
+        if not os.path.exists(path):
+            return {"status": "unknown", "findings": []}
+        with open(path) as f:
+            return json.load(f)
+
     @app.get("/api/briefing")
     def premarket_briefing():
         """The pre-market briefing (scripts/precompute_briefing.py), or available=false."""
