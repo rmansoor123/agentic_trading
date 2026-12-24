@@ -26,6 +26,7 @@ from lab_leads_service import LabLeadsService
 from playbook_service import PlaybookService
 from book_service import BookService
 from barstore.lab.universes import UNIVERSES
+from barstore import job_status
 from barstore.schwab import snapshots
 from reports_service import ReportsService
 from research_service import ResearchService
@@ -214,6 +215,11 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
             return {"available": False}
         with open(path) as f:
             return {"available": True, **json.load(f)}
+
+    @app.get("/api/jobs")
+    def scheduled_jobs():
+        """Whether every scheduled job did its latest run."""
+        return job_status.report(data_dir)
 
     @app.get("/api/options/status")
     def options_status():

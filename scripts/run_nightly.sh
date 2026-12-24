@@ -44,3 +44,5 @@ fi
 .venv/bin/python scripts/precompute_flow.py >> "$LOG" 2>&1 \
   || echo "WARNING: flow pressure metrics failed (research data; next run retries)" >> "$LOG"
 echo "=== $(date) nightly done ===" >> "$LOG"
+# for the app's Jobs page (src/barstore/job_status.py)
+mkdir -p data/jobs && echo "{\"finished_at\": \"$(date -u +%Y-%m-%dT%H:%M:%S+00:00)\"}" > data/jobs/nightly.json

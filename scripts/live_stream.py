@@ -14,6 +14,13 @@ import os
 import sys
 import time
 import urllib.request
+from datetime import datetime
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+
+from barstore import job_status                             # noqa: E402
+from barstore.market_calendar import ET                      # noqa: E402
 
 BASE = f"http://127.0.0.1:{os.environ.get('WEB_PORT', '8001')}/api/intraday"
 
@@ -45,6 +52,11 @@ def main(argv: list[str]) -> int:
         print(f"{time.strftime('%F %T')} web app not answering on {BASE} — nothing done")
         return 1
     s = call("start", {"source": "live"}) if cmd == "start" else call("stop", {})
+    if cmd == "start":
+        now = datetime.now(ET)
+        job_status.record(os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data")), "live_stream",
+                          {"day": now.date().isoformat(), "running": bool(s.get("running")),
+                           "started_at": now.isoformat(timespec="seconds")})
     print(f"{time.strftime('%F %T')} {cmd}: running={s.get('running')} source={s.get('source')} "
           f"names={len(s.get('watchlist') or [])} market={s.get('market_state')}")
     return 0

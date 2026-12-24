@@ -465,6 +465,10 @@ export interface BookResponse {
 }
 export interface HealthFinding { severity: 'critical' | 'warn'; table: string; column: string; rule: string; detail: string }
 export interface HealthResponse { status: 'ok' | 'warn' | 'critical' | 'unknown'; as_of?: string; findings: HealthFinding[] }
+export interface JobRow {
+  job: string; schedule: string; state: 'ok' | 'problem' | 'waiting' | 'unknown'; detail: string; last: string | null
+}
+export interface JobsResponse { checked_at: string; problems: number; jobs: JobRow[] }
 export interface OptionsStatus {
   date?: string; status?: 'ok' | 'partial' | 'failed'; reason?: string; retrying?: boolean
   underlyings?: number; missing?: number; last: string | null; missed: string[]
@@ -694,6 +698,7 @@ export const api = {
     get<{ buckets: PlaybookBucket[] }>(`/playbook/buckets${qs({ side, universe })}`),
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
   briefing: () => get<BriefingResponse>('/briefing'),
+  jobs: () => get<JobsResponse>('/jobs'),
   optionsStatus: () => get<OptionsStatus>('/options/status'),
   health: () => get<HealthResponse>('/data-health'),
   book: (universe: LabUniverse = 'all', variant: BookVariant = 'industry_sector_neutral') =>

@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAsync } from '../lib/useAsync'
 import { api } from '../lib/api'
 
@@ -16,11 +16,15 @@ const NAV = [
   { to: '/strategies', label: 'Strategies', icon: '⚙' },
   { to: '/reports', label: 'Reports', icon: '▤' },
   { to: '/glossary', label: 'Glossary', icon: '❑' },
+  { to: '/jobs', label: 'Jobs', icon: '✓' },
 ]
 
 export default function Layout() {
   const { data: meta } = useAsync(() => api.meta(), [])
   const { data: health } = useAsync(() => api.health(), [])
+  const { pathname } = useLocation()
+  const { data: jobs } = useAsync(() => api.jobs(), [pathname])
+  const problems = jobs?.jobs.filter((j) => j.state === 'problem') ?? []
 
   return (
     <div className="flex min-h-screen">
@@ -75,6 +79,12 @@ export default function Layout() {
                   <li key={i}>{f.table}.{f.column}: {f.rule} — {f.detail}</li>
                 ))}
               </ul>
+            </div>
+          )}
+          {problems.length > 0 && pathname !== '/jobs' && (
+            <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+              <span className="font-semibold">{problems.length === 1 ? '1 job needs attention' : `${problems.length} jobs need attention`}: </span>
+              {problems.map((p) => p.job).join(', ')}. <Link to="/jobs" className="font-medium underline">See details</Link>
             </div>
           )}
           <Outlet />

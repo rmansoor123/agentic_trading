@@ -30,3 +30,5 @@ echo "=== $(date) weekly start ===" >> "$LOG"
 # the same signals tested on stocks worth $2B+ that day -> data/lab_large/
 .venv/bin/python scripts/run_signal_lab.py --years 13 --universe large >> "$LOG" 2>&1
 echo "=== $(date) weekly done ===" >> "$LOG"
+# for the app's Jobs page (src/barstore/job_status.py)
+mkdir -p data/jobs && echo "{\"finished_at\": \"$(date -u +%Y-%m-%dT%H:%M:%S+00:00)\"}" > data/jobs/weekly.json

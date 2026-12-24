@@ -26,9 +26,11 @@ import pandas as pd                                             # noqa: E402
 import requests                                                 # noqa: E402
 
 from barstore.config import load_config                         # noqa: E402
+from barstore import job_status                             # noqa: E402
 from barstore.intraday import live_tmp, poller                  # noqa: E402
 from barstore.intraday.budget import BudgetGuard, Pace, api_usage   # noqa: E402
 from barstore.intraday.watchlist_store import WatchlistStore    # noqa: E402
+from barstore.market_calendar import session_close          # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 log = logging.getLogger("live_poll")
@@ -52,6 +54,7 @@ def _write_status(data_dir: str, day: str, status: dict) -> None:
     tmp = path + ".tmp"
     json.dump(status, open(tmp, "w"), indent=1, default=str)
     os.replace(tmp, path)
+    job_status.record(data_dir, "live_quotes", status)          # live_tmp is purged every evening
 
 
 def one_round(data_dir: str, token: str, tickers: list[str], cfg: dict, session,
@@ -63,6 +66,9 @@ def one_round(data_dir: str, token: str, tickers: list[str], cfg: dict, session,
     if not q.empty:
         live_tmp.write_part(live_tmp.polls_dir(data_dir, day), q, prefix="round")
     status["rounds"] = status.get("rounds", 0) + 1
+    close = session_close(now.astimezone(poller.ET).date())
+    if close and now <= close + dt.timedelta(minutes=1) and not q.empty:
+        status["session_rounds"] = status.get("session_rounds", 0) + 1
     status["calls_spent"] = status.get("calls_spent", 0) + calls
     status.update(last_round_at=now.isoformat(), last_round_calls=calls,
                   last_round_quotes=int(len(q)), last_round_failed_batches=failed,
