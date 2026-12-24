@@ -39,6 +39,7 @@ from barstore.lab.registry import BUCKET_HORIZONS
 
 MAX_RAW = 85.0
 MIN_RECORD = 30
+LONG_HOLD_BUCKET = 4                          # this bucket and up hold ~a month or longer
 EXTREME = 0.90
 CALM_ATR = 0.008
 FRESH_DAYS = 30
@@ -63,20 +64,29 @@ def tier_of(conviction: float) -> str:
     return "High" if conviction >= 70 else "Medium" if conviction >= 50 else "Low"
 
 
-def setup_record(outcomes: pd.DataFrame, as_of: str) -> dict[RecordKey, tuple[int, float]]:
-    """Each book's live record from leads published BEFORE `as_of`: (n, mean excess return).
-    The excess at the lead's own holding period when known, else at 5 days."""
+def setup_record(outcomes: pd.DataFrame, as_of: str) -> dict[RecordKey, tuple[int, float, int | None]]:
+    """Each book's live record from leads published BEFORE `as_of`: (n, mean excess return
+    vs SPY, sessions it was measured over — None means each lead's own holding period).
+
+    One horizon per book, never a mix: the holding period when known; else, for books held a
+    month or longer, 21 sessions once MIN_RECORD leads are that old, then 10; else 5. A 1-12
+    month idea judged on its first week hid most of its loss (2026-12-24: bucket 6 was -1.2%
+    at 5 sessions and -4.2% at 21)."""
     if outcomes is None or outcomes.empty:
         return {}
     o = outcomes[outcomes["as_of"].astype(str) < as_of]
-    hold = o["excess_hold"] if "excess_hold" in o.columns else pd.Series(np.nan, index=o.index)
-    five = o["excess_5d"] if "excess_5d" in o.columns else pd.Series(np.nan, index=o.index)
-    o = o.assign(_x=hold.where(hold.notna(), five)).dropna(subset=["_x"])
-    if o.empty:
-        return {}
-    g = o.groupby(["source", "bucket", "setup", "direction"])["_x"]
-    return {(str(s), int(b), str(st), str(d)): (int(n), float(m))
-            for (s, b, st, d), n, m in zip(g.size().index, g.size(), g.mean())}
+    out: dict[RecordKey, tuple[int, float, int | None]] = {}
+    for (s, b, st, d), g in o.groupby(["source", "bucket", "setup", "direction"]):
+        long_hold = int(b) >= LONG_HOLD_BUCKET
+        choices = [("excess_hold", None, 1)]
+        if long_hold:
+            choices += [("excess_21d", 21, MIN_RECORD), ("excess_10d", 10, MIN_RECORD)]
+        for col, days, need in [*choices, ("excess_5d", 5, 1)]:
+            x = g[col].dropna() if col in g.columns else pd.Series(dtype="float64")
+            if len(x) >= need:
+                out[(str(s), int(b), str(st), str(d))] = (len(x), float(x.mean()), days)
+                break
+    return out
 
 
 @dataclass

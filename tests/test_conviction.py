@@ -40,7 +40,24 @@ def test_setup_record_uses_only_earlier_leads_and_the_hold_return_when_there():
     })
     rec = cv.setup_record(o, "2026-12-16")
     r = rec[("legacy", 4, "base_breakout", "long")]
-    assert r == (40, pytest.approx(0.02))           # same-day rows are not yet known
+    assert r == (40, pytest.approx(0.02), 5)           # same-day rows are not yet known
+
+
+def _outcomes(bucket, n21, n=60, source="legacy"):
+    return pd.DataFrame({"as_of": "2026-11-01", "source": source, "bucket": bucket, "setup": "x",
+                         "direction": "long", "excess_hold": np.nan, "excess_5d": 0.01,
+                         "excess_10d": -0.01, "excess_21d": [-0.04] * n21 + [np.nan] * (n - n21)})
+
+
+@pytest.mark.parametrize("bucket,n21,want", [
+    (6, 60, (60, -0.04, 21)),          # judged on a month, not its first week
+    (6, 29, (60, -0.01, 10)),          # too few that old: the next longest, never a mix
+    (4, 40, (40, -0.04, 21)),
+    (2, 60, (60, 0.01, 5)),            # short holds unchanged
+])
+def test_long_holds_are_judged_on_a_month(bucket, n21, want):
+    rec = cv.setup_record(_outcomes(bucket, n21), "2026-12-16")[("legacy", bucket, "x", "long")]
+    assert rec == (want[0], pytest.approx(want[1]), want[2])
 
 
 def test_score_parts_and_scale():

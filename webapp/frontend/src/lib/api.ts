@@ -425,7 +425,7 @@ export interface PlaybookLead {
   hold_bars: number | null; rationale: string | null
   signals: LabSignalPct[]; disagree: string[]
   conviction: number; tier: Tier; conviction_parts: ConvictionParts
-  record_n: number; record_mean: number | null
+  record_n: number; record_mean: number | null; record_days?: number | null
 }
 export interface PlaybookBucket {
   id: number; name: string; label: string; style: string

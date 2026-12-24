@@ -35,7 +35,7 @@ PLAYBOOK_COLUMNS = [
     "horizon_label", "side", "source", "kind", "setup", "strength", "entry", "stop", "target",
     "rr", "risk_atr", "reward_atr", "atr_pct", "dollar_volume", "hold_bars", "rationale",
     "signals", "disagree", "conviction", "tier", "conviction_parts", "record_n",
-    "record_mean",
+    "record_mean", "record_days",
 ]
 
 
@@ -140,6 +140,7 @@ def run(data_dir: str, progress=print, store=None) -> pd.DataFrame:
            zip(scored["source"], scored["bucket"], scored["setup"], scored["side"])]
     scored["record_n"] = [r[0] if r else 0 for r in rec]
     scored["record_mean"] = [r[1] if r else np.nan for r in rec]
+    scored["record_days"] = [r[2] if r and r[2] else np.nan for r in rec]
     scored["kind"] = scored["source"].map(cv.kind_of)
     scored["large_cap"] = (scored["market_cap"].astype("float64") >= LARGE_CAP) | \
         (scored["source"] == "lab_large")

@@ -1301,3 +1301,26 @@ No request was sent to an account endpoint, even to confirm Schwab refuses it �
 asked that nothing touch the accounts. Option-chain snapshots run weekdays 12:30 PM PT
 (launchd com.agentictrading.options) into data/options/. Schwab's login lasts 7 days
 (their rule); the Pre-market briefing shows days left and turns amber at <= 2 days.
+
+## 2026-12-24 — Why the 1–12 month longs trail SPY; their record is now judged on a month
+
+Live legacy leads, Aug 28 – Dec 22, 21-session return minus SPY: bucket 5 -2.9%, bucket 6
+-4.2%, bucket 7 -0.6%. What explains it:
+
+- **Momentum reversal.** Buckets 5–6 pick from the top momentum fifth (average quintile 3.9 of
+  0–4). In October's leads that fifth trailed the average stock by 4.2 points, and buckets 5
+  and 6 trailed it by 6.2 and 8.3. November was about level.
+- **Not only momentum.** Against stocks with the same momentum and volatility, bucket 5 is
+  -1.6 points (t -1.7) and bucket 6 -3.0 (t -3.7).
+- **The higher-ranked half did worse** in all three buckets (bucket 6: -5.5 vs -2.5 points
+  against the average stock).
+
+Limits: about four months, with overlapping 21-session windows, so this is three or four
+independent observations and the t values flatter it. No reversal of the model is justified.
+The 13-year lab agrees there is nothing proven to rank on: no long signal passes in buckets
+5–7 (momentum_6_1 in bucket 6 is t 1.49).
+
+Defect found on the way: the conviction score and the lead card judged these books on their
+first 5 sessions, because legacy leads have no single holding period. Bucket 6 showed -1.2%
+instead of -4.2%. Books held a month or longer are now judged at 21 sessions (10 until 30
+leads are that old), and the card says how long.

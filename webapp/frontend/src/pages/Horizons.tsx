@@ -124,7 +124,7 @@ function LeadCard({ lead }: { lead: PlaybookLead }) {
 
       <div className="mt-2 text-[11px] text-gray-500">
         {lead.record_n >= 30
-          ? <>Live record of this book: <span className={(lead.record_mean ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-600'}>{pct(lead.record_mean)}</span> vs S&amp;P over {lead.record_n} ideas</>
+          ? <>Live record of this book: <span className={(lead.record_mean ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-600'}>{pct(lead.record_mean)}</span> vs S&amp;P {lead.record_days ? `after ${lead.record_days} trading days` : 'over the holding period'}, {lead.record_n} ideas</>
           : <>Live record: not enough history yet ({lead.record_n} ideas)</>}
       </div>
 

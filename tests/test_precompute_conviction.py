@@ -3,6 +3,7 @@ import os
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import precompute_conviction as pc
 from barstore.lab.lab_leads import LAB_LEAD_COLUMNS
@@ -75,7 +76,7 @@ def test_context_reads_insiders_earnings_and_the_record(tmp_path):
     assert ctx.insider_buyers == {"AAA"}
     assert ctx.earnings_last["AAA"] == ("2026-12-01", -0.5)
     assert ctx.earnings_next == {"BBB": "2027-01-20"}
-    assert ctx.record[("legacy", 4, "base_breakout", "long")] == (30, 0.01)
+    assert ctx.record[("legacy", 4, "base_breakout", "long")] == (30, pytest.approx(0.01), 5)
     assert ctx.regime is None
 
 
