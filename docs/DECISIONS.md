@@ -1339,3 +1339,21 @@ horizons starts behind SPY; the same edge is only visible against other stocks.
 Not claimed (shorts were printed, not the question): tight_after_beats passes SHORT — wide bands
 after misses — in bucket 2 (all, t 3.41) and bucket 4 (all t 3.15, large t 3.26). It overlaps the
 earnings-miss shorts already live; adding it needs its own pre-registered redundancy check.
+
+## 2026-12-24 — Wide bands after misses add nothing to the live shorts
+
+Pre-registered (specs/2026-12-24-short-increment-test-design.md), 13 years, the three cells where
+tight_after_beats had passed short. All three fail, so it stays out of the catalog:
+
+| Cell | Beyond earnings misses (needs t 3) | Better short list (needs t 2) | Top 20 names, per holding period |
+|---|---|---|---|
+| all stocks, bucket 2 | t 1.57 | t -1.62, worse in 5 of 5 periods | -0.03 points |
+| all stocks, bucket 4 | t 1.67 | t 1.47, better in 3 of 5 | +0.17 points |
+| large caps, bucket 4 | t 1.16 | t -0.36, better in 3 of 5 | -0.17 points |
+
+It is not a copy by rank correlation (0.70 with beat_streak, limit 0.8), but its edge is the
+earnings misses: with those held equal, too little is left. Holding band width equal instead, the
+rest passes in all three (t 4.61, 3.22, 3.27). Wide bands are not the useful half.
+
+The lab's 0.8 correlation rule alone would have let this in. A combination built from a live
+signal should face this test (barstore.lab.increment) before it gets a vote.
