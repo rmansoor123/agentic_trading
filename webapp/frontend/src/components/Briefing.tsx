@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, type BriefingEvent, type BriefingIdea, type BriefingMove } from '../lib/api'
+import { api, type BriefingEvent, type BriefingIdea, type BriefingMove, type BriefingResponse } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { Card, Badge, Spinner, ErrorBanner, Empty } from './ui'
 
@@ -118,6 +118,44 @@ function Events({ title, rows }: { title: string; rows: BriefingEvent[] }) {
   )
 }
 
+/** Set when a weekday's 5:45 AM PT build should have run but the stored briefing is older. */
+function missingToday(briefingDay: string | undefined): boolean {
+  const et = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }))
+  const day = `${et.getFullYear()}-${String(et.getMonth() + 1).padStart(2, '0')}-${String(et.getDate()).padStart(2, '0')}`
+  const weekday = et.getDay() >= 1 && et.getDay() <= 5
+  return weekday && et.getHours() >= 9 && briefingDay != null && briefingDay < day
+}
+
+function StatusNotice({ b }: { b: BriefingResponse }) {
+  const status = b.status ?? (b.priced ? 'ok' : 'failed')
+  const at = (t?: string) => `${t?.slice(11, 16)} ET`
+  const retry = b.retrying ? ' Retrying every 5 minutes until the 9:30 ET open — reload to check.' : ''
+  let red = true
+  let title = ''
+  let text = ''
+  if (missingToday(b.today)) {
+    title = `No briefing was built today — this one is from ${b.today}`
+    text = 'The scheduled run did not happen (the Mac may have been off). Gaps and flags below are out of date.'
+  } else if (status === 'failed') {
+    title = `Briefing failed — no pre-market prices for ${b.today}`
+    text = `The data vendor could not be reached at ${at(b.generated_at)}. Ideas are listed without gaps or stop/target flags, and "None" below may only mean missing data.${retry}`
+  } else if (b.refresh_failed_at) {
+    red = false
+    title = `Latest refresh failed at ${at(b.refresh_failed_at)}`
+    text = `Prices below are from ${at(b.generated_at)}.${retry}`
+  } else if (status === 'partial') {
+    red = false
+    title = 'Economic calendar missing'
+    text = `Prices are fine, but today's events could not be loaded.${retry}`
+  } else return null
+  return (
+    <div role="alert" className={`rounded-lg border px-4 py-3 text-sm ${red ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+      <div className="font-semibold">{title}</div>
+      <div className="mt-0.5 text-xs">{text}</div>
+    </div>
+  )
+}
+
 export default function Briefing() {
   const { data: b, loading, error } = useAsync(() => api.briefing(), [])
   if (loading) return <Spinner />
@@ -129,6 +167,7 @@ export default function Briefing() {
   const sd = b.schwab_login_days
   return (
     <div className="space-y-4">
+      <StatusNotice b={b} />
       {sd != null && sd <= 2 && (
         <div className={`rounded-lg border px-4 py-2 text-sm ${sd <= 0 ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
           {sd <= 0

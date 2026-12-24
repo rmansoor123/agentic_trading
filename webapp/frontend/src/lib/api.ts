@@ -476,6 +476,7 @@ export interface BriefingEvent { et_date: string; et_time: string; event: string
 export interface BriefingResponse {
   available: boolean; today?: string; generated_at?: string; last_session?: string
   schwab_login_days?: number | null
+  status?: 'ok' | 'partial' | 'failed'; retrying?: boolean; refresh_failed_at?: string
   regime?: { date: string; label: string; composite: number } | null
   watchlist?: BriefingMove[]; ideas?: BriefingIdea[]; idea_flags?: number; priced?: number
   book?: { names: number; priced: number; long_gap: number | null; short_gap: number | null; movers: BriefingMove[] }
