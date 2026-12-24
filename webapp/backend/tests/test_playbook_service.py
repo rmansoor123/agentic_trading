@@ -63,3 +63,19 @@ def test_routes(tmp_path):
     assert c.get("/api/playbook/buckets", params={"side": "short", "universe": "large"}).status_code == 200
     assert c.get("/api/playbook/track").status_code == 200
     assert c.get("/api/playbook", params={"side": "up"}).status_code == 422
+
+
+def test_long_holds_without_a_tested_signal_are_marked_unproven(tmp_path):
+    d = str(tmp_path)
+    _book(d)
+    p = os.path.join(d, "playbook.parquet")
+    b = pd.read_parquet(p)
+    extra = b.iloc[[0, 0, 0]].assign(ticker=["L5", "T6", "S6"], bucket=[5, 6, 6],
+                                     kind=["setup", "tested", "setup"], side=["long", "long", "short"])
+    pd.concat([b, extra]).to_parquet(p)
+    s = PlaybookService(d)
+    marks = {x["ticker"]: (x["unproven"], x["kind_label"]) for sd in ("long", "short") for x in s.leads(sd)["leads"]}
+    assert marks["L5"] == (True, "Unproven")
+    assert marks["T6"] == (False, "Tested") and marks["S6"] == (False, "Setup") and marks["AAA"] == (False, "Setup")
+    flags = {x["id"]: x["unproven"] for x in s.buckets("long")}
+    assert flags[5] is True and not flags[6] and not flags[2] and not flags[7]

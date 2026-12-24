@@ -24,6 +24,7 @@ const KIND_HINT: Record<string, string> = {
   setup: 'Original setup engine — live record shown',
   screen: 'Rule-based screen, no record yet',
 }
+const UNPROVEN_HINT = 'No buy signal has passed the 13-year test at this holding period'
 const PARTS: { key: keyof PlaybookLead['conviction_parts']; label: string; max: number }[] = [
   { key: 'evidence', label: 'Evidence', max: 30 },
   { key: 'strength', label: 'Strength', max: 25 },
@@ -42,6 +43,12 @@ function ordinal(p: number): string {
 
 function pct(x: number | null | undefined, digits = 1): string {
   return x == null ? '—' : `${x >= 0 ? '+' : ''}${(x * 100).toFixed(digits)}%`
+}
+
+// record_days: a number, null = each idea's own holding period, missing = built before it was recorded
+function recordPeriod(lead: PlaybookLead): string {
+  if (lead.record_days === undefined) return ''
+  return lead.record_days ? ` after ${lead.record_days} trading days` : ' over the holding period'
 }
 
 function Parts({ parts }: { parts: PlaybookLead['conviction_parts'] }) {
@@ -80,7 +87,7 @@ function LeadCard({ lead }: { lead: PlaybookLead }) {
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-base font-semibold text-gray-900">{lead.ticker}</span>
             <Badge tone={short ? 'red' : 'green'}>{lead.side}</Badge>
-            <span title={KIND_HINT[lead.kind]}><Badge tone={KIND_TONE[lead.kind] ?? 'gray'}>{lead.kind_label}</Badge></span>
+            <span title={lead.unproven ? UNPROVEN_HINT : KIND_HINT[lead.kind]}><Badge tone={lead.unproven ? 'amber' : KIND_TONE[lead.kind] ?? 'gray'}>{lead.kind_label}</Badge></span>
           </div>
           <div className="mt-0.5 truncate text-xs text-gray-500">
             {lead.setup.replace(/_/g, ' ')}
@@ -124,7 +131,7 @@ function LeadCard({ lead }: { lead: PlaybookLead }) {
 
       <div className="mt-2 text-[11px] text-gray-500">
         {lead.record_n >= 30
-          ? <>Live record of this book: <span className={(lead.record_mean ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-600'}>{pct(lead.record_mean)}</span> vs S&amp;P {lead.record_days ? `after ${lead.record_days} trading days` : 'over the holding period'}, {lead.record_n} ideas</>
+          ? <>Live record of this book: <span className={(lead.record_mean ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-600'}>{pct(lead.record_mean)}</span> vs S&amp;P{recordPeriod(lead)}, {lead.record_n} ideas</>
           : <>Live record: not enough history yet ({lead.record_n} ideas)</>}
       </div>
 
@@ -317,12 +324,20 @@ export default function Horizons() {
               </div>
               <div className="text-gray-400">{b.label}</div>
               <div className="mt-0.5 text-gray-500">
+                {b.unproven && <span className="mr-1 rounded bg-amber-50 px-1 font-medium text-amber-700">unproven</span>}
                 {live ? 'Live page' : none ? 'no ideas' : `${b.lead_count} ideas${b.high ? ` · ${b.high} high` : ''}`}
               </div>
             </button>
           )
         })}
       </div>
+
+      {!sideB.loading && buckets.find((b) => b.id === bucket)?.unproven && (
+        <div role="note" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+          <span className="font-semibold">Unproven ideas. </span>
+          {UNPROVEN_HINT}. Each card shows this list&apos;s live record against the S&amp;P.
+        </div>
+      )}
 
       {dayTrade ? (
         <Card className="mb-5 px-4 py-3 text-sm text-gray-600">

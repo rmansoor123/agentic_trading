@@ -18,6 +18,13 @@ from barstore import horizons as H
 from barstore.ledger import by_conviction
 
 KIND_LABEL = {"tested": "Tested", "setup": "Setup", "screen": "Screen"}
+# Untested longs held 1-12 months: no long signal passes the lab at these holds and the model
+# behind them trails SPY live (docs/DECISIONS.md, 2026-12-24). A lab-tested lead is never marked.
+UNPROVEN_FROM_BUCKET = 5
+
+
+def is_unproven(kind: str, bucket: int, side: str) -> bool:
+    return kind != "tested" and side == "long" and int(bucket) >= UNPROVEN_FROM_BUCKET
 
 
 class PlaybookService:
@@ -48,7 +55,8 @@ class PlaybookService:
                 out[k] = json.loads(raw) if raw else empty
             except (TypeError, ValueError):
                 out[k] = empty
-        out["kind_label"] = KIND_LABEL.get(out.get("kind"), out.get("kind"))
+        out["unproven"] = is_unproven(out.get("kind"), out["bucket"], out["side"])
+        out["kind_label"] = "Unproven" if out["unproven"] else KIND_LABEL.get(out.get("kind"), out.get("kind"))
         return out
 
     def buckets(self, side: str, universe: str = "all") -> list[dict]:
@@ -61,6 +69,7 @@ class PlaybookService:
                         "lead_count": int(len(g)),
                         "kinds": {k: int(v) for k, v in g["kind"].value_counts().items()}
                         if len(g) else {},
+                        "unproven": bool(len(g)) and all(is_unproven(k, h.id, side) for k in g["kind"]),
                         "high": int((g["tier"] == "High").sum()) if len(g) else 0})
         return out
 

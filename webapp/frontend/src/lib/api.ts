@@ -420,6 +420,7 @@ export interface PlaybookLead {
   as_of: string; ticker: string; sector: string | null; market_cap: number | null
   bucket: number; bucket_name: string | null; horizon_label: string | null
   side: 'long' | 'short'; source: string; kind: 'tested' | 'setup' | 'screen'; kind_label: string
+  unproven?: boolean
   setup: string; strength: number; entry: number; stop: number; target: number
   rr: number | null; risk_atr: number | null; reward_atr: number | null; atr_pct: number | null
   hold_bars: number | null; rationale: string | null
@@ -429,7 +430,7 @@ export interface PlaybookLead {
 }
 export interface PlaybookBucket {
   id: number; name: string; label: string; style: string
-  lead_count: number; kinds: Record<string, number>; high: number
+  lead_count: number; kinds: Record<string, number>; high: number; unproven?: boolean
 }
 export interface PlaybookResponse {
   as_of: string | null; side: 'long' | 'short'; universe: LabUniverse; total: number
