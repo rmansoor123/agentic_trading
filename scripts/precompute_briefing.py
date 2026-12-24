@@ -5,8 +5,9 @@
 
 launchd com.agentictrading.briefing, weekdays 5:45 and 6:15 AM PT. EODHD calls: one per
 quoted symbol (watchlist + today's ideas + the Daily Book, ~300) and one for the
-economic calendar. A failed quote or calendar call leaves that section empty, never the
-whole briefing.
+economic calendar. `status` says what answered: "ok"; "partial" (no calendar); "failed" (no
+prices). Anything but ok is retried every 5 minutes until the open, and a failed refresh
+never replaces a good briefing from earlier the same morning.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import json
 import logging
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -25,6 +27,8 @@ from barstore.adapters.eodhd import EODHDAdapter                 # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 log = logging.getLogger("briefing")
+RETRY_SECONDS = 300
+OPEN_ET = dt.time(9, 30)
 BOOK_DEFAULT = ("all", "industry_sector_neutral")
 
 
@@ -70,7 +74,6 @@ def schwab_days(data_dir: str) -> float | None:
     """Days left on the Schwab market-data login (None when never logged in). Reads the
     stored token only — no Schwab call."""
     try:
-        import time
         from barstore.schwab import client as S
         tok = S.TokenStore(data_dir).load()
         if not tok or "refresh_expires_at" not in tok:
@@ -78,6 +81,16 @@ def schwab_days(data_dir: str) -> float | None:
         return round((tok["refresh_expires_at"] - time.time()) / 86400, 1)
     except Exception:                            # noqa: BLE001 — no banner rather than no briefing
         return None
+
+
+def _saved_today(path: str, today: str) -> dict | None:
+    """The stored briefing when it is today's and has prices."""
+    try:
+        with open(path) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return old if old.get("today") == today and old.get("priced") else None
 
 
 def run(data_dir: str, adapter, now: dt.datetime | None = None) -> dict:
@@ -91,33 +104,54 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None) -> dict:
     try:
         quotes = adapter.fetch_extended_quotes(sorted(names))
     except Exception as e:                       # noqa: BLE001 — briefing without prices
-        log.warning("quotes failed: %s", e)
+        log.warning("quotes failed: %s", type(e).__name__)      # its text holds the API token
         quotes = pd.DataFrame(columns=["ticker", "last", "eth_price", "eth_time"])
+    events_ok = True
     try:
         end = (dt.date.fromisoformat(today) + dt.timedelta(days=B.WEEK_DAYS)).isoformat()
         events = adapter.fetch_economic_events(today, end)
     except Exception as e:                       # noqa: BLE001
-        log.warning("economic calendar failed: %s", e)
+        log.warning("economic calendar failed: %s", type(e).__name__)
+        events_ok = False
         events = pd.DataFrame(columns=["date", "event", "importance"])
     out = B.build(today, now.astimezone(B.ET).isoformat(timespec="minutes"), last_session,
                   x["regime"], x["watchlist"], x["ideas"], x["book"], quotes, close, close_ts,
                   x["reported"], x["upcoming"], events)
     out["schwab_login_days"] = schwab_days(data_dir)
     path = os.path.join(data_dir, "briefing.json")
+    earlier = _saved_today(path, today)
+    if not events_ok and earlier and earlier.get("status") == "ok":
+        out["economy"], events_ok = earlier["economy"], True
+    out["status"] = "failed" if not out["priced"] else "ok" if events_ok else "partial"
+    opens = dt.datetime.combine(dt.date.fromisoformat(today), OPEN_ET, tzinfo=B.ET)
+    retrying = out["status"] != "ok" and now + dt.timedelta(seconds=RETRY_SECONDS) < opens
+    if out["status"] == "failed" and earlier:
+        out = {**earlier, "refresh_failed_at": out["generated_at"]}
+    out["retrying"] = retrying
     with open(path + ".tmp", "w") as f:
         json.dump(out, f, default=str)
     os.replace(path + ".tmp", path)
-    log.info("briefing %s: %d priced, %d idea flags, %d earnings today, %d events today",
-             today, out["priced"], out["idea_flags"], len(out["earnings"]["today"]),
-             len(out["economy"]["today"]))
+    log.info("briefing %s: %s%s, %d priced, %d idea flags, %d earnings today, %d events today",
+             today, out["status"], " (will retry)" if retrying else "", out["priced"],
+             out["idea_flags"], len(out["earnings"]["today"]), len(out["economy"]["today"]))
     return out
+
+
+def run_until_ok(data_dir: str, adapter, clock=lambda: dt.datetime.now(B.ET),
+                 sleep=time.sleep) -> dict:
+    """Build the briefing, retrying a failed or partial one until the open."""
+    while True:
+        out = run(data_dir, adapter, now=clock())
+        if not out["retrying"]:
+            return out
+        sleep(RETRY_SECONDS)
 
 
 def main() -> int:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
-    run(data_dir, EODHDAdapter(os.environ["EODHD_API_TOKEN"]))
-    return 0
+    out = run_until_ok(data_dir, EODHDAdapter(os.environ["EODHD_API_TOKEN"]))
+    return 1 if out["status"] == "failed" else 0
 
 
 if __name__ == "__main__":
