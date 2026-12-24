@@ -26,7 +26,7 @@ export default function Jobs() {
               {data.jobs.map((j) => (
                 <tr key={j.job}>
                   <td className="whitespace-nowrap px-4 py-3 font-medium text-gray-900">{j.job}</td>
-                  <td className="px-4 py-3"><Badge tone={STATE[j.state].tone}>{STATE[j.state].label}</Badge></td>
+                  <td className="whitespace-nowrap px-4 py-3"><Badge tone={STATE[j.state].tone}>{STATE[j.state].label}</Badge></td>
                   <td className="px-4 py-3 text-gray-700">{j.detail}</td>
                   <td className="tnum whitespace-nowrap px-4 py-3 text-gray-500">{j.last ?? '—'}</td>
                   <td className="px-4 py-3 text-gray-500">{j.schedule}</td>
