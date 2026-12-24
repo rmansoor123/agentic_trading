@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import pandas as pd                                          # noqa: E402
 import requests                                              # noqa: E402
 
+from barstore.redact import hide_tokens                        # noqa: E402
 from barstore.intraday.profile import session_profile        # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,7 +46,8 @@ def _fetch(session, ticker: str, token: str, start: int, end: int,
               "api_token": token, "fmt": "json"}
     for attempt in range(1, retries + 1):
         try:
-            r = session.get(url, params=params, timeout=90)
+            with hide_tokens():
+                r = session.get(url, params=params, timeout=90)
             if r.status_code != 200:
                 if r.status_code in (402, 403, 429):        # quota / auth — stop trying
                     print(f"  {ticker}: HTTP {r.status_code} — aborting retries")

@@ -17,6 +17,7 @@ import requests
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from barstore.adapters.eodhd import EODHDAdapter, _norm_type   # noqa: E402
+from barstore.redact import hide_tokens                        # noqa: E402
 from barstore.store.barstore import BarStore                    # noqa: E402
 from ingest_full import run_ingest, persist_store               # noqa: E402
 
@@ -27,6 +28,7 @@ _MAJOR = {"NASDAQ", "NYSE", "NYSE ARCA", "NYSE MKT", "BATS", "AMEX"}
 
 
 # derivatives / non-common instruments EODHD mistypes as "Common Stock"
+SYMBOLS_URL = "https://eodhd.com/api/exchange-symbol-list/US"
 _BAD_NAME = ("warrant", "right", " unit", "units", "notes", "preferred",
              "depositary", "debenture", " test ", "tick pilot")
 # NASDAQ 5th-letter share-class suffixes we don't want (W=warrant, Q=bankruptcy,
@@ -37,8 +39,9 @@ _BAD_SUFFIX = ("W", "Q", "R", "U", "F", "Y", "Z")
 def find_missing(store: BarStore, token: str) -> pd.DataFrame:
     """Clean common stocks + ETFs on major exchanges not yet stored — excluding
     warrants/rights/units/preferreds/foreign/test instruments."""
-    url = f"https://eodhd.com/api/exchange-symbol-list/US?api_token={token}&fmt=json"
-    df = pd.DataFrame(requests.get(url, timeout=60).json())
+    with hide_tokens():
+        r = requests.get(SYMBOLS_URL, params={"api_token": token, "fmt": "json"}, timeout=60)
+        df = pd.DataFrame(r.json())
     ours = set(store._read_table("securities")["ticker"])
     eq = df[df["Type"].isin(["Common Stock", "ETF"]) & df["Exchange"].isin(_MAJOR)].copy()
     eq["Code"] = eq["Code"].astype(str)
