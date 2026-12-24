@@ -118,8 +118,9 @@ def test_flatten_and_summarize_chain():
     c = flatten_chain(CHAIN, "2026-12-18")
     assert len(c) == 3 and set(c.put_call) == {"C", "P"}
     assert pd.isna(c.loc[c.strike == 90, "gamma"]).all()        # -999 means missing
-    s = summarize(c).iloc[0]
+    s = summarize(c, rate=0.0).iloc[0]
     assert s.call_volume == 500 and s.put_volume == 350
     assert s.pc_volume == pytest.approx(0.7)
-    assert s.iv_spread == pytest.approx(-2.0)                    # call IV - put IV at the money
+    assert s.iv_spread == pytest.approx(0.0)                     # same price each side, no carry
+    assert pd.isna(summarize(c).iloc[0].iv_spread)                # no rate: not guessed
     assert s["skew"] == pytest.approx(10.0)                         # 25-delta put IV - ATM call IV

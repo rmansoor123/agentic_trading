@@ -156,6 +156,26 @@ function StatusNotice({ b }: { b: BriefingResponse }) {
   )
 }
 
+function OptionsNotice() {
+  const { data: o } = useAsync(() => api.optionsStatus(), [])
+  if (!o) return null
+  const failedToday = o.status != null && o.status !== 'ok' && o.date != null && !o.missed.includes(o.date)
+  if (!o.missed.length && !failedToday) return null
+  return (
+    <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      <div className="font-semibold">Options data is incomplete</div>
+      <ul className="mt-0.5 text-xs">
+        {failedToday && (
+          <li>{o.date}: {o.status === 'partial' ? `only ${o.underlyings} stocks saved` : 'no snapshot yet'}
+            {o.reason === 'login' ? ' — Schwab needs a new login' : o.reason === 'network' ? ' — Schwab could not be reached' : ''}
+            {o.retrying ? ', retrying until 8 PM ET' : ''}.</li>
+        )}
+        {o.missed.length > 0 && <li>No snapshot for {o.missed.join(', ')}. Schwab keeps no history, so missed days can't be recovered.</li>}
+      </ul>
+    </div>
+  )
+}
+
 export default function Briefing() {
   const { data: b, loading, error } = useAsync(() => api.briefing(), [])
   if (loading) return <Spinner />
@@ -168,6 +188,7 @@ export default function Briefing() {
   return (
     <div className="space-y-4">
       <StatusNotice b={b} />
+      <OptionsNotice />
       {sd != null && sd <= 2 && (
         <div className={`rounded-lg border px-4 py-2 text-sm ${sd <= 0 ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
           {sd <= 0

@@ -57,3 +57,8 @@ def test_data_health_endpoint(tmp_path):
     assert c.get("/api/data-health").json() == {"status": "unknown", "findings": []}
     (d / "health" / "latest.json").write_text(json.dumps({"status": "critical", "findings": [{"column": "rsi"}]}))
     assert c.get("/api/data-health").json()["status"] == "critical"
+
+
+def test_options_status_endpoint(tmp_path):
+    c = TestClient(create_app(str(tmp_path / "data"), dist_dir=str(tmp_path / "missing")))
+    assert c.get("/api/options/status").json() == {"last": None, "missed": []}

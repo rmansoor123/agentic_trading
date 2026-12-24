@@ -26,6 +26,7 @@ from lab_leads_service import LabLeadsService
 from playbook_service import PlaybookService
 from book_service import BookService
 from barstore.lab.universes import UNIVERSES
+from barstore.schwab import snapshots
 from reports_service import ReportsService
 from research_service import ResearchService
 from market_service import MarketService
@@ -213,6 +214,11 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
             return {"available": False}
         with open(path) as f:
             return {"available": True, **json.load(f)}
+
+    @app.get("/api/options/status")
+    def options_status():
+        """How the daily option-chain snapshot went, and recent sessions it missed."""
+        return snapshots.report(data_dir)
 
     @app.get("/api/book")
     def daily_book(universe: Literal["all", "large"] = "all",
