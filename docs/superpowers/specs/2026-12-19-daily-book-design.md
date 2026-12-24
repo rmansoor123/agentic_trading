@@ -207,3 +207,17 @@ periods positive, positive in up and down markets) at horizon 2 or 5, all stocks
 
 Promoted means it joins the probation tracker beside the current book with its own 60-session
 review. It does not replace the default. If it is not promoted, the live book is unchanged.
+
+### Result (run 2026-12-23, `data/book/runs/2026-12-23_v3.md`)
+
+**Not promoted.** `v3_beat`, all stocks, sector-neutral vs `current`:
+
+| | Train Sharpe | Test Sharpe | Test days + | Test months + | Test long side |
+|---|---|---|---|---|---|
+| current | 1.40 | 1.94 | 55.6% | 75.0% | 14.7%/yr |
+| v3_beat | 1.35 | 1.97 | 56.7% | 75.0% | 15.3%/yr |
+
+The gate passes (long leg t 2.23 on train, horizon 2) and so does the test pass bar, but the
+train Sharpe is lower than the current book's and the daily difference has t 0.23. `v3_trend`
+(information only) differs by t 1.33. In large caps no v3 book differs from current by more than
+|t| 0.7. The live book is unchanged.
