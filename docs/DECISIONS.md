@@ -1357,3 +1357,29 @@ rest passes in all three (t 4.61, 3.22, 3.27). Wide bands are not the useful hal
 
 The lab's 0.8 correlation rule alone would have let this in. A combination built from a live
 signal should face this test (barstore.lab.increment) before it gets a vote.
+
+## 2026-12-24 — The conviction score does not sort tested leads
+
+Pre-registered (specs/2026-12-24-conviction-check-design.md): the nine tested lists rebuilt daily
+for 13 years, scored with the conviction points that differ between names on a list. Favourites
+minus the others, basis points per day held, t in brackets:
+
+| Part | Longs | Shorts |
+|---|---|---|
+| **Whole score** (upper vs lower half of the top 20) | -0.3 (-0.30) | -0.9 (-0.81) |
+| strength (top 20 vs rest of the top fifth) | -0.4 (-0.76) | **+8.5 (6.74) supported** |
+| 2+ kinds of data | not testable | +3.4 (3.50), not in falling markets: no evidence |
+| insider buying | 0.0 (0.01) | not used |
+| report in the last 30 days | +0.1 (0.11) | 0.0 (0.05) |
+| no report ahead | -1.2 (-0.65) | +1.1 (1.15) |
+| not a calm stock | +2.0 (0.63) | -0.1 (-0.07) |
+| $20M+ a day | +0.6 (0.82) | **-1.7 (-3.89) backwards** |
+| going with the market | -8.8 (-2.16) | -6.8 (-2.22) |
+
+So on tested lists a 75 has not beaten a 65. Being on the short list at all is what counts, and
+that comes from the signals. The short strength figure is flattered: those signals were picked on
+this history. The long signals are earnings streaks capped at 8, so many names tie at the top.
+
+Not tested: the gap between tested and setup leads, agreement with another engine's list, the
+live-record adjustment. No weights were changed or fitted. By the rules, every part except short
+strength is up for a zero weight; the user decides.
