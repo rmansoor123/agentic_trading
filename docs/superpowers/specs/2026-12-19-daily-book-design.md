@@ -172,3 +172,52 @@ sector-neutral) in both universes:
 Because six are tried, a book is **promoted** only if it also has train Sharpe >= 1.0. A
 promoted book joins the probation tracker beside the first candidate. Promotion never
 skips probation.
+
+## Addendum 3 — replay v3: earnings-trend signals on the long side (written before any v3 run, 2026-12-23)
+
+**Question.** Does adding `beat_streak` to the long side improve the current book (v2_industry)?
+The long side is the weak one: 14.9%/yr of the test-period 38.4% (all stocks, sector-neutral).
+
+**Caveat, recorded now.** `beat_streak` and `sue_yoy` were found on 2026-12-21 with all 13
+years, so the test years are not untouched for them. Two guards: the signal must earn its
+place on the train years alone (gate below), and live probation stays the deciding evidence.
+
+**Unchanged.** Dates, split (test 2022-01-03 onward), 10-session embargo, returns and clipping,
+100 per side, equal weight, beta hedge, both universes, both constructions, and the signals
+the first replay chose (`2026-12-18_chosen.json`; nothing is re-selected).
+
+**Books.** The short composite is always the current book's (chosen signals + industry group).
+Only the long composite changes, and new signals join the existing "earnings" group, so
+earnings still carries one group's weight:
+1. `current` — v2_industry, rebuilt on the same data as the reference.
+2. `v3_beat` — long composite + `beat_streak`.
+3. `v3_trend` — long composite + `beat_streak` + `sue_yoy`.
+
+**Primary test (one):** `v3_beat`, all stocks, sector-neutral. Every other v3 book is
+information only and cannot be promoted.
+
+**Gate (train only).** `beat_streak`'s long leg passes the near-pass bar (t >= 2.0, >= 4 of 5
+periods positive, positive in up and down markets) at horizon 2 or 5, all stocks.
+
+**Verdict.** `v3_beat` is promoted only if all hold:
+- the gate passes;
+- it meets the first addendum's pass bar on test, with train Sharpe >= 1.0;
+- it beats `current`: higher Sharpe in train and in test, and the daily difference
+  (v3_beat - current) has a Newey-West t >= 2.0 (lag 6) over train and test together.
+
+Promoted means it joins the probation tracker beside the current book with its own 60-session
+review. It does not replace the default. If it is not promoted, the live book is unchanged.
+
+### Result (run 2026-12-23, `data/book/runs/2026-12-23_v3.md`)
+
+**Not promoted.** `v3_beat`, all stocks, sector-neutral vs `current`:
+
+| | Train Sharpe | Test Sharpe | Test days + | Test months + | Test long side |
+|---|---|---|---|---|---|
+| current | 1.40 | 1.94 | 55.6% | 75.0% | 14.7%/yr |
+| v3_beat | 1.35 | 1.97 | 56.7% | 75.0% | 15.3%/yr |
+
+The gate passes (long leg t 2.23 on train, horizon 2) and so does the test pass bar, but the
+train Sharpe is lower than the current book's and the daily difference has t 0.23. `v3_trend`
+(information only) differs by t 1.33. In large caps no v3 book differs from current by more than
+|t| 0.7. The live book is unchanged.
