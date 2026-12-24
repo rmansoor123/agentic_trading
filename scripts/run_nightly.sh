@@ -43,6 +43,8 @@ fi
   || echo "WARNING: FINRA off-exchange update failed (research data; next run retries)" >> "$LOG"
 .venv/bin/python scripts/precompute_flow.py >> "$LOG" 2>&1 \
   || echo "WARNING: flow pressure metrics failed (research data; next run retries)" >> "$LOG"
+# copy what cannot be downloaded again (trade log, lead history, options) out of data/
+.venv/bin/python scripts/backup_data.py >> "$LOG" 2>&1 || echo "WARNING: backup failed" >> "$LOG"
 echo "=== $(date) nightly done ===" >> "$LOG"
 # for the app's Jobs page (src/barstore/job_status.py)
 mkdir -p data/jobs && echo "{\"finished_at\": \"$(date -u +%Y-%m-%dT%H:%M:%S+00:00)\"}" > data/jobs/nightly.json

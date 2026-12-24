@@ -183,6 +183,8 @@ JOBS = [
     ("Evening leads", "Weekdays from 1:15 PM", _leads),
     ("Morning data top-up", "Weekdays 6:00 AM",
      _finished("nightly", lambda now: last_due(now, lambda d: _at(d, 11)))),
+    ("Backup", "After the evening and morning runs",
+     _finished("backup", lambda now: last_due(now, lambda d: _at(d, 11)))),
     ("Weekly signal tests", "Sundays 5:00 AM", _finished("weekly", _last_sunday)),
     ("Schwab login", "Renew every 7 days", _login),
 ]

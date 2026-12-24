@@ -27,4 +27,6 @@ else
   echo "=== $(date) eod: a pipeline step failed — not marking done; the 6 AM run rebuilds ===" >> "$LOG"
 fi
 .venv/bin/python scripts/update_events.py "$DAY" --sentiment-only >> "$LOG" 2>&1
+# copy what cannot be downloaded again (trade log, lead history, options) out of data/
+.venv/bin/python scripts/backup_data.py >> "$LOG" 2>&1 || echo "WARNING: backup failed" >> "$LOG"
 echo "=== $(date) eod done ===" >> "$LOG"

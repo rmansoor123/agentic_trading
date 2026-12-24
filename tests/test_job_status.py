@@ -27,6 +27,7 @@ def _good(d, day="2026-12-22", leads="2026-12-22", rounds=79):
     _put(d, "options/status.json", {"date": day, "status": "ok", "underlyings": 529, "late": 0})
     _put(d, "eod_status.json", {"session": leads})
     _put(d, "jobs/nightly.json", {"finished_at": f"{day}T14:43:00+00:00"})
+    _put(d, "jobs/backup.json", {"finished_at": f"{day}T14:42:00+00:00"})
     _put(d, "jobs/weekly.json", {"finished_at": "2026-12-20T13:50:00+00:00"})
     _put(d, "schwab/token.json", {"refresh_expires_at": _at(28, 18).timestamp()})
 
@@ -48,7 +49,7 @@ def test_an_outage_day_flags_every_job_that_left_nothing(tmp_path):
     s = _states(d, _at(23, 20, 30))
     assert {j for j, v in s.items() if v == "problem"} == {
         "Pre-market briefing", "Live stream", "Live quotes", "Options snapshot", "Evening leads",
-        "Morning data top-up"}
+        "Morning data top-up", "Backup"}
 
 
 def test_holidays_and_weekends_expect_nothing_new(tmp_path):
