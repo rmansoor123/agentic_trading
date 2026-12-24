@@ -2,7 +2,7 @@
 """Pre-registered: does the short side of tight_after_beats add to the live shorts?
 (docs/superpowers/specs/2026-12-24-short-increment-test-design.md)
 
-    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/run_increment_test.py [--limit N] [--out PATH]
+    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/run_increment_test.py [--universe all|large] [--limit N] [--out PATH]
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def evaluate_cell(panel: pd.DataFrame, live: list[Signal], horizon: int) -> dict
 
 
 def run(data_dir: str, years: float = 13.0, limit: int | None = None, out: str | None = None,
-        progress=print) -> dict:
+        progress=print, universes: tuple[str, ...] = ("all", "large")) -> dict:
     t0 = time.time()
     store = BarStore(data_dir)
     allbars = store._read_table("bars")
@@ -84,7 +84,7 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None, out: str |
     progress(f"{len(tickers)} tickers {start}..{end} loaded ({time.time() - t0:.0f}s)")
     reg = full_registry()
     result = {"end": end, "cells": {}}
-    for name in ("all", "large"):
+    for name in universes:
         uni = universe(name)
         cells = {b: [reg.get(s) for s in names] for (u, b), names in CELLS.items() if u == name}
         cols = sorted({s.column for sigs in cells.values() for s in sigs}
@@ -100,7 +100,7 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None, out: str |
             r = result["cells"][f"{name} b{b}"] = evaluate_cell(panel, live, BUCKET_HORIZONS[b][0])
             progress(f"{name} b{b}: {'PASS' if r['passed'] else 'fail'} ({time.time() - t0:.0f}s)")
         del panel
-    path = out or os.path.join(data_dir, "lab", "runs", f"{end}_increment.json")
+    path = out or os.path.join(data_dir, "lab", "runs", f"{end}_increment{'_' + universes[0] if len(universes) == 1 else ''}.json")
     with open(path, "w") as f:
         json.dump(result, f, indent=1)
     return result
@@ -109,9 +109,11 @@ def run(data_dir: str, years: float = 13.0, limit: int | None = None, out: str |
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--universe", choices=("all", "large"))
     ap.add_argument("--out")
     a = ap.parse_args()
     r = run(os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data")), limit=a.limit, out=a.out,
+            universes=(a.universe,) if a.universe else ("all", "large"),
             progress=lambda m: print(m, flush=True))
     print(json.dumps(r, indent=1))
     return 0
