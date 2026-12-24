@@ -3,6 +3,7 @@ import logging
 import requests
 import pandas as pd
 
+from ..redact import hide_tokens
 from .base import DataSourceAdapter
 
 logger = logging.getLogger(__name__)
@@ -45,8 +46,9 @@ class EODHDAdapter(DataSourceAdapter):
 
     def _json(self, path: str, **params):
         params.update({"api_token": self.api_token, "fmt": "json"})
-        resp = self._get(f"{BASE}/{path}", params=params, timeout=60)
-        resp.raise_for_status()
+        with hide_tokens():
+            resp = self._get(f"{BASE}/{path}", params=params, timeout=60)
+            resp.raise_for_status()
         return resp.json()
 
     def fetch_eod(self, symbol: str, start: str, end: str) -> pd.DataFrame:

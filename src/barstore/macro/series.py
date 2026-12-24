@@ -23,6 +23,8 @@ from dataclasses import dataclass
 import pandas as pd
 import requests
 
+from ..redact import hide_tokens
+
 log = logging.getLogger(__name__)
 
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv"
@@ -93,9 +95,10 @@ def fetch_fred(series_id: str, session=None, api_key: str | None = None,
     for attempt in range(retries):
         try:
             if api_key:
-                r = get(FRED_API, params={"series_id": series_id, "api_key": api_key,
-                                          "file_type": "json"}, timeout=timeout)
-                r.raise_for_status()
+                with hide_tokens():
+                    r = get(FRED_API, params={"series_id": series_id, "api_key": api_key,
+                                              "file_type": "json"}, timeout=timeout)
+                    r.raise_for_status()
                 obs = r.json().get("observations", [])
                 df = pd.DataFrame(obs)[["date", "value"]] if obs else \
                     pd.DataFrame(columns=["date", "value"])
@@ -119,9 +122,10 @@ def fetch_fred(series_id: str, session=None, api_key: str | None = None,
 
 def fetch_eodhd(symbol: str, token: str, session=None) -> pd.DataFrame:
     get = (session or requests).get
-    r = get(f"{EODHD_EOD}/{symbol}", params={"api_token": token, "fmt": "json",
-                                             "from": "1960-01-01"}, timeout=60)
-    r.raise_for_status()
+    with hide_tokens():
+        r = get(f"{EODHD_EOD}/{symbol}", params={"api_token": token, "fmt": "json",
+                                                 "from": "1960-01-01"}, timeout=60)
+        r.raise_for_status()
     rows = r.json()
     df = pd.DataFrame(rows)
     if df.empty:

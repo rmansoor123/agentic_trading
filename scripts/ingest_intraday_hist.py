@@ -36,6 +36,7 @@ from barstore.config import load_config                          # noqa: E402
 from barstore.intraday import history as hs                      # noqa: E402
 from barstore.intraday.budget import BudgetGuard, api_usage      # noqa: E402
 from barstore.intraday.rvol import average_curves, cumulative_curve   # noqa: E402
+from barstore.redact import hide_tokens                        # noqa: E402
 from barstore.intraday.watchlist_store import WatchlistStore     # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -56,11 +57,13 @@ class Fetcher:
         for attempt in range(1, retries + 1):
             try:
                 self.requests += 1
-                r = self.session.get(url, params=params, timeout=120)
+                with hide_tokens():
+                    r = self.session.get(url, params=params, timeout=120)
                 if r.status_code in (402, 403, 429):
                     log.warning("%s: HTTP %s — stopping", ticker, r.status_code)
                     return None
-                r.raise_for_status()
+                with hide_tokens():
+                    r.raise_for_status()
                 rows = r.json()
                 return rows if isinstance(rows, list) else []
             except Exception as e:                   # noqa: BLE001

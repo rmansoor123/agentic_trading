@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from ..redact import hide_tokens
 from .budget import BudgetGuard, Pace
 from .movers import batches, parse_quotes, vendor_symbol
 
@@ -79,9 +80,10 @@ def fetch_round(session, token: str, tickers: list[str], batch_size: int = 20,
             params["s"] = ",".join(syms[1:])
         for attempt in range(retries + 1):
             try:
-                r = session.get(f"{BASE}/{syms[0]}", params=params, timeout=timeout)
-                calls += len(syms)              # metered per symbol, success or not
-                r.raise_for_status()
+                with hide_tokens():
+                    r = session.get(f"{BASE}/{syms[0]}", params=params, timeout=timeout)
+                    calls += len(syms)          # metered per symbol, success or not
+                    r.raise_for_status()
                 j = r.json()
                 rows += j if isinstance(j, list) else [j]
                 break

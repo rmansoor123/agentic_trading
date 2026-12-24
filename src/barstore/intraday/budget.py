@@ -12,6 +12,8 @@ from enum import Enum
 
 import requests
 
+from ..redact import hide_tokens
+
 USER_URL = "https://eodhd.com/api/user"
 
 
@@ -47,8 +49,9 @@ class BudgetGuard:
 def api_usage(token: str, session=None, timeout: float = 20) -> dict:
     """{'used': int, 'limit': int} for today, from the vendor's own counter."""
     get = (session or requests).get
-    r = get(USER_URL, params={"api_token": token, "fmt": "json"}, timeout=timeout)
-    r.raise_for_status()
+    with hide_tokens():
+        r = get(USER_URL, params={"api_token": token, "fmt": "json"}, timeout=timeout)
+        r.raise_for_status()
     j = r.json()
     return {"used": int(j.get("apiRequests") or 0),
             "limit": int(j.get("dailyRateLimit") or 0),
