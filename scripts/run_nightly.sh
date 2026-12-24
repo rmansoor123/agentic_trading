@@ -4,6 +4,8 @@
 # and runs the pipeline only if the evening run did not complete. Does NOT refresh fundamentals
 # (the 10x-cost endpoint) — those are refreshed separately/periodically.
 cd /Users/ranakhan/ClaudeCodeTest/Agentic_Trading || exit 1
+# keep the Mac awake until this script exits (on battery with the lid shut it still sleeps)
+caffeinate -is -w $$ &
 set -a; source .env; set +a
 export BARSTORE_DATA_DIR="$(pwd)/data"
 LOG="$(pwd)/scripts/nightly.log"

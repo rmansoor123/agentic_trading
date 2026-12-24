@@ -5,6 +5,8 @@
 # last: no live signal uses it and its endpoint can be slow. The 6 AM run
 # (run_nightly.sh) re-downloads the day and skips the pipeline when this completed.
 cd /Users/ranakhan/ClaudeCodeTest/Agentic_Trading || exit 1
+# keep the Mac awake until this script exits (on battery with the lid shut it still sleeps)
+caffeinate -is -w $$ &
 set -a; source .env; set +a
 export BARSTORE_DATA_DIR="$(pwd)/data"
 LOG="$(pwd)/scripts/eod.log"

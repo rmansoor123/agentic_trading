@@ -4,6 +4,8 @@
 # run to stay under the EODHD quota. After this, the next nightly indicators
 # precompute picks up the fresh fundamentals automatically.
 cd /Users/ranakhan/ClaudeCodeTest/Agentic_Trading || exit 1
+# keep the Mac awake until this script exits (on battery with the lid shut it still sleeps)
+caffeinate -is -w $$ &
 set -a; source .env; set +a
 export BARSTORE_DATA_DIR="$(pwd)/data"
 LOG="$(pwd)/scripts/weekly.log"

@@ -97,8 +97,9 @@ def worth_retrying(e: Exception) -> bool:
     return isinstance(e, requests.RequestException) or "HTTP 5" in str(e) or "rate limited" in str(e)
 
 
-def fetch_pass(md, tickers: list[str], frm: str, to: str, parts: dict) -> tuple[list[str], list[str]]:
-    """Try every ticker once, adding chains to `parts`. Returns (retry later, rejected). A run
+def fetch_pass(md, tickers: list[str], frm: str, to: str, parts: dict,
+               clock) -> tuple[list[str], list[str]]:
+    """Try every ticker once, adding chains (stamped with the fetch time) to `parts`. Returns (retry later, rejected). A run
     of failures means the network is down: the rest are left for the next pass."""
     again, rejected, streak = [], [], 0
     for i, t in enumerate(tickers):
@@ -119,7 +120,7 @@ def fetch_pass(md, tickers: list[str], frm: str, to: str, parts: dict) -> tuple[
         if resp.get("status") == "SUCCESS":
             c = flatten_chain(resp, frm)
             if not c.empty:
-                parts[t] = c.assign(underlying=t)
+                parts[t] = c.assign(underlying=t, captured_at=clock().astimezone(ET).isoformat(timespec="seconds"))
     return again, rejected
 
 
@@ -137,19 +138,17 @@ def run(data_dir: str, md, tickers: list[str], clock=lambda: dt.datetime.now(ET)
     path = os.path.join(data_dir, "options", "chains", f"{day}.parquet")
     stored = _read(path, columns=["underlying"])
     best = stored["underlying"].nunique() if len(stored) else 0
-    parts, rejected, pending, late = {}, [], list(tickers), set()
+    parts, rejected, pending = {}, [], list(tickers)
     status = {"date": day, "status": "failed", "underlyings": best, "missing": len(tickers), "late": 0}
     while True:
         try:
-            before = set(parts)
-            pending, bad = fetch_pass(md, pending, day, to, parts)
+            pending, bad = fetch_pass(md, pending, day, to, parts, clock)
             rejected += bad
-            if clock() > close:
-                late |= set(parts) - before
             reason = "network" if pending else ""
         except S.SchwabAuthError as e:
             progress(f"options {day}: {e}")
             reason, pending = "login", pending or list(tickers)
+        late = {t for t, c in parts.items() if dt.datetime.fromisoformat(c["captured_at"].iloc[0]) > close}
         if len(parts) > best:
             save(data_dir, pd.concat(parts.values(), ignore_index=True), day, late)
             best = len(parts)
@@ -162,7 +161,8 @@ def run(data_dir: str, md, tickers: list[str], clock=lambda: dt.datetime.now(ET)
         status["retrying"] = again
         write_status(data_dir, status)
         progress(f"options {day}: {status['status']}, {best} underlyings, {len(pending)} to retry, "
-                 f"{len(rejected)} rejected{f', {len(late)} after the close' if late else ''}{f' ({reason})' if reason else ''}")
+                 f"{len(rejected)} rejected{f', {len(late)} after the close' if late else ''}{f' ({reason})' if reason else ''}"
+                 + (f"; waiting on {', '.join(pending[:5])}" if pending else ""))
         if not again:
             return status
         sleep(RETRY_SECONDS)

@@ -153,6 +153,20 @@ def test_only_the_dropped_names_are_retried_and_late_ones_lose_only_their_own_pr
     assert (s["call_volume"] == 5).all()
 
 
+def test_a_pass_that_runs_past_the_close_keeps_the_names_fetched_in_time(data):
+    c = Clock(_at(23, 15, 57))
+
+    class Slow(FakeMD):
+        def chain(self, *a):
+            c.t += dt.timedelta(minutes=1)
+            return super().chain(*a)
+
+    so.run(data, Slow(), NAMES, clock=c.now, sleep=c.sleep, progress=lambda m: None)
+    s = _summary(data)
+    assert list(s.index[s["late"]]) == ["DDD", "EEE"]
+    assert s.loc[["AAA", "BBB", "CCC"], "iv_spread"].notna().all()
+
+
 def test_a_dead_network_is_abandoned_quickly_and_retried_until_evening(data):
     names = [f"T{i}" for i in range(100)]
     md = FakeMD(down=lambda n: True)
