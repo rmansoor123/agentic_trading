@@ -1324,3 +1324,18 @@ Defect found on the way: the conviction score and the lead card judged these boo
 first 5 sessions, because legacy leads have no single holding period. Bucket 6 showed -1.2%
 instead of -4.2%. Books held a month or longer are now judged at 21 sessions (10 until 30
 leads are that old), and the card says how long.
+
+## 2026-12-24 — Eight long signals for 1–6 month holds: none pass
+
+Pre-registered (specs/2026-12-24-long-hold-signals-design.md), 13 years, all stocks and large
+caps: 0 of 48 long tests pass. Closest: tight_after_beats in all stocks, bucket 4 t 3.01 but it
+loses to the average stock in falling markets, bucket 5 t 2.67, bucket 6 t 2.47; then
+confirmed_surprise, bucket 4 t 2.60. The bar was not moved and nothing enters the catalog.
+
+47 of the 48 long legs trailed SPY, though 45 beat the average stock: over these 13 years the
+average stock lagged SPY by more than any of these signals added. So a long-only list at these
+horizons starts behind SPY; the same edge is only visible against other stocks.
+
+Not claimed (shorts were printed, not the question): tight_after_beats passes SHORT — wide bands
+after misses — in bucket 2 (all, t 3.41) and bucket 4 (all t 3.15, large t 3.26). It overlaps the
+earnings-miss shorts already live; adding it needs its own pre-registered redundancy check.
