@@ -463,6 +463,8 @@ export interface BookResponse {
   long: BookPosition[]; short: BookPosition[]; hedge: number | null
   live: BookRecord; daily: { date: string; total: number | null; cum: number | null; spy_cum: number | null }[]
 }
+export interface HealthFinding { severity: 'critical' | 'warn'; table: string; column: string; rule: string; detail: string }
+export interface HealthResponse { status: 'ok' | 'warn' | 'critical' | 'unknown'; as_of?: string; findings: HealthFinding[] }
 export interface BriefingIdea {
   ticker: string; side: 'long' | 'short'; styles: string; conviction: number | null; tier: string | null
   entry: number | null; stop: number | null; target: number | null
@@ -687,6 +689,7 @@ export const api = {
     get<{ buckets: PlaybookBucket[] }>(`/playbook/buckets${qs({ side, universe })}`),
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
   briefing: () => get<BriefingResponse>('/briefing'),
+  health: () => get<HealthResponse>('/data-health'),
   book: (universe: LabUniverse = 'all', variant: BookVariant = 'industry_sector_neutral') =>
     get<BookResponse>(`/book${qs({ universe, variant })}`),
   labBuckets: (side: 'long' | 'short', universe: LabUniverse = 'all') =>

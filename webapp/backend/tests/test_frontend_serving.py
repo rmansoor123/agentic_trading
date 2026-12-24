@@ -47,3 +47,13 @@ def test_briefing_endpoint_reads_the_precomputed_file(tmp_path):
     assert c.get("/api/briefing").json() == {"available": False}
     (d / "briefing.json").write_text(json.dumps({"today": "2026-12-22", "priced": 3}))
     assert c.get("/api/briefing").json() == {"available": True, "today": "2026-12-22", "priced": 3}
+
+
+def test_data_health_endpoint(tmp_path):
+    import json
+    d = tmp_path / "data"
+    (d / "health").mkdir(parents=True)
+    c = TestClient(create_app(str(d), dist_dir=str(tmp_path / "missing")))
+    assert c.get("/api/data-health").json() == {"status": "unknown", "findings": []}
+    (d / "health" / "latest.json").write_text(json.dumps({"status": "critical", "findings": [{"column": "rsi"}]}))
+    assert c.get("/api/data-health").json()["status"] == "critical"

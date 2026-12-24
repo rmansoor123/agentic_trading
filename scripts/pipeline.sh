@@ -17,6 +17,15 @@ PIPELINE_FAILED=
 .venv/bin/python scripts/update_ideas.py          >> "$LOG" 2>&1
 # horizon-declared metrics for buckets 2-7 (setup detection + composite input)
 .venv/bin/python scripts/precompute_metrics.py    >> "$LOG" 2>&1 || PIPELINE_FAILED=1
+# data health (src/barstore/health.py): a critical shift in a metric stops here — yesterday's
+# leads, ledger and book stay up, the run is not marked done and the 6 AM run retries.
+# A real shift is accepted with: scripts/check_health.py --accept
+.venv/bin/python scripts/check_health.py          >> "$LOG" 2>&1
+if [ $? -eq 2 ]; then
+  echo "DATA HEALTH CRITICAL — leads not rebuilt (see data/health/latest.json)" >> "$LOG"
+  PIPELINE_FAILED=1
+  return 0 2>/dev/null || exit 0
+fi
 # horizon-bucket leads: setup detection -> trade construction -> sizing -> gating
 .venv/bin/python scripts/precompute_leads.py      >> "$LOG" 2>&1 || PIPELINE_FAILED=1
 # lab leads: long/short per bucket from the signals the signal lab validated (lab Phase 3)

@@ -20,6 +20,7 @@ const NAV = [
 
 export default function Layout() {
   const { data: meta } = useAsync(() => api.meta(), [])
+  const { data: health } = useAsync(() => api.health(), [])
 
   return (
     <div className="flex min-h-screen">
@@ -66,6 +67,16 @@ export default function Layout() {
 
       <main className="flex-1 overflow-x-hidden px-8 py-8">
         <div className="mx-auto max-w-6xl">
+          {health?.status === 'critical' && (
+            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+              <div className="font-semibold">Data health check failed for {health.as_of} — today's ideas were not rebuilt; you are seeing the previous session's.</div>
+              <ul className="mt-1 list-disc pl-5 text-xs">
+                {health.findings.filter((f) => f.severity === 'critical').slice(0, 5).map((f, i) => (
+                  <li key={i}>{f.table}.{f.column}: {f.rule} — {f.detail}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <Outlet />
         </div>
       </main>
