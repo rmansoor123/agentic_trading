@@ -54,13 +54,13 @@ def controlled_short(panel: pd.DataFrame, candidate: Signal, control: pd.Series,
     return wide.mean(axis=1, skipna=False).dropna().sort_index()
 
 
-def short_score(panel: pd.DataFrame, signals: list[Signal]) -> pd.Series:
-    """lab_leads.score_side for the short side, for every date at once."""
+def side_score(panel: pd.DataFrame, signals: list[Signal], side: str) -> pd.Series:
+    """lab_leads.score_side for every date at once."""
     strength = {}
     for s in signals:
         p = signal_ranks(panel, s.column, s.orientation, MIN_NAMES)
         n = p.notna().groupby(panel["date"]).transform("sum")
-        strength[s.name] = 1.0 - p + 1.0 / n.where(n > 0)
+        strength[s.name] = p if side == "long" else 1.0 - p + 1.0 / n.where(n > 0)
     st = pd.DataFrame(strength)
     fams: dict[str, list[str]] = {}
     for s in signals:
@@ -69,18 +69,27 @@ def short_score(panel: pd.DataFrame, signals: list[Signal]) -> pd.Series:
     return score.where(st.isna().sum(axis=1) <= len(signals) / 2)
 
 
+def short_score(panel: pd.DataFrame, signals: list[Signal]) -> pd.Series:
+    return side_score(panel, signals, "short")
+
+
 def list_return(panel: pd.DataFrame, score: pd.Series, horizon: int, quantile: float = 0.2) -> pd.Series:
     """Mean forward return per date of the fifth with the highest short score."""
     top = score.groupby(panel["date"]).rank(pct=True) > 1 - quantile
     return panel.loc[top, f"w_fwd_{horizon}"].astype("float64").groupby(panel.loc[top, "date"]).mean()
 
 
-def top_n_return(panel: pd.DataFrame, score: pd.Series, sector: pd.Series, horizon: int,
-                 n: int = 20, per_sector: int = 3) -> pd.Series:
-    """Mean forward return per date of the top `n` scores with at most `per_sector` a sector."""
-    d = pd.DataFrame({"date": panel["date"], "s": score, "sec": sector.fillna("(none)"),
-                      "fwd": panel[f"w_fwd_{horizon}"].astype("float64")}).dropna(subset=["s"])
+def top_n(panel: pd.DataFrame, score: pd.Series, sector: pd.Series,
+          n: int = 20, per_sector: int = 3) -> pd.Index:
+    """Rows on each date's list: the top `n` scores with at most `per_sector` a sector."""
+    d = pd.DataFrame({"date": panel["date"], "s": score, "sec": sector.fillna("(none)")}).dropna(subset=["s"])
     d = d.sort_values(["date", "s"], ascending=[True, False], kind="stable")
     d = d[d.groupby(["date", "sec"]).cumcount() < per_sector]
-    d = d[d.groupby("date").cumcount() < n]
-    return d.groupby("date")["fwd"].mean()
+    return d.index[d.groupby("date").cumcount() < n]
+
+
+def top_n_return(panel: pd.DataFrame, score: pd.Series, sector: pd.Series, horizon: int,
+                 n: int = 20, per_sector: int = 3) -> pd.Series:
+    """Mean forward return per date of the top-n list."""
+    d = panel.loc[top_n(panel, score, sector, n, per_sector)]
+    return d[f"w_fwd_{horizon}"].astype("float64").groupby(d["date"]).mean()
