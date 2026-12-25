@@ -65,8 +65,30 @@ def levels(p: Prices, ret: pd.DataFrame) -> pd.DataFrame:
     return (1.0 + ret.fillna(0.0)).cumprod().where(p.close.notna())
 
 
-def market_cap(p: Prices, shares: pd.Series) -> pd.DataFrame:
+def market_cap(p: Prices, shares: pd.Series | pd.DataFrame) -> pd.DataFrame:
+    """`shares`: one count per ticker (today's), or a dates x tickers table (`shares_known`)."""
+    if isinstance(shares, pd.DataFrame):
+        return p.split_close * shares.reindex(index=p.split_close.index, columns=p.split_close.columns)
     return p.split_close * shares.reindex(p.split_close.columns)
+
+
+REPORT_LAG_DAYS = 60
+
+
+def shares_known(history: pd.DataFrame, days, today: pd.Series) -> pd.DataFrame:
+    """Share count per day as filings had shown it by then, on today's split basis. `history`
+    (ticker, quarter_end, shares) counts REPORT_LAG_DAYS after the quarter; the middle of the last
+    three quarters is used, so one mistyped quarter does not resize a company. Before the first
+    filing its first count is used, and `today` where there is no history."""
+    h = history[history["shares"] > 0].drop_duplicates(["ticker", "quarter_end"], keep="last")
+    w = h.pivot(index="quarter_end", columns="ticker", values="shares").sort_index()
+    w = w.apply(lambda s: s.dropna().rolling(3, min_periods=1).median()).sort_index()
+    w.index = (pd.to_datetime(w.index) + pd.Timedelta(days=REPORT_LAG_DAYS)).strftime("%Y-%m-%d")
+    days = pd.Index(days)
+    out = w.reindex(w.index.union(days)).ffill().reindex(days).bfill()
+    for t in today.index.difference(out.columns):
+        out[t] = float(today[t])
+    return out.reindex(columns=today.index)
 
 
 def eligible(p: Prices, shares: pd.Series, company: pd.Series) -> pd.DataFrame:

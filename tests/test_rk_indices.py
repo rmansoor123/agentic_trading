@@ -86,3 +86,43 @@ def test_scorecard_counts_winning_periods():
     c = S.scorecard(b + 0.001, b, b, b)
     assert c["spy"]["days_beat"] == c["spy"]["months_beat"] == c["spy"]["years_beat"] == 1.0
     assert c["passed"] and S.scorecard(b, b, b, b)["passed"] is False
+
+
+# ---- round two -------------------------------------------------------------------------------
+def _known(rows, days, today):
+    from barstore.rk.pool import shares_known
+    return shares_known(pd.DataFrame(rows, columns=["ticker", "quarter_end", "shares"]), days, pd.Series(today))
+
+
+def test_share_counts_count_only_once_filed_and_ignore_one_bad_quarter():
+    rows = [("A", "2020-03-31", 100.0), ("A", "2020-06-30", 100.0), ("A", "2020-09-30", 100000.0),
+            ("A", "2020-12-31", 90.0), ("A", "2021-03-31", 90.0)]
+    w = _known(rows, ["2020-01-02", "2020-12-15", "2021-05-03", "2021-07-01"], {"A": 5.0, "B": 7.0})
+    assert w["A"].tolist() == [100.0, 100.0, 100.0, 90.0]      # May 2021: Q1 2021 not filed yet
+    assert w["B"].tolist() == [7.0] * 4                         # no history: today's count
+
+
+def test_round_two_weights():
+    from barstore.rk import tilt as T
+    t = [f"T{i:02d}" for i in range(60)]
+    cap = pd.Series([1000.0 - 10 * i for i in range(60)], index=t)
+    leader = pd.Series(range(60), index=t, dtype=float)         # the smallest lead
+    loser = pd.Series(range(60, 0, -1), index=t, dtype=float)   # the largest look worst
+    sector = pd.Series(["a", "b"] * 30, index=t)
+    control = T.choose(T.Recipe("none", False, False), leader, loser, cap, sector, 27, set())
+    assert sorted(control.index) == t[:27] and control.is_monotonic_decreasing
+    dropped = T.choose(T.Recipe("none", True, False), leader, loser, cap, sector, 27, set())
+    assert not set(dropped.index) & set(t[:12]) and len(dropped) == 27
+    lean = T.choose(T.Recipe("graded", False, True), leader, loser, cap, sector, 27, set())
+    assert len(lean) == 27 and lean.sum() == pytest.approx(1) and lean.max() <= 0.10 + 1e-9
+    assert abs(lean[sector[lean.index] == "a"].sum() - cap[sector == "a"].sum() / cap.sum()) < 0.02
+    assert len([r for r in T.RECIPES if not r.is_control]) == 14
+
+
+def test_loser_score_flags_weak_and_spiking_stocks():
+    from barstore.rk import tilt as T
+    days = 260
+    r = pd.DataFrame({"UP": [0.002, 0.0] * 130, "DOWN": [-0.004, 0.002] * 130, "MID": [0.001, 0.0] * 130})
+    r.iloc[-5, 1] = 0.30
+    s = T.loser_score((1 + r).cumprod(), r, days - 1, pd.Index(r.columns), pd.Series({"UP": 0.9, "DOWN": 0.1}))
+    assert s.idxmax() == "DOWN"
