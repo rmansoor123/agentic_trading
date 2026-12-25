@@ -24,6 +24,7 @@ import pandas as pd
 import yaml
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+sys.path.insert(0, os.path.dirname(__file__))
 
 from barstore import sessions                                      # noqa: E402
 from barstore.events.tables import EventStore                     # noqa: E402
@@ -34,6 +35,7 @@ from barstore.lab.leader_signals import load_leader_context        # noqa: E402
 from barstore.lab.live import lab_version, latest_run_date, live_signals  # noqa: E402
 from barstore.lab.panel import build_lab_panel, load_adjusted_bars, load_benchmark  # noqa: E402
 from barstore.lab.universes import UNIVERSES, Universe, universe  # noqa: E402
+from barstore import practice                                      # noqa: E402
 from barstore.leads import RiskBudget                              # noqa: E402
 from barstore.store.barstore import BarStore                       # noqa: E402
 
@@ -127,6 +129,20 @@ def _live_set(data_dir: str, uni: Universe, complete: set[str], progress):
     return live, lab_version(results, latest_run_date(lab_dir))
 
 
+def _write_bigger(today: pd.DataFrame, as_of: str, store, data_dir: str) -> None:
+    """The second practice list (barstore.practice): the frozen short score, $20M+ a day."""
+    reg = full_registry()
+    x = practice.bigger(today, [reg.get(n) for n in practice.SIGNALS])
+    from precompute_focus import _TAIL
+    names = store._read_table("securities").drop_duplicates("ticker").set_index("ticker")["name"].fillna("")
+    leads = [{"rank": i, "ticker": r["ticker"], "name": _TAIL.sub("", names.get(r["ticker"]) or r["ticker"]).strip(" ,-"),
+              "strength": float(r["strength"]), "close": float(r["close"])} for i, r in enumerate(x.to_dict("records"), 1)]
+    path = os.path.join(data_dir, "practice_bigger.json")
+    with open(path + ".tmp", "w") as f:
+        json.dump({"as_of": as_of, "leads": leads}, f, allow_nan=False)
+    os.replace(path + ".tmp", path)
+
+
 def _budget(cfg: dict) -> RiskBudget:
     risk = cfg.get("risk", {}) or {}
     return RiskBudget(equity=risk.get("account_equity"),
@@ -173,7 +189,13 @@ def run(data_dir: str, progress=print,
             _write(out[name], data_dir, live, version=version, uni=universe(name))
         return out
     store = BarStore(data_dir)
-    as_of, today = today_frame(store, data_dir, columns, events)
+    frozen = {full_registry().get(n).column for n in practice.SIGNALS} & producible
+    as_of, today = today_frame(store, data_dir, sorted({*columns, *frozen}), events)
+    if "all" in sets and events is not None:
+        try:
+            _write_bigger(today, as_of, store, data_dir)
+        except Exception as e:                       # noqa: BLE001 — practice only: the leads come first
+            progress(f"WARNING: bigger-names practice list failed: {type(e).__name__}: {e}")
     cfg = _config()
     budget = _budget(cfg)
     lab_cfg = cfg.get("lab", {}) or {}

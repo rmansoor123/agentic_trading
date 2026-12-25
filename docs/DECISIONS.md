@@ -1456,3 +1456,30 @@ source, and the frozen one-list rule is unchanged. Averages hide squeezes (next 
 `scripts/run_one_list_history.py`: +0.58% per 5-session list (t 2.5), +0.81 points vs SPY (t 3.9), +0.78 vs
 equally jumpy stocks (t 8.4). About zero in 2014–19, ahead of SPY every year 2020–26. 54% of picks gained;
 the worst pick lost 860% and the worst list 97%. Descriptive only: the signals were chosen on this history.
+
+## 2026-12-25 — Stops halve the edge; bigger names keep it
+
+Spec `2026-12-25-stops-and-library-tests-design.md`. The one-list rule over 13 years, per 5-session list:
+
+| Rule | vs SPY | t | Worst trade | Worst list |
+|---|---|---|---|---|
+| Any size, no stop | +0.80 | 3.9 | -860% | -97% |
+| Any size, 10% / 20% / 30% / 50% stop | +0.40 / +0.46 / +0.49 / +0.45 | 4.0 / 3.7 / 3.4 / 2.9 | -150% to -159% | -19% to -32% |
+| $20M+ a day, no stop | +0.73, 5 of 5 periods | 4.4 | -505% | -54% |
+| $20M+ a day, 20% stop | +0.41 | 3.5 | -153% | -20% |
+| $50M+ a day, no stop | +0.54 | 3.5 | -505% | -54% |
+
+No stop is "useful" by the rule set beforehand (keep 80% of the gain in 2020-22 and 2023-26; the best keeps
+61% and 66%). Stops do cut the disasters, and a gap can still jump over them. The $20M+ list passes the bar
+and becomes the second practice list (`barstore.practice.bigger`), checked to pick the same names as the
+replay. The frozen home-page rule is unchanged.
+
+**Bad prices.** The first run's worst trade (-1,995%) was AIFU: its reverse split was recorded a day late.
+`barstore/lab/bad_prices.py` drops trades on such prices (8 of 32,701 picks; 37 of 75,264 big moves; no
+conclusion changed). SMX, the -860%, was a real run of more than 1,000%. The stored split dates are
+not corrected yet (AIFU 2026-06, SLTE 2026-12 are a session late).
+
+**Library strategies.** Pre-earnings run-up beats the average stock (+0.17 points, t 3.1, 5 of 5) but not
+SPY (+0.04 per trade, t 1.1). Trend following on 8 ETFs: Sharpe 0.82 against 0.66 for holding, but level in the second
+half, so not a pass; worst monthly fall 9% against 35%. Overnight SPY t 2.7. No edge: seasonal pattern (t 0.6),
+turn of the month (t 1.3), long-term reversal (t -0.7).

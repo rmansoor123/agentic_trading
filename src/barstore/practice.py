@@ -1,5 +1,7 @@
-"""Practice trades: every name on the one list, sold short at the next open and bought back at the
-close HOLD sessions after the list (the frozen rule of barstore.focus). No real money, no orders.
+"""Practice trades: every name on a list, sold short at the next open and bought back at the close
+HOLD sessions after the list. No real money, no orders. Two lists (TRACKS), both frozen:
+`strongest` is the home page's (barstore.focus); `bigger` is the same score among stocks trading
+$20M+ a day, which kept the edge over 13 years and should be easier to short.
 
 The log only grows. A list is written down before the session it trades in, or not at all, so no
 trade can be added after its result is known. Results are worked out again each night from prices.
@@ -15,7 +17,15 @@ from barstore.focus import FREEZE_SESSIONS, HOLD
 
 FIRST_LIST = "2026-12-24"                 # traded at the open of Monday 2026-12-28
 STAKE = 1000.0                            # the same amount in every trade, only to show dollars
-COLUMNS = ["as_of", "ticker", "name", "rank", "strength", "ref_close", "recorded_at"]
+TRACKS = {                                # past: 13-year replay, scripts/run_stop_study.py
+    "strongest": {"label": "Today's list", "rule": "The 10 strongest shorts of any size",
+                  "past": {"vs_spy": 0.0080, "win": 0.54, "worst": -8.60, "worst_list": -0.97}},
+    "bigger": {"label": "Bigger names", "rule": "The 10 strongest shorts among stocks trading $20M or more a day",
+               "past": {"vs_spy": 0.0073, "win": 0.52, "worst": -5.05, "worst_list": -0.54}},
+}
+BIGGER_DOLLAR_VOLUME, TOP = 20e6, 10
+SIGNALS = ("reversal_1d", "reversal_3d", "reversal_5d", "reversal_10d", "return_skew", "mfi_reversal", "earnings_surprise")
+COLUMNS = ["track", "as_of", "ticker", "name", "rank", "strength", "ref_close", "recorded_at"]
 ET = ZoneInfo("America/New_York")
 
 
@@ -25,12 +35,27 @@ def in_time(as_of: str, now: dt.datetime, next_session: str) -> bool:
     return as_of >= FIRST_LIST and now < opens
 
 
-def record(log: pd.DataFrame, focus: dict, now: dt.datetime, next_session: str) -> pd.DataFrame:
+def load(log: pd.DataFrame) -> pd.DataFrame:
+    """The stored log; rows from before there were two lists belong to the first."""
+    return log if "track" in log.columns else log.assign(track="strongest")[COLUMNS]
+
+
+def bigger(today: pd.DataFrame, signals: list) -> pd.DataFrame:
+    """The second list from the lab's panel of one day: scored among all stocks, then the TOP of
+    those trading enough, at most 3 a sector, as in the replay."""
+    from barstore.lab.increment import side_score, top_n
+    score = side_score(today, signals, "short")
+    q = today[today["dollar_volume"] >= BIGGER_DOLLAR_VOLUME]
+    out = q.loc[top_n(q, score[q.index], q["sector"])].assign(strength=score)
+    return out.sort_values(["strength", "ticker"], ascending=[False, True]).head(TOP).reset_index(drop=True)
+
+
+def record(log: pd.DataFrame, track: str, focus: dict, now: dt.datetime, next_session: str) -> pd.DataFrame:
     """The log with this list added once; unchanged when it is known already or too late."""
     as_of = focus.get("as_of")
-    if not as_of or as_of in set(log["as_of"]) or not in_time(as_of, now, next_session):
+    if not as_of or as_of in set(log.loc[log["track"] == track, "as_of"]) or not in_time(as_of, now, next_session):
         return log
-    new = pd.DataFrame([{"as_of": as_of, "ticker": x["ticker"], "name": x["name"], "rank": int(x["rank"]),
+    new = pd.DataFrame([{"track": track, "as_of": as_of, "ticker": x["ticker"], "name": x["name"], "rank": int(x["rank"]),
                          "strength": float(x["strength"]), "ref_close": float(x["close"]),
                          "recorded_at": now.astimezone(dt.timezone.utc).isoformat(timespec="seconds")}
                         for x in focus["leads"]], columns=COLUMNS)
@@ -44,7 +69,7 @@ def trades(log: pd.DataFrame, bars: dict[str, pd.DataFrame], spy: pd.DataFrame) 
     days = list(spy.index)
     out = []
     for r in log.to_dict("records"):
-        row = {k: r[k] for k in ("as_of", "ticker", "name", "rank")} | {
+        row = {k: r[k] for k in ("track", "as_of", "ticker", "name", "rank")} | {
             "status": "waiting", "days": 0, "entry_date": None, "entry": None, "exit_date": None, "last": None,
             "ret": None, "vs_spy": None, "worst": None}
         out.append(row)
@@ -81,14 +106,17 @@ def totals(rows: list[dict]) -> dict:
 
 
 def view(rows: list[dict], borrow: dict[str, bool]) -> dict:
-    """The page: trades newest first, totals for all and for the names marked as shortable."""
+    """The page: per list, trades newest first and totals for all and for the names marked shortable."""
     rows = [{**r, "can_short": borrow.get(f"{r['as_of']}|{r['ticker']}")} for r in rows]
-    lists = sorted({r["as_of"] for r in rows if r["status"] != "waiting"})
-    checked = [r for r in rows if r["can_short"] is not None]
-    yes = [r for r in checked if r["can_short"]]
-    return {"stake": STAKE, "hold": HOLD, "lists": len(lists), "lists_needed": FREEZE_SESSIONS,
-            "totals": totals(rows), "shortable": {"checked": len(checked), "yes": len(yes), "totals": totals(yes)},
-            "trades": sorted(rows, key=lambda r: (r["as_of"], -r["rank"]), reverse=True)}
+    tracks = []
+    for key, t in TRACKS.items():
+        mine = [r for r in rows if r["track"] == key]
+        checked = [r for r in mine if r["can_short"] is not None]
+        yes = [r for r in checked if r["can_short"]]
+        tracks.append({"key": key, **t, "lists": len({r["as_of"] for r in mine if r["status"] != "waiting"}), "totals": totals(mine),
+                       "shortable": {"checked": len(checked), "yes": len(yes), "totals": totals(yes)},
+                       "trades": sorted(mine, key=lambda r: (r["as_of"], -r["rank"]), reverse=True)})
+    return {"stake": STAKE, "hold": HOLD, "lists_needed": FREEZE_SESSIONS, "tracks": tracks}
 
 
 def stopped_return(opens, highs, closes, stop: float | None) -> float:

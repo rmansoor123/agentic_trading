@@ -18,16 +18,19 @@ def _bars(open_, close, high=None, days=DAYS):
 
 def test_a_list_is_logged_once_and_only_before_it_trades():
     before = dt.datetime(2026, 12, 28, 14, 29, tzinfo=UTC)                    # 9:29 in New York
-    log = P.record(EMPTY, FOCUS, before, "2026-12-28")
+    log = P.record(EMPTY, "strongest", FOCUS, before, "2026-12-28")
     assert log["ticker"].tolist() == ["A", "B", "C"]
+    both = P.record(log, "bigger", FOCUS, before, "2026-12-28")
+    assert both.groupby("track").size().to_dict() == {"strongest": 3, "bigger": 3}
+    assert P.load(log.drop(columns="track")).equals(log)
     changed = {**FOCUS, "leads": FOCUS["leads"][:1]}
-    assert P.record(log, changed, before, "2026-12-28") is log
-    assert P.record(EMPTY, FOCUS, before + dt.timedelta(minutes=1), "2026-12-28").empty
-    assert P.record(EMPTY, {**FOCUS, "as_of": "2026-12-23"}, before - dt.timedelta(days=5), "2026-12-24").empty
+    assert P.record(log, "strongest", changed, before, "2026-12-28") is log
+    assert P.record(EMPTY, "strongest", FOCUS, before + dt.timedelta(minutes=1), "2026-12-28").empty
+    assert P.record(EMPTY, "strongest", {**FOCUS, "as_of": "2026-12-23"}, before - dt.timedelta(days=5), "2026-12-24").empty
 
 
 def test_results_follow_the_frozen_rule():
-    log = P.record(EMPTY, FOCUS, dt.datetime(2026, 12, 26, tzinfo=UTC), "2026-12-28")
+    log = P.record(EMPTY, "strongest", FOCUS, dt.datetime(2026, 12, 26, tzinfo=UTC), "2026-12-28")
     spy = _bars(100.0, [100, 100, 101, 101, 101, 102, 150])
     bars = {"A": _bars(10.0, [10, 9, 9, 9, 9, 8, 50], [10, 10, 14, 9, 9, 9, 60]), "B": _bars(10.0, [10] * 7, days=DAYS[:1])}
     a, b, c = P.trades(log, bars, spy)
@@ -42,10 +45,12 @@ def test_results_follow_the_frozen_rule():
 
 
 def test_totals_keep_open_trades_apart_and_follow_the_shortable_marks():
-    base = {"as_of": "2026-12-24", "rank": 1, "vs_spy": 0.0}
+    base = {"track": "strongest", "as_of": "2026-12-24", "rank": 1, "vs_spy": 0.0}
     rows = [{**base, "ticker": "A", "status": "closed", "ret": 0.2}, {**base, "ticker": "B", "status": "closed", "ret": -0.5},
             {**base, "ticker": "C", "status": "open", "ret": 0.1}]
     v = P.view(rows, {"2026-12-24|A": True, "2026-12-24|B": False})
+    v, other = v["tracks"]
+    assert other["totals"]["closed"] == 0 and other["trades"] == []
     t = v["totals"]
     assert (t["closed"], t["dollars"], t["worst"], t["win"], t["open_dollars"]) == (2, pytest.approx(-300), -0.5, 0.5, pytest.approx(100))
     assert v["shortable"]["checked"] == 2 and v["shortable"]["totals"]["dollars"] == pytest.approx(200)
@@ -57,3 +62,12 @@ def test_a_stop_fills_at_its_price_or_at_a_worse_open():
     assert P.stopped_return(o, h, c, 0.10) == pytest.approx(-0.1)
     assert P.stopped_return(o, h, c, 0.30) == pytest.approx(-0.4)                # gapped past 13, filled at 14
     assert P.stopped_return(o, h, c, 0.60) == pytest.approx(0.1)
+
+
+def test_bigger_names_are_scored_among_all_and_picked_among_the_liquid():
+    n = 60
+    p = pd.DataFrame({"date": "2026-12-24", "ticker": [f"T{i:02d}" for i in range(n)], "sector": [f"S{i % 30}" for i in range(n)],
+                      "ret_5d": [i / n for i in range(n)], "dollar_volume": [5e6 if i % 2 else 5e7 for i in range(n)]})
+    from barstore.lab.catalog import full_registry
+    x = P.bigger(p, [full_registry().get("reversal_5d")])
+    assert x["ticker"].tolist() == [f"T{i:02d}" for i in range(58, 38, -2)]

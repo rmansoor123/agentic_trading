@@ -62,6 +62,7 @@ function Row({ t, save }: { t: PracticeTrade; save: (t: PracticeTrade, v: boolea
 
 export default function Practice() {
   const { data, loading, error, reload } = useAsync(() => api.practice(), [])
+  const [pick, setPick] = useState('strongest')
   const [problem, setProblem] = useState<string | null>(null)
   async function save(t: PracticeTrade, v: boolean | null) {
     setProblem(null)
@@ -72,28 +73,40 @@ export default function Practice() {
       setProblem((e as Error).message)
     }
   }
-  const lists = [...new Set(data?.trades?.map((t) => t.as_of) ?? [])]
+  const t = data?.tracks?.find((x) => x.key === pick) ?? data?.tracks?.[0]
+  const lists = [...new Set(t?.trades.map((x) => x.as_of) ?? [])]
   return (
     <div>
-      <PageHeader title="Practice trades" subtitle="Every name on Today's list, shorted at the next open and closed after 5 sessions. No real money.">
-        {data?.available && <Badge tone="gray">List {data.lists} of {data.lists_needed}</Badge>}
+      <PageHeader title="Practice trades" subtitle="Every name on the list, shorted at the next open and closed after 5 sessions. No real money.">
+        {data?.available && t && <Badge tone="gray">List {t.lists} of {data.lists_needed}</Badge>}
       </PageHeader>
       {loading && !data && <Spinner />}
       {error && <ErrorBanner message={String(error)} />}
       {problem && <div className="mb-4"><ErrorBanner message={problem} /></div>}
       {data && !data.available && <Empty message="The log starts with the next evening run." />}
-      {data?.available && (
+      {data?.available && t && (
         <>
+          <div className="mb-4 flex gap-2">
+            {data.tracks.map((x) => (
+              <button key={x.key} type="button" aria-pressed={x.key === t.key} onClick={() => setPick(x.key)}
+                className={`rounded-lg border px-3 py-1.5 text-sm font-medium ${x.key === t.key ? 'border-indigo-600 bg-indigo-50 text-indigo-700' : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'}`}>{x.label}</button>
+            ))}
+          </div>
+          <div role="note" className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <span className="font-semibold">{t.rule}. </span>
+            Replayed over 13 years: {signedPct(t.past.vs_spy)} against the S&amp;P per list, {Math.round(t.past.win * 100)}% of trades gained.
+            The worst trade lost {Math.round(-t.past.worst * 100)}% and the worst list {Math.round(-t.past.worst_list * 100)}%, because a stock you short can rise without limit.
+          </div>
           <Card className="mb-5 p-5">
             <h2 className="text-sm font-semibold text-gray-900">All practice trades</h2>
-            <Totals t={data.totals} stake={data.stake} />
+            <Totals t={t.totals} stake={data.stake} />
           </Card>
           <Card className="mb-5 p-5">
             <h2 className="text-sm font-semibold text-gray-900">Only the ones you could really short</h2>
-            {data.shortable.checked === 0
+            {t.shortable.checked === 0
               ? <p className="mt-2 text-sm text-gray-600">Look each name up at your broker and mark Yes or No below. A result you could not have traded does not count.</p>
-              : <><p className="mt-1 text-sm text-gray-600">{data.shortable.yes} of {data.shortable.checked} names you checked can be shorted.</p>
-                {data.shortable.yes > 0 && <Totals t={data.shortable.totals} stake={data.stake} />}</>}
+              : <><p className="mt-1 text-sm text-gray-600">{t.shortable.yes} of {t.shortable.checked} names you checked can be shorted.</p>
+                {t.shortable.yes > 0 && <Totals t={t.shortable.totals} stake={data.stake} />}</>}
           </Card>
           {lists.map((d) => (
             <Card key={d} className="mb-5 overflow-x-auto">
@@ -107,7 +120,7 @@ export default function Practice() {
                     <th className="px-2 text-right font-medium">Worst point</th><th className="pl-4 pr-5 text-left font-medium">Can you short it?</th>
                   </tr>
                 </thead>
-                <tbody>{data.trades.filter((t) => t.as_of === d).map((t) => <Row key={t.ticker} t={t} save={save} />)}</tbody>
+                <tbody>{t.trades.filter((x) => x.as_of === d).map((x) => <Row key={x.ticker} t={x} save={save} />)}</tbody>
               </table>
             </Card>
           ))}

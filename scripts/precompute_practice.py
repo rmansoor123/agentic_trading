@@ -31,10 +31,15 @@ def next_session(as_of: str) -> str:
 def run(data_dir: str, now: dt.datetime | None = None) -> list[dict]:
     now = now or dt.datetime.now(dt.timezone.utc)
     path = os.path.join(data_dir, "practice_log.parquet")
-    log = pd.read_parquet(path) if os.path.exists(path) else pd.DataFrame(columns=P.COLUMNS)
-    with open(os.path.join(data_dir, "focus.json")) as f:
-        focus = json.load(f)
-    new = P.record(log, focus, now, next_session(focus["as_of"])) if focus.get("as_of") else log
+    log = P.load(pd.read_parquet(path)) if os.path.exists(path) else pd.DataFrame(columns=P.COLUMNS)
+    new = log
+    for track, name in (("strongest", "focus.json"), ("bigger", "practice_bigger.json")):
+        src = os.path.join(data_dir, name)
+        if os.path.exists(src):
+            with open(src) as f:
+                lst = json.load(f)
+            if lst.get("as_of"):
+                new = P.record(new, track, lst, now, next_session(lst["as_of"]))
     if len(new) > len(log):
         new.to_parquet(path + ".tmp", index=False)
         os.replace(path + ".tmp", path)

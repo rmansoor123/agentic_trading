@@ -477,9 +477,12 @@ export interface PracticeTrade {
   entry_date: string | null; entry: number | null; exit_date: string | null; last: number | null
   ret: number | null; vs_spy: number | null; worst: number | null; can_short: boolean | null
 }
+export interface PracticeTrack {
+  key: string; label: string; rule: string; past: { vs_spy: number; win: number; worst: number; worst_list: number }
+  lists: number; totals: PracticeTotals; shortable: { checked: number; yes: number; totals: PracticeTotals }; trades: PracticeTrade[]
+}
 export interface PracticeResponse {
-  available: boolean; updated: string; stake: number; hold: number; lists: number; lists_needed: number
-  totals: PracticeTotals; shortable: { checked: number; yes: number; totals: PracticeTotals }; trades: PracticeTrade[]
+  available: boolean; updated: string; stake: number; hold: number; lists_needed: number; tracks: PracticeTrack[]
 }
 export interface FocusSummary {
   n: number; lists: number; lists_won?: number; ret?: number; vs_spy?: number; vs_spy_median?: number
