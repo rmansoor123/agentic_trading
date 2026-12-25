@@ -120,7 +120,7 @@ def main() -> int:
     for n, x in r["patterns"].items():
         print(f"{n:22s} n {x['events']:6d} | run {x['run']['rate']:.1%} ({x['run']['extra']:+.1%} vs peers, t {x['run']['t']:.1f}) "
               f"crash {x['crash']['rate']:.1%} ({x['crash']['extra']:+.1%}, t {x['crash']['t']:.1f}) | "
-              + " | ".join(f"{h}d {x[f'ret_{h}']['vs_peers']:+.2%} t {x[f'ret_{h}']['t']:.1f} {x[f'ret_{h}']['positive_periods']}/{x[f'ret_{h}']['periods']} "
+              + " | ".join(f"{h}d {x[f'ret_{h}']['vs_peers']:+.2%} t {x[f'ret_{h}']['t']:.1f} {x[f'ret_{h}']['positive_periods']}/{len(x[f'ret_{h}']['periods'])} "
                            f"SPY {x[f'ret_{h}']['vs_spy']:+.2%}" for h in R.HORIZONS)
               + f" | {'SPOTS ' if x['spots_runs'] else ''}{'BUY' if x['worth_buying'] else ''} | now {len(x['today'])}: {x['today'][:12]}")
     return 0

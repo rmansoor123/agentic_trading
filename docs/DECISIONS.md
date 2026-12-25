@@ -1413,3 +1413,27 @@ dash). Copies of the old files: data/backup-2026-12-24-splits/.
 Guard: `update_daily.repair_split_bars` repeats the check for splits of the last 10 days on every
 update (one call per split). It takes the vendor's rows only when they fit the splits better, and a
 failure never stops the update.
+
+## 2026-12-25 — Spotting a stock about to run: only "already running" helps, and it is not a buy rule
+
+Pre-registered (specs/2026-12-25-runner-study-design.md, `scripts/run_runner_study.py`), 2013-2026,
+about 1,770 stocks a day, each pattern against equally jumpy stocks the same day. A run is a close
+20%+ above the next open within 21 sessions. The average stock runs 6.8% of the time.
+
+| Pattern | Runs (vs peers) | Crashes (vs peers) | 21-day return vs peers (t) |
+|---|---|---|---|
+| Coiled near the high | 4.3% (+0.4) | 2.7% (-0.3) | +0.13% (1.0) |
+| Quiet accumulation | 4.9% (+0.1) | 4.0% (+0.1) | -0.11% (-1.1) |
+| Strength before price | 6.8% (-1.8) | 6.0% (+0.2) | -0.49% (-1.5) |
+| Breakout on volume | 9.3% (+0.1) | 6.7% (-0.6) | +0.24% (1.0) |
+| Breakout from a coil | 7.8% (-0.7) | 5.6% (-1.5) | +0.51% (1.5) |
+| Power gap | 13.0% (-2.0) | 11.2% (-0.6) | -0.26% (-0.9) |
+| Earnings gap | 7.7% (-5.2) | 6.4% (-4.2) | -0.01% (0.0) |
+| Trend turn | 11.0% (+0.1) | 8.7% (-1.0) | -0.46% (-0.9) |
+| **Already running** (up 30%+ in 21 sessions, within 5% of the high) | **19.0% (+2.6, t 3.4)** | 13.9% (+0.6, t 0.8) | +0.80% (2.6), 5 of 5 periods |
+| Squeeze | 17.2% (+1.4, t 2.5) | 14.9% (+2.2, t 4.1) | -0.21% (-0.8) |
+
+Already running is the only pattern that spots runs. It is not worth buying by the bar: t 2.6, and
+-0.4 points a month in falling markets (+1.0 in rising ones); against SPY it adds 0.3 points a month.
+Breakouts on volume beat peers over 5 days in all five periods (+0.27%, t 2.7): also short of the bar.
+None of the three early patterns gave usable warning. Squeezes raise crashes more than runs.
