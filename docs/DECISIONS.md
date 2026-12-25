@@ -1424,3 +1424,25 @@ average stock. 2018-2026 is now a seen period: a later round needs a live record
 Data defects found: share counts are today's, so mis-sized companies need the trading filter in
 barstore.rk.pool; Berkshire Hathaway is missing; 219 of 1,048 recent stock splits do not line up
 with the price history (EMBJ, SPWR among live leads).
+
+## 2026-12-24 — RK indices, round two: size did the work, picking took some away
+
+Pre-registered (specs/2026-12-24-rk-indices-round-two-design.md): giants at market weight, worst 20%
+left out, lean to leaders; share counts by quarter, domestic companies only, Berkshire added. The
+rebuilt pool follows SPY (daily correlation 0.993). 14 candidates; chosen on 2008-2017: no lean, drop
+losers, free sectors (IR 0.12). Judged 2018 to 2026-12-24, SPY 13.8% a year:
+
+| Index | A year | Months ahead | Years ahead | IR SPY / OEF | Against the same number of largest companies |
+|---|---|---|---|---|---|
+| RK27 | 16.8% | 59% | 78% | 0.47 / 0.43 | -0.4 points (t -0.28) |
+| RK45 | 15.9% | 60% | 78% | 0.40 / 0.29 | -0.4 (t -0.37) |
+| RK99 | 14.7% | 56% | 67% | 0.23 / -0.08 | -0.7 (t -0.85) |
+| RK198 | 14.1% | 58% | 56% | 0.12 / -0.29 | -0.7 (t -0.94) |
+| RK279 | 14.0% | 56% | 56% | 0.10 / -0.30 | -0.6 (t -0.80) |
+
+All five fail. No candidate at any size beat its no-picking control with t >= 2 (best t 0.31).
+
+The controls did better: simply the 27 largest companies at market weight made 17.2% a year since
+2018 (61% of months, 78% of years, IR 0.60 and 0.66 against OEF). But in 2008-2017 the same list made
+8.5% against SPY's 8.6% (48% of months, half the years). That is the giants' era, not a skill, and
+the controls were not eligible. Only a live record can say whether it continues.
