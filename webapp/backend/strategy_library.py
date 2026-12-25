@@ -26,7 +26,7 @@ _GROUPS: list[tuple[str, list[tuple]]] = [
         ("Lottery stocks", "Buyers overpay for stocks with occasional huge up days.", "Quant equity funds (short side)", "Days to a month", "Bali, Cakici & Whitelaw 2011", "passed", "Shorting them passes at 2 days, and at 5 for the skew version."),
         ("Long-term reversal", "Losers of the past 3–5 years beat past winners.", "Deep-value investors", "1–5 years", "De Bondt & Thaler 1985", "can_test", "Daily prices are enough."),
         ("Oversold bounce (RSI)", "Buy a sharp dip in a stock showing extreme weakness.", "Swing traders", "1–5 days", "Connors & Alvarez 2009", "failed", "RSI does not pass in the lab, and our oversold-bounce setup has been flat."),
-        ("Bollinger-band reversion", "Trade back to the average after a stretch outside the bands.", "Retail and swing traders", "Days", "Bollinger 2001", "mixed", "Not tested as a rule by itself. Closely related reversal signals pass on the short side only."),
+        ("Bollinger-band reversion", "Trade back to the average after a stretch outside the bands.", "Retail and swing traders", "Days", "Bollinger 2001", "can_test", "Not tested as a rule by itself. Closely related reversal signals pass on the short side only."),
     ]),
     ("Trend and momentum", [
         ("12-month momentum", "Winners of the past year keep winning.", "AQR and most quant equity funds", "1–12 months", "Jegadeesh & Titman 1993", "failed", "No pass at any hold (best t 1.5)."),
