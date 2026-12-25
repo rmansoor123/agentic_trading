@@ -169,3 +169,55 @@ def test_without_refetch_an_up_to_date_store_fetches_nothing(tmp_path):
     update_daily.update_to_current_bulk(store, BulkAdapter(), end="2020-01-07", vendor="eodhd")
     assert update_daily.update_to_current_bulk(store, BulkAdapter(), end="2020-01-07",
                                                vendor="eodhd") == 0
+
+
+class _SplitHistory(DataSourceAdapter):
+    """The vendor's per-ticker history; `fetched` records what was asked for."""
+    def __init__(self, closes):
+        self.closes, self.fetched = closes, []
+
+    def fetch_eod(self, symbol, start, end):
+        self.fetched.append(symbol)
+        return pd.DataFrame([{"date": d, "open": c, "high": c, "low": c, "close": c, "volume": 4000}
+                             for d, c in self.closes.items() if start <= d <= end], columns=BARCOLS)
+
+    def fetch_corporate_actions(self, symbol):
+        return pd.DataFrame()
+
+    def fetch_snapshot(self, symbols):
+        return {}
+
+    def fetch_metadata(self, symbol):
+        return {}
+
+
+def _split_store(tmp_path, friday):
+    store = BarStore(str(tmp_path))
+    store.write_bars(_bars([("EMB", "2026-11-12", 79), ("EMB", "2026-11-13", friday), ("EMB", "2026-11-16", 19),
+                            ("EMB", "2026-11-17", 19), ("OTH", "2026-11-13", 5), ("OTH", "2026-11-16", 50)]))
+    store.write_corporate_actions(pd.DataFrame([{"ticker": "EMB", "ex_date": "2026-11-16", "type": "split",
+                                                 "value": 4.0}]))
+    return store
+
+
+def test_a_bar_mangled_by_a_split_is_corrected(tmp_path):
+    store = _split_store(tmp_path, friday=315)
+    vendor = _SplitHistory({"2026-11-12": 79, "2026-11-13": 78.7, "2026-11-16": 19, "2026-11-17": 19})
+    assert update_daily.repair_split_bars(store, vendor, "2026-11-17") == ["EMB"]
+    b = BarStore(str(tmp_path))._read_table("bars")
+    assert b[(b.ticker == "EMB") & (b.date == "2026-11-13")][["close", "volume"]].values.tolist() == [[78.7, 4000]]
+    assert len(b) == 6 and vendor.fetched == ["EMB"]           # no split, not checked
+
+
+def test_a_worse_vendor_history_is_not_taken(tmp_path):
+    store = _split_store(tmp_path, friday=78.7)
+    vendor = _SplitHistory({"2026-11-12": 79, "2026-11-13": 315, "2026-11-16": 19, "2026-11-17": 19})
+    assert update_daily.repair_split_bars(store, vendor, "2026-11-17") == []
+    b = store._read_table("bars")
+    assert b[(b.ticker == "EMB") & (b.date == "2026-11-13")]["close"].item() == 78.7
+
+
+def test_old_splits_cost_no_calls(tmp_path):
+    vendor = _SplitHistory({})
+    assert update_daily.repair_split_bars(_split_store(tmp_path, 315), vendor, "2026-12-24") == []
+    assert vendor.fetched == []

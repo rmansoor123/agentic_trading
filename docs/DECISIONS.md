@@ -1396,3 +1396,20 @@ Upper vs lower half of the top 20, pooled shorts, 13 years: old score t -0.81, s
 data bonus t 2.99, strength alone t 7.30 (8.4 basis points a day). The bonus was dropped after
 seeing this. It is the history the signals were chosen on, so the live record decides: scores carry
 a version, and the page shows the two versions' records apart.
+
+## 2026-12-24 — Bars mangled around splits: 130 stocks corrected, and a guard
+
+Re-downloading a day on the morning of a split can return the day before it already multiplied or
+divided by the ratio (EMBJ, Nov 13: 314.92 for 78.73). It reads as a crash and put EMBJ, SPWR and FLD
+on short lists. About one in five recent splits was affected.
+
+One-time fix to the live store: against the vendor's per-ticker history, the day or days before the
+split were corrected for 59 stocks and the whole history replaced for 71 (Monster Beverage among
+them), only where that left fewer moves the recorded splits do not explain. 229 others differed but
+the vendor's version was no better, so they were left. 1,082 rows the vendor no longer publishes went
+with the replaced histories. Berkshire Hathaway B was added (ingest_missing.py skips symbols with a
+dash). Copies of the old files: data/backup-2026-12-24-splits/.
+
+Guard: `update_daily.repair_split_bars` repeats the check for splits of the last 10 days on every
+update (one call per split). It takes the vendor's rows only when they fit the splits better, and a
+failure never stops the update.

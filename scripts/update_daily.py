@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+import numpy as np
 import pandas as pd
 
 from barstore.adapters.eodhd import EODHDAdapter
@@ -243,6 +244,70 @@ def refresh_actions_bulk(store, adapter, start: str, end: str, *,
     return added
 
 
+_SPLIT_LOOKBACK = 10            # calendar days: the vendor corrects these within a few sessions
+_PRICE_COLUMNS = ["open", "high", "low", "close", "volume"]
+
+
+def _unexplained(bars: pd.DataFrame, splits: pd.DataFrame) -> float:
+    """Total size of the big one-day moves (log, beyond 35%) that recorded splits do not explain."""
+    x = bars[bars["close"] > 0].sort_values("date")
+    if len(x) < 2:
+        return 0.0
+    c, days = x["close"].to_numpy(float), x["date"].to_numpy()[1:]
+    r = np.log(c[1:] / c[:-1])
+    for ex, ratio in zip(splits["ex_date"], splits["value"]):
+        i = np.searchsorted(days, ex)
+        if i < len(days) and ratio > 0:
+            r[i] += np.log(ratio)
+    return float(np.clip(np.abs(r) - 0.35, 0, None).sum())
+
+
+def repair_split_bars(store, adapter, end: str, *, days: int = _SPLIT_LOOKBACK) -> list[str]:
+    """Correct bars around recent splits. Re-downloading a day on the morning of a split can
+    return the day BEFORE the split already multiplied or divided by the ratio (EMBJ, Nov 13
+    2026: 314.92 for 78.73), which reads as a crash and puts the stock on a lead list. The
+    vendor's per-ticker history is right within days, so compare the two and take the vendor's
+    rows only where that leaves less movement the splits do not explain. One call per split.
+    Returns the tickers repaired."""
+    actions = store._read_table("corporate_actions")
+    splits = actions[actions["type"] == "split"]
+    since = (pd.Timestamp(end) - pd.Timedelta(days=days)).strftime("%Y-%m-%d")
+    recent = splits[(splits["ex_date"] >= since) & (splits["ex_date"] <= end)]
+    if recent.empty:
+        return []
+    start = (pd.Timestamp(since) - pd.Timedelta(days=days)).strftime("%Y-%m-%d")
+    bars = store._read_table("bars")
+    window = bars[bars["ticker"].isin(set(recent["ticker"])) & (bars["date"] >= start) & (bars["date"] <= end)]
+    fixes, repaired = [], []
+    for t, ours in window.groupby("ticker"):
+        try:
+            theirs = adapter.fetch_eod(t, start, end)
+        except Exception as e:                       # noqa: BLE001 — one ticker, keep going
+            log.warning("split check for %s failed: %s", t, type(e).__name__)
+            continue
+        if theirs is None or theirs.empty:
+            continue
+        m = ours[["date", "close"]].reset_index().merge(theirs, on="date", suffixes=("_ours", ""))
+        m = m[(m["close"] > 0) & ((m["close_ours"] / m["close"] - 1).abs() > 0.02)].set_index("index")
+        if m.empty:
+            continue
+        fixed = ours.copy()
+        fixed[_PRICE_COLUMNS] = fixed[_PRICE_COLUMNS].astype(float)
+        fixed.loc[m.index, _PRICE_COLUMNS] = m[_PRICE_COLUMNS].astype(float)
+        own = splits[splits["ticker"] == t]
+        if _unexplained(fixed, own) < _unexplained(ours, own) - 0.05:
+            fixes.append(fixed.loc[m.index, _PRICE_COLUMNS])
+            repaired.append(t)
+    if fixes:
+        bars = bars.copy()
+        new = pd.concat(fixes)
+        bars[_PRICE_COLUMNS] = bars[_PRICE_COLUMNS].astype(float)
+        bars.loc[new.index, _PRICE_COLUMNS] = new
+        store.write_bars(bars)
+        log.info("corrected bars around a split: %s", ", ".join(repaired))
+    return repaired
+
+
 def main() -> int:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
@@ -260,9 +325,14 @@ def main() -> int:
     def prog(day, cnt):
         log.info("bulk day %s: %d universe bars", day, cnt)
 
-    updated = update_to_current_bulk(store, EODHDAdapter(api_token=token), end,
+    adapter = EODHDAdapter(api_token=token)
+    updated = update_to_current_bulk(store, adapter, end,
                                      vendor=cfg.vendor, on_progress=prog,
                                      refetch_last=refetch)
+    try:
+        repair_split_bars(store, adapter, end)
+    except Exception as e:                           # noqa: BLE001 — a check, never fails the update
+        log.warning("split check failed: %s", type(e).__name__)
     log.info("DONE. %d tickers updated to %s", updated, end)
     return 0
 
