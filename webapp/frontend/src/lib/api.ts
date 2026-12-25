@@ -443,6 +443,16 @@ export interface FocusLead {
   strength: number | null; close: number; stop: number; target: number; dollar_volume: number | null
   why: string[]; also: number[]; report_date: string | null; chart: number[]
 }
+export interface Headline { date: string; title: string; link: string; takeover: boolean }
+export interface RunningStock {
+  ticker: string; name: string; industry: string | null; market_cap: number | null
+  gain: number; from_high: number; days: number; last: number; chart: number[]
+  headline: Headline | null; short_list: boolean
+}
+export interface RunningResponse {
+  available: boolean; as_of: string; count: number; odds: { run: number; run_peers: number; crash: number }
+  themes: { theme: string; stocks: RunningStock[] }[]; list_headlines: Record<string, Headline>
+}
 export interface FocusSummary {
   n: number; lists: number; lists_won?: number; ret?: number; vs_spy?: number; vs_spy_median?: number
   win?: number; beat?: number; worst?: number; first?: string; last?: string
@@ -719,6 +729,7 @@ export const api = {
     get<{ buckets: PlaybookBucket[] }>(`/playbook/buckets${qs({ side, universe })}`),
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
   focus: () => get<FocusResponse>('/focus'),
+  running: () => get<RunningResponse>('/watchlist/running'),
   briefing: () => get<BriefingResponse>('/briefing'),
   jobs: () => get<JobsResponse>('/jobs'),
   optionsStatus: () => get<OptionsStatus>('/options/status'),

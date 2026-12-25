@@ -20,7 +20,7 @@ from barstore import focus                                       # noqa: E402
 from barstore.store.barstore import BarStore                     # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_TAIL = re.compile(r"\s*-?\s*(class [a-z]|common (stock|shares?)|ordinary shares?|american depositary).*$", re.I)
+_TAIL = re.compile(r"\s*-?\s*(class [a-z]|common (stock|shares?)|ordinary shares?|american depositary).*$|\s+c$", re.I)
 
 
 def run(data_dir: str) -> dict:

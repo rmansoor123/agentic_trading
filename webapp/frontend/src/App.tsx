@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import Layout from './components/Layout'
 import Focus from './pages/Focus'
+import Running from './pages/Running'
 import Screener from './pages/Screener'
 import Analyze from './pages/Analyze'
 import Horizons from './pages/Horizons'
@@ -22,6 +23,7 @@ export default function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<Focus />} />
+          <Route path="running" element={<Running />} />
           <Route path="screener" element={<Screener />} />
           <Route path="ideas" element={<Ideas />} />
           <Route path="market" element={<Market />} />

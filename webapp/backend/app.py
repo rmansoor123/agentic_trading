@@ -198,6 +198,15 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         """Ledger results by conviction tier and side (scored leads only)."""
         return playbook.track(since)
 
+    @app.get("/api/watchlist/running")
+    def running_watchlist():
+        """Stocks already running, by theme: a watchlist, not a signal (scripts/precompute_watchlist.py)."""
+        path = os.path.join(data_dir, "running.json")
+        if not os.path.exists(path):
+            return {"available": False}
+        with open(path) as f:
+            return {"available": True, **json.load(f)}
+
     @app.get("/api/focus")
     def focus_list():
         """The home page's one list and its record (scripts/precompute_focus.py)."""

@@ -1,3 +1,4 @@
+import html
 import logging
 
 import requests
@@ -233,6 +234,13 @@ class EODHDAdapter(DataSourceAdapter):
                              "eth_price": _num(q.get("ethPrice")),
                              "eth_time": float(eth_ms) / 1000 if eth_ms else float("nan")})
         return pd.DataFrame(rows, columns=["ticker", "last", "eth_price", "eth_time"])
+
+    def fetch_news(self, ticker: str, start: str, limit: int = 20) -> list[dict]:
+        """Articles naming `ticker` since `start`, newest first: date (UTC), title, link.
+        5 API calls a request."""
+        data = self._json("news", s=f"{ticker}.US", limit=limit, **{"from": start}) or []
+        return [{"date": str(a.get("date") or ""), "title": html.unescape(str(a.get("title") or "")),
+                 "link": str(a.get("link") or "")} for a in data if a.get("title")]
 
     def fetch_economic_events(self, start: str, end: str, country: str = "US") -> pd.DataFrame:
         """Scheduled and released economic events in [start, end] (one request): date

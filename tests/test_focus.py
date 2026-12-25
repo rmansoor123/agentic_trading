@@ -53,3 +53,10 @@ def test_reasons_are_in_plain_words():
     c = pd.DataFrame({"A": [10.0] * 11 + [13.0]})
     s = json.dumps([{"signal": "earnings_surprise", "percentile": 0.03}, {"signal": "mfi_reversal", "percentile": 0.6}])
     assert focus.reasons("A", c, s) == ["up 30% in 1 session", "up 30% in 5 sessions", "weak earnings against estimates"]
+
+
+def test_company_names_lose_the_share_class_and_nothing_else():
+    from precompute_focus import _TAIL
+    names = {"Cloudflare Inc": "Cloudflare Inc", "Widepoint C": "Widepoint", "Fold Holdings, Inc. - Class A Common Stock": "Fold Holdings, Inc.",
+             "Radware Ltd. - Ordinary Shares": "Radware Ltd."}
+    assert {k: _TAIL.sub("", k).strip(" ,-") for k in names} == names

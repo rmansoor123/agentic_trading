@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom'
-import { api, type FocusLead, type FocusResponse } from '../lib/api'
+import { api, type FocusLead, type FocusResponse, type Headline } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { usd, signedPct, mktcap } from '../lib/format'
 import { Card, PageHeader, Badge, Spinner, ErrorBanner, Empty } from '../components/ui'
+import { News, Spark } from '../components/StockBits'
 
 const LISTS: Record<number, string> = { 2: '1–3 day', 4: '10–30 day' }
 
@@ -11,21 +12,7 @@ function day(d: string | null | undefined): string {
   return new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 }
 
-function Spark({ values }: { values: number[] }) {
-  if (values.length < 2) return null
-  const lo = Math.min(...values)
-  const span = Math.max(...values) - lo || 1
-  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 88 + 2},${26 - ((v - lo) / span) * 24}`)
-  const [x, y] = pts[pts.length - 1].split(',')
-  return (
-    <svg width="92" height="28" role="img" aria-label="Price over the last 30 sessions">
-      <polyline points={pts.join(' ')} fill="none" stroke="#6b7280" strokeWidth="1.5" strokeLinejoin="round" />
-      <circle cx={x} cy={y} r="2.5" fill="#dc2626" />
-    </svg>
-  )
-}
-
-function Row({ l }: { l: FocusLead }) {
+function Row({ l, news }: { l: FocusLead; news?: Headline }) {
   return (
     <tr className="border-t border-gray-100 align-top">
       <td className="tnum py-3 pl-5 pr-2 text-sm text-gray-400">{l.rank}</td>
@@ -37,6 +24,7 @@ function Row({ l }: { l: FocusLead }) {
       <td className="px-2 py-3"><Spark values={l.chart} /></td>
       <td className="px-2 py-3 text-sm text-gray-700">
         {l.why.join(' · ')}
+        {news && <News h={news} />}
         <div className="mt-1 flex flex-wrap gap-1.5">
           {l.report_date && <Badge tone="amber">reports {day(l.report_date)}</Badge>}
           {l.also.map((b) => <Badge key={b}>also on the {LISTS[b] ?? b} list</Badge>)}
@@ -99,6 +87,7 @@ function Record({ f }: { f: FocusResponse }) {
 
 export default function Focus() {
   const { data, loading, error } = useAsync(() => api.focus(), [])
+  const news = useAsync(() => api.running(), [])
   return (
     <div>
       <PageHeader title="Today's list" subtitle={data?.available && data.as_of
@@ -122,7 +111,7 @@ export default function Focus() {
                     <th className="pl-2 pr-5 text-right font-medium">Target</th>
                   </tr>
                 </thead>
-                <tbody>{data.leads.map((l) => <Row key={l.ticker} l={l} />)}</tbody>
+                <tbody>{data.leads.map((l) => <Row key={l.ticker} l={l} news={news.data?.available ? news.data.list_headlines[l.ticker] : undefined} />)}</tbody>
               </table>
             )}
           </Card>

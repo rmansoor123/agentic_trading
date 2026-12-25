@@ -43,6 +43,9 @@ fi
 # a failure never fails the pipeline.
 .venv/bin/python scripts/precompute_book.py       >> "$LOG" 2>&1 \
   || echo "WARNING: Daily Book build failed (probation tracker; next run retries)" >> "$LOG"
+# stocks already running (watchlist, not a signal) and headlines for them and the one list
+.venv/bin/python scripts/precompute_watchlist.py  >> "$LOG" 2>&1 \
+  || echo "WARNING: running watchlist failed (page keeps the previous one)" >> "$LOG"
 # coverage guardrail: alert (non-fatal) if the store falls behind the authoritative
 # symbol list, so a gap like the RBLX/SNOW miss can never sit silent again.
 # threshold 300 reflects ~227 closed-end funds/preferreds in the CEF/preferred tail
