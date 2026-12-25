@@ -18,3 +18,12 @@ Buy at the open after the signal day, hold 5, 21 and 63 sessions.
 60-session volatility). **Pass** = lab bar (t >= 3, 4 of 5 periods, up and down markets) against BOTH SPY and
 the average stock: a buy that only beats a weak average is not worth making. Prices that a misdated
 split or an untraded bar made up are dropped (move day to exit). 18 cells; t of 2 to 3 is only a hint.
+
+## Follow-up, written after the first run (weaker evidence)
+
+No buy passed. *Fallen leaders* went strongly the other way: 10%+ drops from within 10% of the
+52-week high kept falling at 5, 21 and 63 sessions, 0 of 5 periods positive. Checked as a SHORT, from the next open:
+with and without earnings, $20M+ a day, each year, the worst trades, limits of 5% and 15% instead of 10% from
+the high, drops of 15%+, and whether it wins on the same days as the one-list shorts. It is worth practising
+only if the $20M+ version passes the lab bar against SPY and the average stock at 21 sessions, is ahead of SPY in
+at least 10 of 13 years, and neighbouring limits agree. Insiders: how much comes from 2020.
