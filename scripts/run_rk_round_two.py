@@ -38,7 +38,9 @@ def load(data_dir: str, cache: str | None):
     store = BarStore(data_dir)
     secs = store._read_table("securities").drop_duplicates("ticker")
     history = pd.read_parquet(os.path.join(data_dir, "rk", "share_history.parquet"))
-    homes = pd.read_parquet(os.path.join(data_dir, "rk", "homes.parquet")).set_index("ticker")["home"]
+    homes = pd.read_parquet(os.path.join(data_dir, "rk", "homes.parquet")).set_index("ticker")
+    domestic = homes.index[homes["home"].str.startswith("Domestic")
+                           | ((homes["home"] == "") & (homes["country"] == "United States"))]
     today = secs.set_index("ticker")["shares_outstanding"]
     files = {k: os.path.join(cache, f"rk2_{k}.parquet") for k in (*FIELDS, "bench")} if cache else {}
     if files and all(os.path.exists(f) for f in files.values()):
@@ -50,7 +52,7 @@ def load(data_dir: str, cache: str | None):
         cov = sessions.session_coverage(raw)
         days = sorted(cov[cov >= sessions.MIN_COVERAGE].index)
         c = secs[(secs["type"] == "common") & P.is_common(secs["name"])
-                 & secs["ticker"].isin(homes[homes.str.startswith("Domestic")].index)]
+                 & secs["ticker"].isin(domestic)]
         most = history.groupby("ticker")["shares"].max().combine(today, max)
         top = raw.groupby("ticker")["close"].max()
         names = [t for t in c["ticker"] if t in top.index and top[t] * most.get(t, 0) >= P.MIN_CAP]

@@ -41,11 +41,12 @@ def fetch(adapter, ticker: str):
             err = type(e).__name__
     else:
         return ticker, None, err
-    g, o = d.get("General") or {}, d.get("outstandingShares") or {}
-    q = o.get("quarterly") or {}
-    q = q.values() if isinstance(q, dict) else q
+    def table(x):                                    # the vendor writes "NA" for a missing section
+        return x if isinstance(x, dict) else {}
+    d = table(d)
+    g, q = table(d.get("General")), table(table(d.get("outstandingShares")).get("quarterly")).values()
     rows = [(ticker, x["dateFormatted"], float(x["shares"])) for x in q if x.get("shares")]
-    return ticker, rows, (ticker, g.get("HomeCategory") or "", (g.get("AddressData") or {}).get("Country") or "")
+    return ticker, rows, (ticker, g.get("HomeCategory") or "", table(g.get("AddressData")).get("Country") or "")
 
 
 def main() -> int:

@@ -7,7 +7,8 @@ if any, is steadier.
 ## Better data
 * Share counts by quarter from the vendor, on today's split basis, used 60 days after the quarter
   ends (middle of the last three quarters). Round one used today's count for every year.
-* S&P-like pool: only companies the vendor marks as domestic (no ADRs, no Canadian primary listings).
+* S&P-like pool: only companies the vendor marks as domestic (no ADRs, no Canadian primary listings). Where the vendor leaves
+  that blank (424 of 2,348), a United States address counts as domestic.
 * Berkshire Hathaway B added to the database; 130 stocks' misaligned split prices corrected.
 Everything else about the pool is round one's.
 
