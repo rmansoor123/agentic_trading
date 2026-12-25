@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 
 from barstore.lab.bad_prices import split_dates, why_bad
@@ -8,7 +9,7 @@ SPLIT = split_dates(pd.DataFrame({"ticker": ["A"], "type": ["split"], "ex_date":
 
 def test_a_late_recorded_split_is_caught_and_a_real_squeeze_is_not():
     o, c, v = [54, 1112, 54, 54], [54, 1076, 54, 54], [9, 9, 9, 9]
-    assert why_bad(D, o, c, v, SPLIT) == "split"
+    assert why_bad(D, o, c, v, SPLIT) == "split" == why_bad(np.array(D), o, c, v, SPLIT)
     assert why_bad(D, o, c, v, []) is None                                  # huge, but nothing says it is wrong
     assert why_bad(D, [54, 160, 150, 140], [54, 155, 150, 140], v, SPLIT) is None    # 3x next to a 1:20 split: not that split
     assert why_bad(D, o, c, [9, 0, 9, 9], []) == "no volume"

@@ -25,7 +25,7 @@ def why_bad(dates, opens, closes, volumes, splits: list[tuple[pd.Timestamp, floa
     o, c, v = (np.asarray(x, dtype=float) for x in (opens, closes, volumes))
     gap = o[1:] / c[:-1]
     for i in np.flatnonzero((gap >= GAP) | (gap <= 1 / GAP)):
-        day = pd.Timestamp(dates[i + 1])
+        day = pd.Timestamp(str(dates[i + 1]))
         for d, ratio in splits:
             if abs((d - day).days) <= NEAR_DAYS and (1 / FIT <= gap[i] * ratio <= FIT or 1 / FIT <= gap[i] / ratio <= FIT):
                 return "split"
