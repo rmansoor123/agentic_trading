@@ -17,6 +17,7 @@ import numpy as np                                                # noqa: E402
 import pandas as pd                                               # noqa: E402
 
 from barstore import sessions                                    # noqa: E402
+from barstore.lab import bad_prices as B                       # noqa: E402
 from barstore.lab.panel import load_adjusted_bars, load_benchmark, market_regime  # noqa: E402
 from barstore.lab.verdict import judge                           # noqa: E402
 from barstore.movers import earnings_sessions                    # noqa: E402
@@ -53,6 +54,18 @@ def main() -> int:
     cols = big.columns.to_numpy()
     m = pd.DataFrame({"date": np.array(days)[r], "ticker": cols[c], "ret": ret.to_numpy()[r, c]})
     m["reported"] = [k in rep for k in zip(m["ticker"], m["date"])]
+    splits = B.split_dates(store._read_table("corporate_actions"))
+    O, C, V = (W[k].to_numpy() for k in ("open", "close", "volume"))
+    bad = []
+    for i, j in zip(r, c):                            # the move itself and the 21 sessions after it
+        k = slice(max(i - 1, 0), i + 22)
+        o_, c_, v_, d_ = O[k, j], C[k, j], V[k, j], np.array(days)[k]
+        have = ~np.isnan(o_) & ~np.isnan(c_)
+        bad.append(B.why_bad(d_[have], o_[have], c_[have], v_[have], splits.get(cols[j], [])))
+    m["bad"] = bad
+    print("dropped for bad prices:", m["bad"].value_counts().to_dict(), "of", len(m))
+    keep = m["bad"].isna().to_numpy()
+    m, r, c = m[keep].reset_index(drop=True), r[keep], c[keep]
     m["panic"] = m["date"].map(spy_day <= -0.02)
     for h in (5, 21):
         f = (W["close"].shift(-h) / W["open"].shift(-1) - 1).where(ok)
@@ -95,6 +108,16 @@ def main() -> int:
                 print("    years vs SPY", cell["years_vs_spy"])
     with open(os.path.join(data_dir, "lab", "runs", f"{days[-1]}_overreaction_checks.json"), "w") as f:
         json.dump(out, f, indent=1)
+    f = (W["close"].shift(-5) / W["open"].shift(-1) - 1).where(ok)
+    f = f.clip(f.quantile(.01, axis=1), f.quantile(.99, axis=1), axis=0)
+    F, at, col = f.to_numpy(), {d: i for i, d in enumerate(days)}, {t: i for i, t in enumerate(cols)}
+    timed = earnings_sessions(pd.read_parquet(os.path.join(data_dir, "earnings.parquet")).dropna(subset=["timing"]), days)
+    e = pd.DataFrame([(days[at[d] - 6], F[at[d] - 6, col[t]]) for t, d in timed if t in col and at[d] >= 6], columns=["date", "raw"]).dropna()
+    e["spy"] = e["raw"] - e["date"].map(b["close"].shift(-5) / b["open"].shift(-1) - 1)
+    for k in ("raw", "spy"):
+        d = e.groupby("date")[k].mean().sort_index()
+        v = judge(d, 5, regime)
+        print(f"before earnings, {k}: per event {e[k].mean():+.2%}, day {d.mean():+.2%} t {v.t:.1f} {v.positive_periods}/5 up {v.up_mean:+.2%} down {v.down_mean:+.2%} n {len(e)}")
     print(f"done ({time.time() - t0:.0f}s)")
     return 0
 

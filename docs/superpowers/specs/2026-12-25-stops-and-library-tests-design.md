@@ -28,3 +28,9 @@ Index and ETFs, compared with simply holding, whole history available, t >= 3 an
   risk (Sharpe) in both halves as well, since the claim is less risk rather than more return.
 
 Nine questions with several cells: one lucky pass at t 2 is expected, at t 3 it is not.
+
+**Correction after the first stop run.** Its worst trade (-1,995%) was AIFU, whose 1-for-20 reverse split
+was recorded a day late. Trades whose overnight gap matches a split recorded within a week, or sits on
+a bar with no volume, are now dropped from every variant (`barstore/lab/bad_prices.py`). Large moves
+with no such evidence stay. The bar and the variants are unchanged. The same filter is applied to the
+overreaction checks, and the pre-earnings test is also shown against SPY.

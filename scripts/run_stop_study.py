@@ -17,6 +17,7 @@ import numpy as np                                                # noqa: E402
 import pandas as pd                                               # noqa: E402
 
 from barstore import sessions                                    # noqa: E402
+from barstore.lab import bad_prices as B                       # noqa: E402
 from barstore.lab.catalog import full_registry                   # noqa: E402
 from barstore.lab.event_signals import load_event_tables         # noqa: E402
 from barstore.lab.increment import side_score, top_n             # noqa: E402
@@ -62,12 +63,22 @@ def main() -> int:
     del bars
     pos = {d: i for i, d in enumerate(days)}
     out: dict = {"end": days[-1]}
+    splits = B.split_dates(store._read_table("corporate_actions"))
     dv = np.exp(p["log_dollar_volume"].astype("float64"))
     for size in SIZES:
         q = p[dv >= size]
         g = q.loc[top_n(q, score[q.index], q["sector"])]
         g = g.assign(score=score[g.index]).sort_values(["date", "score"], ascending=[True, False]).groupby("date").head(TOP)
         g = g.dropna(subset=["fwd_5d"])
+        bad = []
+        for t, d in zip(g["ticker"], g["date"]):
+            b = by_ticker[t].reindex(days[pos[d]:pos[d] + 1 + HOLD]).dropna(subset=["open", "close"])
+            bad.append(B.why_bad(b.index, b["open"], b["close"], b["volume"], splits.get(t, [])))
+        g["bad"] = bad
+        g[["date", "ticker", "score", "fwd_5d", "bad"]].to_parquet(os.path.join(data_dir, "lab", "runs", f"{days[-1]}_one_list_picks_{int(size / 1e6)}.parquet"), index=False)
+        dropped = g["bad"].value_counts().to_dict()
+        print(f"dropped for bad prices: {dropped} of {len(g):,}")
+        g = g[g["bad"].isna()]
         res = {"none": [], **{str(s): [] for s in STOPS}}
         for t, d in zip(g["ticker"], g["date"]):
             hold = days[pos[d] + 1:pos[d] + 1 + HOLD]
@@ -76,7 +87,7 @@ def main() -> int:
             for k in res:
                 res[k].append(np.nan if not len(o) else stopped_return(o, h, c, None if k == "none" else float(k)))
         avg = g.groupby("date")["mkt_5"].first().astype("float64")
-        block = {"picks": int(len(g))}
+        block = {"picks": int(len(g)), "dropped": dropped}
         for k, r in res.items():
             r = pd.Series(r, index=g.index)
             lst = r.groupby(g["date"]).mean()
