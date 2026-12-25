@@ -97,12 +97,12 @@ def judge_all(data_dir: str, out_dir: str) -> dict:
     out = {"end": end, "pooled": {}, "lists": {}}
 
     def both(g: pd.DataFrame, side: str, h: int) -> dict:
-        r = {p: C.name_verdict(g[p], h, regime) for p in ("whole", *C.NAME_PARTS)}
+        r = {p: C.name_verdict(g[p], h, regime) for p in (*C.ORDERINGS, *C.NAME_PARTS)}
         r["market_fit"] = C.day_type_verdict(g["level"].dropna(), above if side == "long" else ~above, h)
         return r
 
     for side, g in d.groupby("side"):
-        mean = g.groupby("date")[["whole", *C.NAME_PARTS, "level"]].mean()
+        mean = g.groupby("date")[[*C.ORDERINGS, *C.NAME_PARTS, "level"]].mean()
         out["pooled"][side] = both(mean, side, int(g["horizon"].max()))
     for (u, b, side), g in d.groupby(["universe", "bucket", "side"]):
         out["lists"][f"{u} b{b} {side}"] = both(g.set_index("date"), side, int(g["horizon"].iloc[0]))
@@ -127,7 +127,7 @@ def main() -> int:
         for k, v in {**{f"POOLED {s}": x for s, x in r["pooled"].items()}, **r["lists"]}.items():
             print(k)
             for part, x in v.items():
-                print(f"  {part:13s} {x['verdict']:12s} t {x.get('t', float('nan')):6.2f}  "
+                print(f"  {part:14s} {x['verdict']:12s} t {x.get('t', float('nan')):6.2f}  "
                       f"{x.get('bp_per_day', float('nan')):7.2f} bp/day  {x['dates']} dates")
     return 0
 

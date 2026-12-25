@@ -12,6 +12,7 @@ from barstore.lab.registry import Signal
 from barstore.lab.verdict import judge, pass_t
 
 NAME_PARTS = ("strength", "data_kinds", "insider", "fresh_report", "report_ahead", "calm", "liquidity")
+ORDERINGS = ("whole", "simple", "strength_order")       # upper vs lower half of the top 20
 MIN_SIDE = 5
 
 
@@ -62,6 +63,12 @@ def points(t: pd.DataFrame, score: pd.Series, dollar_volume: pd.Series) -> pd.Se
     return score.clip(0, 1) * 25 + agree.clip(upper=20) - conflict + fit
 
 
+def simple_points(t: pd.DataFrame, score: pd.Series) -> pd.Series:
+    """The new short score's points that differ between names on one list
+    (docs/superpowers/specs/2026-12-24-simple-score-design.md)."""
+    return score.clip(0, 1) * 25 + 3 * (t["n_kinds"] >= 2)
+
+
 def split_diff(ret: pd.Series, date: pd.Series, favoured: pd.Series) -> pd.Series:
     """Mean return of favoured minus other names per date, each with MIN_SIDE names or more."""
     ok = favoured.notna() & ret.notna()
@@ -72,7 +79,7 @@ def split_diff(ret: pd.Series, date: pd.Series, favoured: pd.Series) -> pd.Serie
 
 def list_series(panel: pd.DataFrame, signals: list[Signal], side: str, horizon: int,
                 ahead: pd.Series) -> pd.DataFrame:
-    """One list's daily series, per session held: `whole`, each name part, and `level` (the
+    """One list's daily series, per session held: the ORDERINGS, each name part, and `level` (the
     fifth's own signed return)."""
     score = side_score(panel, signals, side)
     fifth = score.groupby(panel["date"]).rank(pct=True) > 0.8
@@ -82,10 +89,12 @@ def list_series(panel: pd.DataFrame, signals: list[Signal], side: str, horizon: 
     sign = 1.0 if side == "long" else -1.0
     ret = sign * panel[f"w_fwd_{horizon}"].astype("float64") / horizon
     out = {p: split_diff(ret[fifth], panel.loc[fifth, "date"], t.loc[fifth, p]) for p in NAME_PARTS}
-    pts = points(t, score, np.exp(panel["log_dollar_volume"].astype("float64"))).loc[picks]
     d = panel.loc[picks, "date"]
-    upper = pts.groupby(d).rank(method="first") > pts.groupby(d).transform("size") / 2
-    out["whole"] = split_diff(ret.loc[picks], d, upper.astype(float))
+    whole = points(t, score, np.exp(panel["log_dollar_volume"].astype("float64")))
+    for name, pts in zip(ORDERINGS, (whole, simple_points(t, score), score)):
+        r = pts.loc[picks].groupby(d)
+        upper = r.rank(method="first") > r.transform("size") / 2
+        out[name] = split_diff(ret.loc[picks], d, upper.astype(float))
     out["level"] = ret[fifth].groupby(panel.loc[fifth, "date"]).mean()
     return pd.DataFrame(out).sort_index()
 
