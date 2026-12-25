@@ -1429,6 +1429,8 @@ interest that was not published yet.
 
 ## 2026-12-25 — Big moves: jumps without earnings fall back, drops do not bounce
 
+**Corrected later the same day: the table below trimmed the extreme returns and overstates the short side. See "Trimmed returns flattered shorts".**
+
 Specs `2026-12-25-overreaction-design.md` (rules first; follow-up checks written after the first run)
 and `2026-12-25-news-study-design.md`. Moves of 10%+, $5+ and $5M+/day the day before, entry next open.
 
@@ -1483,3 +1485,42 @@ not corrected yet (AIFU 2026-06, SLTE 2026-12 are a session late).
 SPY (+0.04 per trade, t 1.1). Trend following on 8 ETFs: Sharpe 0.82 against 0.66 for holding, but level in the second
 half, so not a pass; worst monthly fall 9% against 35%. Overnight SPY t 2.7. No edge: seasonal pattern (t 0.6),
 turn of the month (t 1.3), long-term reversal (t -0.7).
+
+## 2026-12-25 — Trimmed returns flattered shorts: the jump result is a hint, not a pass
+
+The big-move study clipped each day's returns at the 1st and 99th percentiles. That hides the squeezes a short
+pays for. As traded, false prices dropped (`run_overreaction_study.py` now does this):
+
+| Short a jump without earnings | 5 days vs SPY, trimmed | as traded | 21 days, trimmed | as traded |
+|---|---|---|---|---|
+| 10%+ | +1.13, t 5.9 | +0.86, t 2.9 | +2.31, t 4.2 | +1.59, t 2.4 |
+| 20%+ | +2.28, t 6.2 | +2.16, t 2.0 | +5.87, t 5.1 | +4.98, t 2.1 |
+| 10%+, $20M+ a day | +1.19, t 5.6 | +0.97, t 3.4 | +2.11, t 3.5 | +1.30, t 1.5 |
+
+Worst single short: -1,495%. Only the 5-day $20M+ row still passes, and it was looked at afterwards. The
+library entry moves from passed to mixed and the News movers page says "hint". The one-list and
+bigger-names replays were never trimmed, so their results stand. **From now on a short is judged on
+returns as traded.**
+
+## 2026-12-25 — No kind of drop bounces reliably
+
+Spec `2026-12-25-drops-that-bounce-design.md`. Drops of 10%+, bought at the next open, 2014-26, against SPY
+(day average; trimmed, which matters little here because no buy came close):
+
+| Group | 5 days | 21 days | 63 days |
+|---|---|---|---|
+| Insider buys within 10 sessions | +0.17, t 0.6 | -0.03, t 0.0 | +0.44, t 0.3 |
+| Two or more insiders buy | +0.16, t 0.4 | +0.02, t 0.0 | +1.51, t 0.6 |
+| Beat estimates, but fell | -0.44, t -2.1 | -0.69, t -1.3 | -0.53, t -0.3 |
+| $100M+ a day | -0.77, t -3.3 | -2.06, t -2.5 | -3.88, t -1.3 |
+| Within 10% of the yearly high | -1.06, t -5.8 | -2.46, t -4.2 | -5.12, t -3.1 |
+| Crowded short, already rising | -0.45, t -2.9 | -1.15, t -2.0 | -2.45, t -1.0 |
+
+The insider purchases' large 63-day average (+7.6 points a trade) is 2020: +24.8 that year, against -13.3 in 2021.
+Fallen leaders looked like a short, but as traded with $20M+ a day it is +1.55 at 21 days, t 1.5, and fails its rule.
+
+## 2026-12-25 — Splits that sit on the wrong day
+
+128 splits since 2013 show their price jump on another day than the recorded one. The vendor's own history
+settles 121: in 61 our stored bars were wrong for a day or two (169 bars), in 60 the recorded date is wrong.
+`scripts/repair_split_dates.py` fixes both kinds. Tried on a copy only; live prices are unchanged until approved.

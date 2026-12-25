@@ -12,8 +12,8 @@ Results quote docs/DECISIONS.md and data/lab/results.parquet; update both in the
 """
 from __future__ import annotations
 
-FADE = ("passed", "Only for jumps. Jumps of 10%+ without earnings news fell back: 1.1 points against SPY in 5 days, 2.3 in 21. "
-        "Big drops did not bounce, not even on panic days.")
+FADE = ("mixed", "Shorting jumps of 10%+ without earnings news beat SPY by 0.9 points in 5 days, just under our bar (t 2.9); the worst such short "
+        "lost 15 times its stake. Big drops did not bounce, whether insiders bought, earnings beat or the stock was large.")
 
 STATUS = {"passed": "Passed our tests", "mixed": "Promising, not proven", "failed": "Failed our tests",
           "can_test": "Can test now", "needs_data": "Needs data", "out_of_reach": "Out of reach"}

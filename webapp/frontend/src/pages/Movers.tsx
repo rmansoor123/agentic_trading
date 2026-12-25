@@ -110,7 +110,7 @@ export default function Movers() {
         <>
           <div role="note" className="mb-5 rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700">
             <span className="font-semibold">What we found: </span>
-            jumps of 10%+ without earnings news tended to fall back over the next month. Big drops did not bounce on average, and moves on earnings showed no pattern. These are averages: single stocks can keep running, so this is not a trade list.
+            jumps of 20%+ without earnings news fell back on average, but a few kept soaring, so the pattern is a hint and not proven. Big drops did not bounce, even when insiders bought or earnings beat. Moves on earnings showed no pattern. This is not a trade list.
           </div>
           <div className="mb-4 flex gap-2">
             {(['all', 'up', 'down'] as const).map((s) => (

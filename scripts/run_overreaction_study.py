@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import numpy as np                                                # noqa: E402
 import pandas as pd                                               # noqa: E402
 
+from barstore.lab import bad_prices as B                         # noqa: E402
 from barstore import sessions                                    # noqa: E402
 from barstore.adapters.eodhd import EODHDAdapter                 # noqa: E402
 from barstore.lab.panel import load_adjusted_bars, load_benchmark, market_regime  # noqa: E402
@@ -30,23 +31,33 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOLDS, SEED = (1, 5, 21), 7
 
 
-def moves(bars: pd.DataFrame, days: list[str], start: str) -> pd.DataFrame:
-    """Every eligible 5%+ move with its later returns less the average eligible stock."""
-    w = {k: bars.pivot(index="date", columns="ticker", values=k).reindex(days) for k in ("open", "close", "raw_close")}
-    dv = (w["raw_close"] * bars.pivot(index="date", columns="ticker", values="volume").reindex(days)).rolling(20, min_periods=20).mean()
+def moves(w: dict, days: list[str], start: str, splits: dict) -> pd.DataFrame:
+    """Every eligible 5%+ move with its later returns less the average eligible stock. The moves count
+    as traded: trimming them hides the squeezes that a short pays for. Only the average is trimmed.
+    A return on prices a misdated split or an untraded bar made up is left empty."""
+    dv = (w["raw_close"] * w["volume"]).rolling(20, min_periods=20).mean()
     ok = (w["raw_close"].shift(1) >= 5) & (dv.shift(1) >= 5e6)
     ret = w["close"] / w["close"].shift(1) - 1
     ok &= ret.notna() & (w["raw_close"].index.to_numpy() >= start)[:, None]
-    big = ok & (ret.abs() >= 0.05)
-    out = ret.where(big).stack().rename("ret").to_frame()
-    out["dollar_volume"] = dv.shift(1).stack().reindex(out.index)
+    i, j = np.nonzero((ok & (ret.abs() >= 0.05)).to_numpy())
+    D, T = np.array(days), w["close"].columns.to_numpy()
+    out = pd.DataFrame({"date": D[i], "ticker": T[j], "ret": ret.to_numpy()[i, j], "dollar_volume": dv.shift(1).to_numpy()[i, j]})
+    O, C, V = (w[k].to_numpy(dtype=float) for k in ("open", "close", "volume"))
+    with np.errstate(all="ignore"):                              # only a stock with such a gap needs the slow look
+        gap = np.abs(np.log(O[1:] / C[:-1])) >= np.log(B.GAP)
+    count = np.vstack([np.zeros((1, len(T))), np.zeros((1, len(T))), np.cumsum(gap, axis=0)])   # gaps before row k
     for h in HOLDS:
-        f = (w["close"].shift(-h) / w["open"].shift(-1) - 1).where(ok)
-        f = f.clip(f.quantile(0.01, axis=1), f.quantile(0.99, axis=1), axis=0)
-        out[f"x_{h}"] = f.sub(f.mean(axis=1), axis=0).stack().reindex(out.index)
-    return out.rename_axis(["date", "ticker"]).reset_index()
-
-
+        f = w["close"].shift(-h) / w["open"].shift(-1) - 1
+        e = f.where(ok)
+        x = f.to_numpy()[i, j] - e.clip(e.quantile(0.01, axis=1), e.quantile(0.99, axis=1), axis=0).mean(axis=1).to_numpy()[i]
+        end = np.minimum(i + h, len(D) - 1)
+        for k in np.flatnonzero(count[end + 1, j] - count[i, j] > 0):
+            s = slice(max(i[k] - 1, 0), end[k] + 1)
+            have = ~np.isnan(O[s, j[k]]) & ~np.isnan(C[s, j[k]])
+            if B.why_bad(D[s][have], O[s, j[k]][have], C[s, j[k]][have], V[s, j[k]][have], splits.get(T[j[k]], [])):
+                x[k] = np.nan
+        out[f"x_{h}"] = x
+    return out
 
 
 def fetch(sample: pd.DataFrame, names: dict, before: dict, adapter, path: str) -> pd.DataFrame:
@@ -70,9 +81,11 @@ def fetch(sample: pd.DataFrame, names: dict, before: dict, adapter, path: str) -
         for r in ex.map(one, todo):
             if r:
                 new.append(r)
+    print(f"{len(todo)} headlines were missing")
     done = pd.concat([done, pd.DataFrame(new)], ignore_index=True) if new else done
-    done.to_parquet(path + ".tmp", index=False)
-    os.replace(path + ".tmp", path)
+    if new:
+        done.to_parquet(path + ".tmp", index=False)
+        os.replace(path + ".tmp", path)
     return done
 
 
@@ -99,20 +112,28 @@ def show(name, r):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sample", type=int, default=6500)
+    ap.add_argument("--out", help="folder for the results; default data/lab/runs, which the News movers page reads")
     a = ap.parse_args()
     t0 = time.time()
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
     store = BarStore(data_dir)
-    raw = store._read_table("bars")
-    cov = sessions.session_coverage(raw[raw["date"] >= "2013-06-01"])
-    del raw
-    days = sorted(cov[cov >= sessions.MIN_COVERAGE].index)
     secs = store._read_table("securities").drop_duplicates("ticker").set_index("ticker")
-    tickers = sorted(set(store._ensure_bars_index()) & set(secs.index[secs["type"] == "common"]))
-    bars = load_adjusted_bars(store, tickers, days[0], days[-1], sessions=set(days))
-    regime = market_regime(load_benchmark(store, days[0], days[-1], sessions=set(days)))
-    m = moves(bars, days, "2014-01-01")
-    del bars
+    cache = os.environ.get("STUDY_CACHE")                     # prices prepared by run_bounce_study.py
+    if cache and os.path.exists(cache):
+        days, bench, w = pd.read_pickle(cache)
+    else:
+        raw = store._read_table("bars")
+        cov = sessions.session_coverage(raw[raw["date"] >= "2012-10-01"])
+        del raw
+        days = sorted(cov[cov >= sessions.MIN_COVERAGE].index)
+        tickers = sorted(set(store._ensure_bars_index()) & set(secs.index[secs["type"] == "common"]))
+        bars = load_adjusted_bars(store, tickers, days[0], days[-1], sessions=set(days))
+        bench = load_benchmark(store, days[0], days[-1], sessions=set(days))
+        w = {k: bars.pivot(index="date", columns="ticker", values=k).reindex(days) for k in ("open", "close", "raw_close", "volume")}
+        del bars
+    regime = market_regime(bench)
+    m = moves(w, days, "2014-01-01", B.split_dates(store._read_table("corporate_actions")))
+    del w
     rep = earnings_sessions(pd.read_parquet(os.path.join(data_dir, "earnings.parquet")), days)
     m["reported"] = [k in rep for k in zip(m["ticker"], m["date"])]
     print(f"{len(m):,} moves ({time.time() - t0:.0f}s)", flush=True)
@@ -128,7 +149,7 @@ def main() -> int:
     print(f"sampling {len(s):,} of {len(big):,}", flush=True)
     before = dict(zip(days[1:], days[:-1]))
     names = secs["name"].fillna("").to_dict()
-    heads = fetch(s, names, before, EODHDAdapter(os.environ["EODHD_API_TOKEN"]), os.path.join(data_dir, "lab", "move_headlines.parquet"))
+    heads = fetch(s, names, before, EODHDAdapter(os.environ.get("EODHD_API_TOKEN", "")), os.path.join(data_dir, "lab", "move_headlines.parquet"))
     s = s.merge(heads, on=["ticker", "date"])
     print(f"headlines for {len(s):,} ({time.time() - t0:.0f}s)", flush=True)
 
@@ -142,8 +163,8 @@ def main() -> int:
             g = s[k & (s["reason"] == why_)]
             out["reason"][f"{side}/{why_}"] = r = {h: result(g, h, regime) for h in HOLDS}
             show(f"{side}/{why_}", r)
-    s.drop(columns="titles").to_parquet(os.path.join(data_dir, "lab", "runs", f"{days[-1]}_overreaction_moves.parquet"), index=False)
-    with open(os.path.join(data_dir, "lab", "runs", f"{days[-1]}_overreaction.json"), "w") as f:
+    s.drop(columns="titles").to_parquet(os.path.join(a.out or os.path.join(data_dir, "lab", "runs"), f"{days[-1]}_overreaction_moves.parquet"), index=False)
+    with open(os.path.join(a.out or os.path.join(data_dir, "lab", "runs"), f"{days[-1]}_overreaction.json"), "w") as f:
         json.dump(out, f, indent=1)
     print(f"done ({time.time() - t0:.0f}s)")
     return 0

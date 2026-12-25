@@ -35,3 +35,15 @@ def test_moving_the_date_removes_the_false_jump():
     assert adjust_bars(b, act, "2026-06-30")["close"].pct_change().max() > 10
     act["ex_date"] = corrections(act, b)["shows_on"]
     assert adjust_bars(b, act, "2026-06-30")["close"].pct_change().abs().max() == pytest.approx(0)
+
+
+def test_the_vendors_prices_decide_between_a_wrong_bar_and_a_wrong_date():
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+    from repair_split_dates import decide
+    ours, act = _bars(5), pd.DataFrame({"ticker": ["A"], "ex_date": ["2026-06-16"], "type": ["split"], "value": [0.05]})
+    what, rows = decide(ours, _bars(6), act, "2026-06-16", "2026-06-15", 0.05)
+    assert what == "bars" and rows.index.tolist() == [5] and rows["close"].iloc[0] == pytest.approx(2.7)
+    assert decide(ours, _bars(5), act, "2026-06-16", "2026-06-15", 0.05) == ("date", None)
+    assert decide(ours, pd.DataFrame(), act, "2026-06-16", "2026-06-15", 0.05) == ("left", None)
