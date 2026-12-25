@@ -159,17 +159,18 @@ def main() -> int:
             print(f"  {r['book']:<18}{int(r['n']):>6}{cells}")
         print("\n  A bucket whose best horizon is not the one it targets is filed wrong.")
 
-    print_conviction(outcomes)
+    for v, g in outcomes.groupby("score_version", sort=True):
+        print_conviction(g, int(v))
     print(f"\ndone in {time.time() - t0:.0f}s")
     return 0
 
 
-def print_conviction(outcomes: pd.DataFrame) -> None:
+def print_conviction(outcomes: pd.DataFrame, version: int) -> None:
     """Results by conviction tier and side: High should beat Medium should beat Low."""
     t = by_conviction(outcomes, by=["tier", "direction"])
     if t.empty:
         return
-    print("\nBY CONVICTION (excess vs SPY, mean / share that beat SPY)")
+    print(f"\nBY CONVICTION, SCORE VERSION {version} (excess vs SPY, mean / share that beat SPY)")
     print(f"  {'tier':<10}{'side':<7}{'n':>6}" + "".join(f"{h:>15}" for h in ("1d", "3d", "5d", "10d"))
           + f"{'hold':>9}{'win%':>7}")
     for _, r in t.iterrows():

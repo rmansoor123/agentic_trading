@@ -51,6 +51,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from barstore.conviction import tier_of, version_of
+
 # Every lead is evaluated at all of these, whatever bucket issued it.
 GRID = (1, 3, 5, 10, 21, 63)
 
@@ -67,7 +69,7 @@ OUTCOME_COLUMNS = (
     + [f"excess_{h}d" for h in GRID]
     + ["fwd_hold", "excess_hold"]
     + ["exit_reason", "exit_px", "bars_held", "realized_return", "r_multiple", "worked"]
-    + ["conviction", "tier"]
+    + ["conviction", "tier", "score_version"]
 )
 
 TIER_ORDER = ["High", "Medium", "Low", "Unscored"]
@@ -90,7 +92,6 @@ _PROVENANCE_DEFAULTS = {"source": "legacy", "lab_version": "", "hold_bars": np.n
 def _tier(conviction) -> str:
     if conviction is None or pd.isna(conviction):
         return "Unscored"
-    from barstore.conviction import tier_of
     return tier_of(float(conviction))
 
 
@@ -304,6 +305,7 @@ def evaluate(journal: pd.DataFrame, bars_by_ticker: dict,
         row["worked"] = (trade.r_multiple > 0) if trade.r_multiple is not None else None
         row["conviction"] = r.get("conviction")
         row["tier"] = _tier(r.get("conviction"))
+        row["score_version"] = version_of(r.get("conviction_parts"))
         rows.append(row)
     return pd.DataFrame(rows, columns=OUTCOME_COLUMNS)
 

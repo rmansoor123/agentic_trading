@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  api, type LabUniverse, type PlaybookBucket, type PlaybookLead, type Tier, type TrackRow,
+  api, type LabUniverse, type PlaybookBucket, type PlaybookLead, type Tier, type TrackRow, type TrackTable,
 } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { usd } from '../lib/format'
@@ -25,7 +25,7 @@ const KIND_HINT: Record<string, string> = {
   screen: 'Rule-based screen, no record yet',
 }
 const UNPROVEN_HINT = 'No buy signal has passed the 13-year test at this holding period'
-const PARTS: { key: keyof PlaybookLead['conviction_parts']; label: string; max: number }[] = [
+const PARTS: { key: 'evidence' | 'strength' | 'agreement' | 'conflicts' | 'fit'; label: string; max: number }[] = [
   { key: 'evidence', label: 'Evidence', max: 30 },
   { key: 'strength', label: 'Strength', max: 25 },
   { key: 'agreement', label: 'Agreement', max: 20 },
@@ -54,7 +54,7 @@ function recordPeriod(lead: PlaybookLead): string {
 function Parts({ parts }: { parts: PlaybookLead['conviction_parts'] }) {
   return (
     <div className="mt-3 grid grid-cols-5 gap-1.5">
-      {PARTS.map((p) => {
+      {PARTS.filter((p) => parts[p.key] !== undefined).map((p) => {
         const v = parts[p.key] ?? 0
         const neg = p.key === 'conflicts'
         const w = Math.min(100, (Math.abs(v) / p.max) * 100)
@@ -105,6 +105,12 @@ function LeadCard({ lead }: { lead: PlaybookLead }) {
       </div>
 
       <Parts parts={lead.conviction_parts} />
+      {lead.kind === 'tested' && !short && (lead.conviction_parts.version ?? 1) >= 2 && (
+        <div className="mt-1 text-[11px] text-gray-400">Tested buys get the same strength: their order in the list has not mattered over 13 years.</div>
+      )}
+      {(lead.conviction_parts.notes ?? []).map((n) => (
+        <div key={n} className="mt-1.5 text-[11px] font-medium text-amber-700">Note: {n}</div>
+      ))}
 
       <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
         <div>
@@ -158,6 +164,15 @@ function LeadCard({ lead }: { lead: PlaybookLead }) {
 function TrackRecord() {
   const { data, loading, error } = useAsync(() => api.playbookTrack(), [])
   if (loading || error || !data) return null
+  return (
+    <>
+      <TrackCard title="Conviction track record" data={data} />
+      {data.earlier && <TrackCard title={`Earlier score, ideas up to ${data.earlier.last}`} data={data.earlier} />}
+    </>
+  )
+}
+
+function TrackCard({ title, data }: { title: string; data: TrackTable }) {
   const cell = (r: TrackRow, h: '1d' | '3d' | '5d' | '10d') => {
     const v = r[h]
     if (v == null) return <span className="text-gray-300">—</span>
@@ -171,14 +186,14 @@ function TrackRecord() {
   return (
     <Card className="mb-5 p-4">
       <div className="flex items-baseline justify-between">
-        <div className="text-sm font-semibold text-gray-800">Conviction track record</div>
+        <div className="text-sm font-semibold text-gray-800">{title}</div>
         <div className="text-xs text-gray-400">
           {data.scored} scored ideas{data.first ? ` since ${data.first}` : ''} · return vs S&amp;P 500 · % that beat it
         </div>
       </div>
       {data.rows.length === 0 ? (
         <div className="mt-2 text-xs text-gray-500">
-          Scoring starts with tonight&apos;s ideas; results appear after the first trading day.
+          The score was simplified. Results for ideas scored the new way appear after their first trading day.
         </div>
       ) : (
         <div className="mt-2 overflow-x-auto">

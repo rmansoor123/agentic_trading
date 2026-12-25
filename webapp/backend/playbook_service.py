@@ -15,6 +15,7 @@ import os
 import pandas as pd
 
 from barstore import horizons as H
+from barstore.conviction import SCORE_VERSION
 from barstore.ledger import by_conviction
 
 KIND_LABEL = {"tested": "Tested", "setup": "Setup", "screen": "Screen"}
@@ -90,7 +91,8 @@ class PlaybookService:
                 "buckets": self.buckets(side, universe)}
 
     def track(self, since: str | None = None) -> dict:
-        """Results by conviction tier and side, from scored leads only."""
+        """Results by conviction tier and side, from scored leads only. `rows` are leads scored by
+        the current score; `earlier` holds the same table for leads scored before it changed."""
         if not os.path.exists(self.outcomes_path):
             return {"rows": [], "since": since, "scored": 0}
         o = pd.read_parquet(self.outcomes_path)
@@ -99,8 +101,18 @@ class PlaybookService:
         o = o[o["tier"] != "Unscored"]
         if since:
             o = o[o["as_of"].astype(str) >= since]
+        version = o["score_version"].fillna(1) if "score_version" in o.columns else pd.Series(1, index=o.index)
+        out = {**self._track_table(o[version >= SCORE_VERSION]), "since": since}
+        old = o[version < SCORE_VERSION]
+        if len(old):
+            out["earlier"] = self._track_table(old)
+        return out
+
+    @staticmethod
+    def _track_table(o: pd.DataFrame) -> dict:
         t = by_conviction(o, by=["tier", "direction"])
         rows = [{k: (None if isinstance(v, float) and not math.isfinite(v) else v)
                  for k, v in r.items()} for r in t.to_dict("records")]
-        return {"rows": rows, "since": since, "scored": int(len(o)),
-                "first": str(o["as_of"].min()) if len(o) else None}
+        return {"rows": rows, "scored": int(len(o)),
+                "first": str(o["as_of"].min()) if len(o) else None,
+                "last": str(o["as_of"].max()) if len(o) else None}

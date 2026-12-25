@@ -1383,3 +1383,16 @@ this history. The long signals are earnings streaks capped at 8, so many names t
 Not tested: the gap between tested and setup leads, agreement with another engine's list, the
 live-record adjustment. No weights were changed or fitted. By the rules, every part except short
 strength is up for a zero weight; the user decides.
+
+## 2026-12-24 — Simpler conviction score for tested leads (score version 2)
+
+Follows the check above (specs/2026-12-24-simple-score-design.md). Tested shorts: list evidence plus
+strength. Tested longs: list evidence plus the same strength for every name. No points for insider
+buying, fresh reports, liquidity, market trend or kinds of data; a report due in the hold and a
+barely moving stock are notes on the card. Agreement and conflict with another engine's list stay,
+untested. Setup leads keep the old formula, untested.
+
+Upper vs lower half of the top 20, pooled shorts, 13 years: old score t -0.81, strength plus a +3
+data bonus t 2.99, strength alone t 7.30 (8.4 basis points a day). The bonus was dropped after
+seeing this. It is the history the signals were chosen on, so the live record decides: scores carry
+a version, and the page shows the two versions' records apart.

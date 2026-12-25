@@ -35,3 +35,11 @@ a pass is a consistency check, not new proof.
 
 Scores before and after are not comparable. `conviction_parts` carries `version` (1 when absent);
 outcomes carry it as `score_version`; the page shows the new score's record and the old one's apart.
+
+## Result and one change made after it (2026-12-24)
+
+The check passed: the new points order names inside the short lists, t 2.99. Strength alone did
+better, t 7.30, and at least as well on every short list except all-stocks bucket 4, a tie. Names on one list differ by
+about a point of strength, so a flat +3 overrides the order it was meant to nudge. The bonus is
+dropped. This was decided after seeing the result, on the same history. The 68 scale stays as
+fixed above; 65 is the most a lead can now reach.

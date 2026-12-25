@@ -24,7 +24,7 @@ def _panel(dates=2, names=200, seed=0):
 
 
 @pytest.mark.parametrize("side", ["long", "short"])
-def test_points_match_the_live_conviction_score(side):
+def test_points_match_the_original_formula(side):   # still live for setup leads
     p = _panel(dates=1)
     ahead = pd.Series(np.arange(len(p)) % 5 == 0, index=p.index)
     score = C.side_score(p, SIGS, side)
@@ -33,7 +33,7 @@ def test_points_match_the_live_conviction_score(side):
     got = C.points(t, score, dv)
     pct = {s.name: p[s.column].rank(pct=True) for s in SIGS}
     leads = pd.DataFrame({
-        "ticker": p["ticker"], "side": side, "bucket": 2, "source": "lab", "setup": f"lab_{side}",
+        "ticker": p["ticker"], "side": side, "bucket": 2, "source": "legacy", "setup": f"lab_{side}",
         "strength": score, "risk_atr": 1.0, "atr_pct": p["atr_pct"], "dollar_volume": dv, "hold_bars": 2,
         "signals": [json.dumps([{"signal": s.name, "family": s.family, "percentile": float(pct[s.name][i])}
                                 for s in SIGS]) for i in p.index]})

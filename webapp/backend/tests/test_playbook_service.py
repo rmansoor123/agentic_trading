@@ -46,7 +46,23 @@ def test_track_reports_scored_leads_by_tier(tmp_path):
                   "excess_hold": np.nan, "r_multiple": np.nan}
                  ).to_parquet(os.path.join(d, "lead_outcomes.parquet"))
     t = PlaybookService(d).track()
-    assert t["scored"] == 2 and [r["tier"] for r in t["rows"]] == ["High", "Low"]
+    # a file from before versions were kept: all of it belongs to the earlier score
+    assert t["rows"] == [] and t["scored"] == 0
+    assert t["earlier"]["scored"] == 2 and [r["tier"] for r in t["earlier"]["rows"]] == ["High", "Low"]
+
+
+def test_track_keeps_the_new_score_apart_from_the_earlier_one(tmp_path):
+    d = str(tmp_path)
+    o = pd.DataFrame({"as_of": ["2026-12-16", "2026-12-28"], "tier": "High", "direction": "long",
+                      "excess_1d": [-0.03, 0.01], "score_version": [1, 2], "r_multiple": np.nan})
+    for c in ("excess_3d", "excess_5d", "excess_10d", "excess_hold"):
+        o[c] = np.nan
+    o.to_parquet(os.path.join(d, "lead_outcomes.parquet"))
+    t = PlaybookService(d).track()
+    assert [r["1d"] for r in t["rows"]] == [0.01] and t["first"] == "2026-12-28"
+    assert [r["1d"] for r in t["earlier"]["rows"]] == [-0.03] and t["earlier"]["last"] == "2026-12-16"
+    o[o["score_version"] == 2].to_parquet(os.path.join(d, "lead_outcomes.parquet"))
+    assert "earlier" not in PlaybookService(d).track()
 
 
 def test_missing_files_are_empty(tmp_path):

@@ -1,6 +1,18 @@
 """Conviction: one deterministic 0-100 score per lead, from evidence known before the open.
 
-Five parts (raw points), summed and rescaled to 0-100 (max raw 85):
+Version 2 (2026-12-24, docs/superpowers/specs/2026-12-24-simple-score-design.md): on 13 years of
+rebuilt lists the old parts did not sort TESTED (lab) leads, so those leads use only what held up
+or was never tested (on a scale of 68):
+
+  evidence   0..30  as below.
+  strength   0..25  shorts: percentile x 25. Longs: 22.5 for every name — their order within a
+                    list has no evidence, so they score alike.
+  agreement  0..10  another engine's list (+5 each).
+  conflicts -10..0  the same ticker on a list the other way.
+  A report due inside the hold and a barely moving stock take no points; they are `notes`.
+
+Setup and screen leads were not part of that test and keep the original five parts, summed and
+rescaled to 0-100 (max raw 85):
 
   evidence   0..30  what stands behind the idea: a lab-tested signal (24), a legacy setup
                     (12 with too little record, else 15), a screen (10) — moved up to +-6
@@ -37,7 +49,10 @@ import pandas as pd
 
 from barstore.lab.registry import BUCKET_HORIZONS
 
+SCORE_VERSION = 2
 MAX_RAW = 85.0
+MAX_RAW_TESTED = 68.0                         # fixed in the design; 65 can be reached
+TIED_STRENGTH = 22.5                          # the middle of the top fifth the lab tested
 MIN_RECORD = 30
 LONG_HOLD_BUCKET = 4                          # this bucket and up hold ~a month or longer
 EXTREME = 0.90
@@ -58,6 +73,14 @@ def kind_of(source: str) -> str:
 def engine_of(source: str) -> str:
     """Lists built by the same code from the same inputs are one source of evidence."""
     return "lab" if source in ("lab", "lab_large") else str(source)
+
+
+def version_of(parts) -> int:
+    """Which score wrote these conviction_parts; rows from before versions were kept are 1."""
+    try:
+        return int(json.loads(parts).get("version", 1))
+    except (TypeError, ValueError, AttributeError):
+        return 1
 
 
 def tier_of(conviction: float) -> str:
@@ -145,7 +168,7 @@ def _fresh(d: str, as_of: str) -> bool:
 def score(leads: pd.DataFrame, ctx: Context) -> pd.DataFrame:
     """`leads` needs ticker, side, bucket, source, setup, strength, signals, risk_atr,
     atr_pct, dollar_volume, hold_bars. Returns a copy with conviction, tier and
-    conviction_parts (JSON of the five parts)."""
+    conviction_parts (JSON: the parts, `notes` and the score `version`)."""
     out = leads.copy()
     if out.empty:
         for c in ("conviction", "tier", "conviction_parts"):
@@ -157,10 +180,28 @@ def score(leads: pd.DataFrame, ctx: Context) -> pd.DataFrame:
     convs, tiers, parts = [], [], []
     for _, r in out.iterrows():
         t, side = r["ticker"], str(r["side"])
+        tested = kind_of(str(r["source"])) == "tested"
         ev = _evidence(r, ctx)
         st = float(np.clip(r.get("strength") if pd.notna(r.get("strength")) else 0, 0, 1)) * 25
         others = len(lists.get((t, side), set()) - {engine_of(str(r["source"]))})
+        other_side = (t, "short" if side == "long" else "long") in lists
+        nxt = ctx.earnings_next.get(t)
+        report_due = bool(nxt) and date.fromisoformat(nxt) <= date.fromisoformat(ctx.as_of) + \
+            timedelta(days=round(_hold_days(r) * 7 / 5))
+        atr = r.get("atr_pct")
+        calm = atr is not None and pd.notna(atr) and atr < CALM_ATR
+        notes = ([f"reports {nxt}, inside the holding period"] if report_due else []) \
+            + (["barely moving: possible pending deal"] if calm else [])
         ag = min(others * 5, 10)
+        if tested:
+            st = st if side == "short" else TIED_STRENGTH
+            cf = -10 if other_side else 0
+            c = int(round(100 * float(np.clip(ev + st + ag + cf, 0, MAX_RAW_TESTED)) / MAX_RAW_TESTED))
+            convs.append(c)
+            tiers.append(tier_of(c))
+            parts.append(json.dumps({"evidence": round(ev, 1), "strength": round(st, 1), "agreement": ag,
+                                     "conflicts": cf, "notes": notes, "version": SCORE_VERSION}))
+            continue
         ag += min(max(_families_extreme(r.get("signals") or "", side) - 1, 0) * 5, 10)
         if side == "long" and t in ctx.insider_buyers:
             ag += 6
@@ -170,14 +211,11 @@ def score(leads: pd.DataFrame, ctx: Context) -> pd.DataFrame:
                 ag += 5
         ag = min(ag, 20)
         cf = 0
-        if (t, "short" if side == "long" else "long") in lists:
+        if other_side:
             cf -= 10
-        nxt = ctx.earnings_next.get(t)
-        if nxt and date.fromisoformat(nxt) <= date.fromisoformat(ctx.as_of) + \
-                timedelta(days=round(_hold_days(r) * 7 / 5)):
+        if report_due:
             cf -= 5
-        atr = r.get("atr_pct")
-        if atr is not None and pd.notna(atr) and atr < CALM_ATR:
+        if calm:
             cf -= 10
         cf = max(cf, -15)
         dv = r.get("dollar_volume")
@@ -194,6 +232,7 @@ def score(leads: pd.DataFrame, ctx: Context) -> pd.DataFrame:
         convs.append(c)
         tiers.append(tier_of(c))
         parts.append(json.dumps({"evidence": round(ev, 1), "strength": round(st, 1),
-                                 "agreement": ag, "conflicts": cf, "fit": fit}))
+                                 "agreement": ag, "conflicts": cf, "fit": fit,
+                                 "notes": notes, "version": SCORE_VERSION}))
     out["conviction"], out["tier"], out["conviction_parts"] = convs, tiers, parts
     return out

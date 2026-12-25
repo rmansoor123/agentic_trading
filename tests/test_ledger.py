@@ -251,7 +251,7 @@ class TestConviction:
     def test_outcomes_carry_the_score_and_tier(self):
         j = journal_leads(pd.DataFrame([_lead(conviction=81)]), "2026-01-02")
         o = evaluate(j, {"AAA": _bars([100 + i for i in range(30)])})
-        assert o.iloc[0]["conviction"] == 81 and o.iloc[0]["tier"] == "High"
+        assert o.iloc[0]["conviction"] == 81 and o.iloc[0]["tier"] == "High" and o.iloc[0]["score_version"] == 1
 
     def test_by_conviction_reports_each_tier_at_each_horizon(self):
         from barstore.ledger import by_conviction

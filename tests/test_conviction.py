@@ -103,8 +103,8 @@ def test_agreement_counts_engines_not_lists_plus_families_insiders_and_earnings(
     ctx = _ctx(insider_buyers={"Y"}, earnings_last={"X": ("2026-12-10", -0.2), "Y": ("2026-12-10", 0.1)})
     out = cv.score(leads, ctx)
     px = json.loads(out["conviction_parts"].iloc[0])
-    # no other engine (0), two families extreme -> one extra (+5), fresh miss (+5)
-    assert px["agreement"] == 10
+    # no other engine (0), and for a tested lead kinds of data and a fresh miss add nothing
+    assert px["agreement"] == 0
     py = json.loads(out["conviction_parts"].iloc[3])
     assert py["agreement"] == 16                     # a screen agrees (+5), insider (+6), beat (+5)
 
@@ -143,3 +143,36 @@ def test_two_price_families_are_one_kind_of_data():
     out = cv.score(pd.DataFrame([_lead(side="short", source="lab", setup="lab_short",
                                        signals=sig)]), _ctx())
     assert json.loads(out["conviction_parts"].iloc[0])["agreement"] == 0
+
+
+def _sig(price, earnings):
+    return json.dumps([{"signal": "reversal_1d", "family": "price_volume", "percentile": price},
+                       {"signal": "earnings_surprise", "family": "earnings", "percentile": earnings}])
+
+
+def test_tested_longs_on_a_list_score_alike_and_extras_become_notes():
+    row = dict(source="lab", setup="lab_long", hold_bars=2)
+    leads = pd.DataFrame([_lead(ticker="A", strength=0.99, **row),
+                          _lead(ticker="B", strength=0.85, atr_pct=0.004, dollar_volume=1e6, **row)])
+    ctx = _ctx(insider_buyers={"A"}, earnings_last={"A": ("2026-12-10", 0.1)}, earnings_next={"B": "2026-12-17"})
+    out = cv.score(leads, ctx)
+    a, b = (json.loads(x) for x in out["conviction_parts"])
+    assert out["conviction"].tolist() == [round(100 * (24 + 22.5) / 68)] * 2
+    assert "fit" not in a and a["agreement"] == 0 and a["version"] == cv.SCORE_VERSION
+    assert a["notes"] == [] and b["conflicts"] == 0 and len(b["notes"]) == 2 and "2026-12-17" in b["notes"][0]
+
+
+def test_tested_shorts_are_ordered_by_strength():
+    row = dict(side="short", source="lab", setup="lab_short")
+    leads = pd.DataFrame([_lead(ticker="A", strength=1.0, signals=_sig(0.01, 0.02), **row),
+                          _lead(ticker="B", strength=0.8, signals=_sig(0.01, 0.5), **row),
+                          _lead(ticker="B", side="long")])
+    out = cv.score(leads, _ctx())
+    a, b = (json.loads(x) for x in out["conviction_parts"][:2])
+    assert (a["strength"], a["agreement"], a["conflicts"]) == (25, 0, 0)
+    assert (b["strength"], b["agreement"], b["conflicts"]) == (20, 0, -10)
+    assert out["conviction"].iloc[0] == round(100 * 49 / 68)
+
+
+def test_version_of_old_rows_is_one():
+    assert [cv.version_of(x) for x in ('{"fit": 1}', '{"version": 2}', "", None, np.nan)] == [1, 2, 1, 1, 1]

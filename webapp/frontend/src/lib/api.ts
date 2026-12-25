@@ -414,7 +414,9 @@ export interface BucketLeadsResponse {
 
 export type Tier = 'High' | 'Medium' | 'Low'
 export interface ConvictionParts {
-  evidence: number; strength: number; agreement: number; conflicts: number; fit: number
+  evidence: number; strength: number; agreement: number; conflicts: number
+  fit?: number                       // setup and screen leads only since score version 2
+  notes?: string[]; version?: number
 }
 export interface PlaybookLead {
   as_of: string; ticker: string; sector: string | null; market_cap: number | null
@@ -444,7 +446,8 @@ export interface TrackRow {
   '10d': number | null; '10d_beat': number | null; '10d_n': number
   hold: number | null; hold_n: number; closed: number; win_rate: number | null
 }
-export interface TrackResponse { rows: TrackRow[]; since: string | null; scored: number; first?: string | null }
+export interface TrackTable { rows: TrackRow[]; scored: number; first?: string | null; last?: string | null }
+export interface TrackResponse extends TrackTable { since: string | null; earlier?: TrackTable }
 
 export type LabUniverse = 'all' | 'large'
 export type BookVariant = 'industry_sector_neutral' | 'sector_neutral' | 'unconstrained'
