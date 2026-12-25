@@ -257,7 +257,7 @@ export default function Horizons() {
   return (
     <div>
       <PageHeader
-        title="Horizons"
+        title="All ideas"
         subtitle="Long and short ideas for every trading style, sorted by conviction"
       />
 

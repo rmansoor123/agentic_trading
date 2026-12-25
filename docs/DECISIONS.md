@@ -1413,3 +1413,16 @@ dash). Copies of the old files: data/backup-2026-12-24-splits/.
 Guard: `update_daily.repair_split_bars` repeats the check for splits of the last 10 days on every
 update (one call per split). It takes the vendor's rows only when they fit the splits better, and a
 failure never stops the update.
+
+## 2026-12-25 — One list on the home page, rule frozen for 60 sessions
+
+About 300 leads a day, most without a tested edge, hid the group that works. The home page now shows
+one list (`barstore.focus`): the 10 strongest all-stock tested shorts from the 5-session list, with the
+record of exactly that rule: next open to the close 5 sessions after the list date, no stop or target.
+Before the freeze (Dec 4-17, 96 picks): +3.3% each, +4.3 points against SPY, 51% gained, worst -46%.
+Those days were seen before the rule was chosen, so the page keeps them apart from the live record,
+which starts 2026-12-28 and is reviewed after 60 sessions. No change to the rule before then.
+Every other lead stays under All ideas; the old home page is now Screener.
+
+Also fixed: the nightly flow metrics stopped on Dec 25 because eleven new listings had only short
+interest that was not published yet.

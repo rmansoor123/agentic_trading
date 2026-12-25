@@ -438,6 +438,23 @@ export interface PlaybookResponse {
   as_of: string | null; side: 'long' | 'short'; universe: LabUniverse; total: number
   leads: PlaybookLead[]; buckets: PlaybookBucket[]
 }
+export interface FocusLead {
+  rank: number; ticker: string; name: string; sector: string | null; market_cap: number | null
+  strength: number | null; close: number; stop: number; target: number; dollar_volume: number | null
+  why: string[]; also: number[]; report_date: string | null; chart: number[]
+}
+export interface FocusSummary {
+  n: number; lists: number; lists_won?: number; ret?: number; vs_spy?: number; vs_spy_median?: number
+  win?: number; beat?: number; worst?: number; first?: string; last?: string
+}
+export interface FocusResponse {
+  available: boolean; as_of: string | null; hold: number; top: number; leads: FocusLead[]
+  record: {
+    live: FocusSummary; replayed: FocusSummary; open: number
+    frozen_from: string; sessions_used: number; sessions: number
+  }
+  days: { as_of: string; n: number; vs_spy: number; ret: number; done: boolean }[]
+}
 export interface TrackRow {
   tier: Tier; direction: 'long' | 'short'; n: number
   '1d': number | null; '1d_beat': number | null; '1d_n': number
@@ -701,6 +718,7 @@ export const api = {
   playbookBuckets: (side: 'long' | 'short', universe: LabUniverse = 'all') =>
     get<{ buckets: PlaybookBucket[] }>(`/playbook/buckets${qs({ side, universe })}`),
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
+  focus: () => get<FocusResponse>('/focus'),
   briefing: () => get<BriefingResponse>('/briefing'),
   jobs: () => get<JobsResponse>('/jobs'),
   optionsStatus: () => get<OptionsStatus>('/options/status'),

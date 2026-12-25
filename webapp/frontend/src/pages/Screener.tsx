@@ -29,7 +29,7 @@ function drivers(lead: Lead): string {
   return '—'
 }
 
-export default function Today() {
+export default function Screener() {
   const meta = useAsync(() => api.meta(), [])
   const sectors = useAsync(() => api.sectors(), [])
   const [filters, setFilters] = useState<LeadFilters>({ direction: 'all', min_score: 0 })
@@ -43,7 +43,7 @@ export default function Today() {
 
   return (
     <div>
-      <PageHeader title="Leads" subtitle={leads.data ? `Screened as of ${leads.data.as_of}` : 'Professional leads screener'}>
+      <PageHeader title="Screener" subtitle={leads.data ? `Screened as of ${leads.data.as_of}` : 'Professional leads screener'}>
         {meta.data?.survivorship_biased && <Badge tone="amber">⚠ survivorship-biased</Badge>}
         <Badge tone={meta.data?.vendor === 'eodhd' ? 'green' : 'gray'}>{meta.data?.vendor ?? '…'}</Badge>
       </PageHeader>

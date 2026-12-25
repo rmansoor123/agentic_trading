@@ -198,6 +198,15 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         """Ledger results by conviction tier and side (scored leads only)."""
         return playbook.track(since)
 
+    @app.get("/api/focus")
+    def focus_list():
+        """The home page's one list and its record (scripts/precompute_focus.py)."""
+        path = os.path.join(data_dir, "focus.json")
+        if not os.path.exists(path):
+            return {"available": False}
+        with open(path) as f:
+            return {"available": True, **json.load(f)}
+
     @app.get("/api/data-health")
     def data_health():
         """The nightly data health check (scripts/check_health.py), or status unknown."""

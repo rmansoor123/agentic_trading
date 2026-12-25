@@ -77,3 +77,10 @@ def test_forward_returns_enter_next_open():
 
 def test_orientation_covers_every_metric():
     assert set(P.ORIENTATION) == set(P.METRICS)
+
+
+def test_a_new_listing_with_only_unpublished_short_interest_is_blank():
+    df = pd.DataFrame({"date": ["2026-12-23", "2026-12-24"], "volume": [1e6, 1e6]})
+    si = pd.DataFrame({"available_from": [None], "settlement_date": ["2026-12-15"], "short_interest": [5.0],
+                       "prev_short_interest": [4.0]})
+    assert P.short_interest_metrics(df, si, shares=1e6)["days_to_cover"].isna().all()

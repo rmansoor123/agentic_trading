@@ -99,7 +99,7 @@ def short_interest_metrics(df: pd.DataFrame, si: pd.DataFrame, shares: float | N
     whose `available_from` <= the row's date (as-of join: never a figure before its
     publication). Days to cover uses our consolidated 20-day average volume."""
     out = df.copy()
-    if si is None or si.empty:
+    if si is None or si["available_from"].isna().all():      # none, or none published yet (new listing)
         for c in ("si_pct_shares", "days_to_cover", "si_change"):
             out[c] = np.nan
         return out
