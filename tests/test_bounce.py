@@ -19,6 +19,7 @@ def test_only_real_purchases_made_and_filed_after_the_drop_count():
     assert _run([_buy(DAYS[8], traded=DAYS[4])]) == []                       # bought before the drop
     assert _run([_buy(DAYS[16])]) == []                                      # too late
     assert _run([_buy(DAYS[8], shares=100), _buy(DAYS[8], code="S"), _buy(DAYS[8], rel="TenPercentOwner"), _buy(DAYS[8], ticker="B")]) == []
+    assert _run([{**_buy(DAYS[8]), "txn_date": None}, _buy(DAYS[9])]) == [9]
     assert _run([_buy("2026-01-17")]) == [10]                                # a Saturday: Monday's session
 
 

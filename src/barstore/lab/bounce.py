@@ -14,6 +14,7 @@ def insider_signal_days(drops: pd.DataFrame, insider: pd.DataFrame, days: list[s
     d = np.asarray(days)
     p = insider[(insider["code"] == "P") & insider["relationship"].isin(["Officer", "Director"])
                 & (insider["shares"] * insider["price"] >= MIN_VALUE)].copy()
+    p = p.dropna(subset=["filing_date", "txn_date", "owner_cik"])
     p["f"] = np.searchsorted(d, p["filing_date"].astype(str).to_numpy())
     p["x"] = np.searchsorted(d, p["txn_date"].astype(str).to_numpy())
     by = {t: g.sort_values("f") for t, g in p[p["f"] < len(d)].groupby("ticker")}

@@ -31,19 +31,25 @@ def main() -> int:
     t0 = time.time()
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
     store = BarStore(data_dir)
-    raw = store._read_table("bars")
-    cov = sessions.session_coverage(raw[raw["date"] >= "2012-10-01"])
-    del raw
-    days = sorted(cov[cov >= sessions.MIN_COVERAGE].index)
+    cache = os.environ.get("STUDY_CACHE")                     # prepared prices, to rerun in seconds
+    if cache and os.path.exists(cache):
+        days, bench, W = pd.read_pickle(cache)
+    else:
+        raw = store._read_table("bars")
+        cov = sessions.session_coverage(raw[raw["date"] >= "2012-10-01"])
+        del raw
+        days = sorted(cov[cov >= sessions.MIN_COVERAGE].index)
+        secs = store._read_table("securities").drop_duplicates("ticker")
+        tickers = sorted(set(store._ensure_bars_index()) & set(secs[secs["type"] == "common"]["ticker"]))
+        bars = load_adjusted_bars(store, tickers, days[0], days[-1], sessions=set(days))
+        bench = load_benchmark(store, days[0], days[-1], sessions=set(days))
+        W = {k: bars.pivot(index="date", columns="ticker", values=k).reindex(days) for k in ("open", "close", "raw_close", "volume")}
+        del bars
+        if cache:
+            pd.to_pickle((days, bench, W), cache)
     D = np.array(days)
-    secs = store._read_table("securities").drop_duplicates("ticker")
-    tickers = sorted(set(store._ensure_bars_index()) & set(secs[secs["type"] == "common"]["ticker"]))
-    bars = load_adjusted_bars(store, tickers, days[0], days[-1], sessions=set(days))
-    bench = load_benchmark(store, days[0], days[-1], sessions=set(days))
     regime = market_regime(bench)
     spy = bench.drop_duplicates("date").set_index("date").reindex(days)
-    W = {k: bars.pivot(index="date", columns="ticker", values=k).reindex(days) for k in ("open", "close", "raw_close", "volume")}
-    del bars
     print(f"prices ({time.time() - t0:.0f}s)", flush=True)
     cols = W["close"].columns.to_numpy()
     col = {t: i for i, t in enumerate(cols)}
