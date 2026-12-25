@@ -1396,3 +1396,31 @@ Upper vs lower half of the top 20, pooled shorts, 13 years: old score t -0.81, s
 data bonus t 2.99, strength alone t 7.30 (8.4 basis points a day). The bonus was dropped after
 seeing this. It is the history the signals were chosen on, so the live record decides: scores carry
 a version, and the page shows the two versions' records apart.
+
+## 2026-12-24 — RK27/45/99/198/279, first round: momentum leaders do not beat the S&P dependably
+
+Pre-registered (specs/2026-12-24-rk-indices-design.md). Twelve recipes (momentum, steady
+momentum, a leader blend; equal or cap weighted; free or sector-matched), chosen on 2008-2017,
+judged on 2018 to 2026-12-24. Chosen: momentum, equal weight, sector-matched, but its IR against
+SPY in the choosing years was only 0.04, so nothing stood out. Judged:
+
+| Index | A year (SPY 13.8%, OEF 14.9%) | Months beating SPY | Years beating SPY | IR | Worst fall (SPY -34%) |
+|---|---|---|---|---|---|
+| RK27 | 14.2% | 52% | 33% | 0.16 | -48% |
+| RK45 | 13.7% | 52% | 44% | 0.12 | -49% |
+| RK99 | 11.6% | 55% | 33% | -0.03 | -40% |
+| RK198 | 11.8% | 53% | 22% | -0.09 | -39% |
+| RK279 | 10.8% | 47% | 11% | -0.25 | -38% |
+
+All five fail, and none of the other 55 recipe-and-size pairs passes either. The best of them after
+the fact (steady, cap-weighted, sector-matched RK45, IR 0.43; momentum, cap-weighted, free RK27,
+IR 0.39, one year 51 points behind) were not chosen and must not be promoted from the test years.
+
+Why: the average large cap made 10.2% a year against SPY's 13.8%, because a few giants drove the
+S&P. The momentum picks beat that average by 0.6 to 4.0 points a year, but not reliably (t below 1),
+and in 2020 they won big while 2021 gave it back. Bigger, equal-weight lists only move closer to the
+average stock. 2018-2026 is now a seen period: a later round needs a live record to confirm it.
+
+Data defects found: share counts are today's, so mis-sized companies need the trading filter in
+barstore.rk.pool; Berkshire Hathaway is missing; 219 of 1,048 recent stock splits do not line up
+with the price history (EMBJ, SPWR among live leads).
