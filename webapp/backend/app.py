@@ -8,9 +8,10 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 from typing import Literal
 
-from fastapi import FastAPI, Query, Request
+from fastapi import Body, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
@@ -221,6 +222,41 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         """Known trading strategies and our own verdict on each."""
         from strategy_library import library
         return library()
+
+    borrow_lock = threading.Lock()
+    borrow_path = os.path.join(data_dir, "practice_borrow.json")
+
+    def _borrow() -> dict:
+        if not os.path.exists(borrow_path):
+            return {}
+        with open(borrow_path) as f:
+            return json.load(f)
+
+    @app.get("/api/practice")
+    def practice_trades():
+        """Practice trades on the one list (scripts/precompute_practice.py)."""
+        from barstore import practice
+        path = os.path.join(data_dir, "practice.json")
+        if not os.path.exists(path):
+            return {"available": False}
+        with open(path) as f:
+            d = json.load(f)
+        return {"available": True, "updated": d["updated"], **practice.view(d["trades"], _borrow())}
+
+    @app.post("/api/practice/borrow")
+    def practice_borrow(as_of: str = Body(...), ticker: str = Body(...), can_short: bool | None = Body(None)):
+        """The user's own note: could their broker short this name? null clears it."""
+        with borrow_lock:
+            notes = _borrow()
+            key = f"{as_of}|{ticker}"
+            if can_short is None:
+                notes.pop(key, None)
+            else:
+                notes[key] = can_short
+            with open(borrow_path + ".tmp", "w") as f:
+                json.dump(notes, f)
+            os.replace(borrow_path + ".tmp", borrow_path)
+        return {"saved": True}
 
     @app.get("/api/focus")
     def focus_list():

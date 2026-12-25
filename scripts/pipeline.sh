@@ -38,6 +38,9 @@ fi
 # the home page: the one list (strongest tested shorts, rule frozen) and its record
 .venv/bin/python scripts/precompute_focus.py      >> "$LOG" 2>&1 \
   || echo "WARNING: focus list failed (home page keeps the previous list)" >> "$LOG"
+# practice trades on the one list: log it once before it trades, refresh every result
+.venv/bin/python scripts/precompute_practice.py   >> "$LOG" 2>&1 \
+  || echo "WARNING: practice trades failed (page keeps the previous results)" >> "$LOG"
 # Daily Book on probation: today's hedged 100/100 book, journaled and scored (spec
 # 2026-12-19-daily-book-design.md addendum 2). A candidate, not an input to the ideas, so
 # a failure never fails the pipeline.

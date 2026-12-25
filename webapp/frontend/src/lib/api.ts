@@ -468,6 +468,19 @@ export interface MoversResponse {
   available: boolean; as_of: string; moves: Move[]
   summary: { side: 'up' | 'down'; reason: string; label: string; '5': MoveLean; '21': MoveLean }[]
 }
+export interface PracticeTotals {
+  closed: number; open: number; waiting: number; no_fill: number; open_dollars: number
+  dollars?: number; ret?: number; vs_spy?: number; win?: number; worst?: number
+}
+export interface PracticeTrade {
+  as_of: string; ticker: string; name: string; rank: number; status: 'waiting' | 'open' | 'closed' | 'no_fill'; days: number
+  entry_date: string | null; entry: number | null; exit_date: string | null; last: number | null
+  ret: number | null; vs_spy: number | null; worst: number | null; can_short: boolean | null
+}
+export interface PracticeResponse {
+  available: boolean; updated: string; stake: number; hold: number; lists: number; lists_needed: number
+  totals: PracticeTotals; shortable: { checked: number; yes: number; totals: PracticeTotals }; trades: PracticeTrade[]
+}
 export interface FocusSummary {
   n: number; lists: number; lists_won?: number; ret?: number; vs_spy?: number; vs_spy_median?: number
   win?: number; beat?: number; worst?: number; first?: string; last?: string
@@ -744,6 +757,8 @@ export const api = {
     get<{ buckets: PlaybookBucket[] }>(`/playbook/buckets${qs({ side, universe })}`),
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
   focus: () => get<FocusResponse>('/focus'),
+  practice: () => get<PracticeResponse>('/practice'),
+  practiceBorrow: (as_of: string, ticker: string, can_short: boolean | null) => post<{ saved: boolean }>('/practice/borrow', { as_of, ticker, can_short }),
   movers: () => get<MoversResponse>('/movers'),
   library: () => get<LibraryResponse>('/library'),
   running: () => get<RunningResponse>('/watchlist/running'),

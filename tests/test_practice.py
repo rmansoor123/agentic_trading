@@ -1,0 +1,51 @@
+import datetime as dt
+
+import pandas as pd
+import pytest
+
+from barstore import focus, practice as P
+
+UTC = dt.timezone.utc
+FOCUS = {"as_of": "2026-12-24", "leads": [{"ticker": t, "name": t, "rank": i, "strength": 0.9, "close": 10.0} for i, t in enumerate(("A", "B", "C"), 1)]}
+EMPTY = pd.DataFrame(columns=P.COLUMNS)
+DAYS = ["2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-04", "2027-01-05"]
+
+
+def _bars(open_, close, high=None, days=DAYS):
+    n = len(days)
+    return pd.DataFrame({"open": [open_] * n, "close": close[:n], "high": (high or close)[:n]}, index=days, dtype=float)
+
+
+def test_a_list_is_logged_once_and_only_before_it_trades():
+    before = dt.datetime(2026, 12, 28, 14, 29, tzinfo=UTC)                    # 9:29 in New York
+    log = P.record(EMPTY, FOCUS, before, "2026-12-28")
+    assert log["ticker"].tolist() == ["A", "B", "C"]
+    changed = {**FOCUS, "leads": FOCUS["leads"][:1]}
+    assert P.record(log, changed, before, "2026-12-28") is log
+    assert P.record(EMPTY, FOCUS, before + dt.timedelta(minutes=1), "2026-12-28").empty
+    assert P.record(EMPTY, {**FOCUS, "as_of": "2026-12-23"}, before - dt.timedelta(days=5), "2026-12-24").empty
+
+
+def test_results_follow_the_frozen_rule():
+    log = P.record(EMPTY, FOCUS, dt.datetime(2026, 12, 26, tzinfo=UTC), "2026-12-28")
+    spy = _bars(100.0, [100, 100, 101, 101, 101, 102, 150])
+    bars = {"A": _bars(10.0, [10, 9, 9, 9, 9, 8, 50], [10, 10, 14, 9, 9, 9, 60]), "B": _bars(10.0, [10] * 7, days=DAYS[:1])}
+    a, b, c = P.trades(log, bars, spy)
+    assert (a["status"], a["days"], a["entry_date"], a["exit_date"]) == ("closed", 5, "2026-12-28", "2027-01-04")
+    assert a["ret"] == pytest.approx(0.2) and a["vs_spy"] == pytest.approx(0.22) and a["worst"] == pytest.approx(-0.4)
+    assert b["status"] == c["status"] == "no_fill"
+    o, k = (pd.DataFrame({"SPY": spy[x], "A": bars["A"][x]}) for x in ("open", "close"))
+    f = focus.results(pd.DataFrame({"as_of": ["2026-12-24"], "ticker": ["A"]}), o, k).iloc[0]
+    assert (f["ret"], f["vs_spy"]) == (pytest.approx(a["ret"]), pytest.approx(a["vs_spy"]))      # same rule as the home page
+    assert P.trades(log, bars, spy.iloc[:3])[0]["status"] == "open"
+    assert P.trades(log, bars, spy.iloc[:1])[0]["status"] == "waiting"
+
+
+def test_totals_keep_open_trades_apart_and_follow_the_shortable_marks():
+    base = {"as_of": "2026-12-24", "rank": 1, "vs_spy": 0.0}
+    rows = [{**base, "ticker": "A", "status": "closed", "ret": 0.2}, {**base, "ticker": "B", "status": "closed", "ret": -0.5},
+            {**base, "ticker": "C", "status": "open", "ret": 0.1}]
+    v = P.view(rows, {"2026-12-24|A": True, "2026-12-24|B": False})
+    t = v["totals"]
+    assert (t["closed"], t["dollars"], t["worst"], t["win"], t["open_dollars"]) == (2, pytest.approx(-300), -0.5, 0.5, pytest.approx(100))
+    assert v["shortable"]["checked"] == 2 and v["shortable"]["totals"]["dollars"] == pytest.approx(200)
