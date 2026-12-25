@@ -89,3 +89,15 @@ def view(rows: list[dict], borrow: dict[str, bool]) -> dict:
     return {"stake": STAKE, "hold": HOLD, "lists": len(lists), "lists_needed": FREEZE_SESSIONS,
             "totals": totals(rows), "shortable": {"checked": len(checked), "yes": len(yes), "totals": totals(yes)},
             "trades": sorted(rows, key=lambda r: (r["as_of"], -r["rank"]), reverse=True)}
+
+
+def stopped_return(opens, highs, closes, stop: float | None) -> float:
+    """A short's gain from the first open to the last close, leaving at `stop` above the entry if the
+    stock trades there first, or at the open when it opens beyond it."""
+    entry = opens[0]
+    if stop is not None:
+        level = entry * (1 + stop)
+        for i, (o, h) in enumerate(zip(opens, highs)):
+            if h >= level:
+                return 1 - (max(o, level) if i else level) / entry
+    return 1 - closes[-1] / entry

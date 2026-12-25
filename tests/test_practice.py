@@ -49,3 +49,11 @@ def test_totals_keep_open_trades_apart_and_follow_the_shortable_marks():
     t = v["totals"]
     assert (t["closed"], t["dollars"], t["worst"], t["win"], t["open_dollars"]) == (2, pytest.approx(-300), -0.5, 0.5, pytest.approx(100))
     assert v["shortable"]["checked"] == 2 and v["shortable"]["totals"]["dollars"] == pytest.approx(200)
+
+
+def test_a_stop_fills_at_its_price_or_at_a_worse_open():
+    o, h, c = [10, 10, 14], [10.5, 11, 15], [10, 10.5, 9]
+    assert P.stopped_return(o, h, c, None) == pytest.approx(0.1)
+    assert P.stopped_return(o, h, c, 0.10) == pytest.approx(-0.1)
+    assert P.stopped_return(o, h, c, 0.30) == pytest.approx(-0.4)                # gapped past 13, filled at 14
+    assert P.stopped_return(o, h, c, 0.60) == pytest.approx(0.1)
