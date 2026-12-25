@@ -125,7 +125,7 @@ def main() -> int:
     regime = market_regime(load_benchmark(store, days[0], days[-1], sessions=set(days)))
     m = moves(bars, days, "2014-01-01")
     del bars
-    rep = earnings_sessions(store._read_table("earnings"), days)
+    rep = earnings_sessions(pd.read_parquet(os.path.join(data_dir, "earnings.parquet")), days)
     m["reported"] = [k in rep for k in zip(m["ticker"], m["date"])]
     print(f"{len(m):,} moves ({time.time() - t0:.0f}s)", flush=True)
     out = {"end": days[-1], "size": {}, "reason": {}}
