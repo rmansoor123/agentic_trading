@@ -453,6 +453,21 @@ export interface RunningResponse {
   available: boolean; as_of: string; count: number; odds: { run: number; run_peers: number; crash: number }
   themes: { theme: string; stocks: RunningStock[] }[]; list_headlines: Record<string, Headline>
 }
+export type StrategyStatus = 'passed' | 'mixed' | 'failed' | 'can_test' | 'needs_data' | 'out_of_reach'
+export interface LibraryResponse {
+  count: number; status: Record<StrategyStatus, string>
+  groups: { group: string; strategies: { name: string; how: string; who: string; hold: string; source: string; status: StrategyStatus; ours: string }[] }[]
+}
+export interface MoveLean { n: number; fade: number | null; t: number | null; win: number | null; lean: 'fade' | 'follow' | null; strength: string }
+export interface Move {
+  ticker: string; name: string; sector: string | null; ret: number; close: number; market_cap: number | null
+  reason: string | null; label: string; headline: { date: string; title: string; link: string } | null
+  evidence: { basis: 'reason' | 'size'; '5': MoveLean; '21': MoveLean } | null
+}
+export interface MoversResponse {
+  available: boolean; as_of: string; moves: Move[]
+  summary: { side: 'up' | 'down'; reason: string; label: string; '5': MoveLean; '21': MoveLean }[]
+}
 export interface FocusSummary {
   n: number; lists: number; lists_won?: number; ret?: number; vs_spy?: number; vs_spy_median?: number
   win?: number; beat?: number; worst?: number; first?: string; last?: string
@@ -729,6 +744,8 @@ export const api = {
     get<{ buckets: PlaybookBucket[] }>(`/playbook/buckets${qs({ side, universe })}`),
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
   focus: () => get<FocusResponse>('/focus'),
+  movers: () => get<MoversResponse>('/movers'),
+  library: () => get<LibraryResponse>('/library'),
   running: () => get<RunningResponse>('/watchlist/running'),
   briefing: () => get<BriefingResponse>('/briefing'),
   jobs: () => get<JobsResponse>('/jobs'),

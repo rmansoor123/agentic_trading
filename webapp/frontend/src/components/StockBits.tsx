@@ -15,7 +15,7 @@ export function Spark({ values, tone = '#dc2626' }: { values: number[]; tone?: s
   )
 }
 
-export function News({ h }: { h: Headline }) {
+export function News({ h }: { h: Omit<Headline, 'takeover'> & { takeover?: boolean } }) {
   const when = new Date(h.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
   return (
     <div className="mt-1 text-xs text-gray-500">

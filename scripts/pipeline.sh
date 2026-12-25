@@ -46,6 +46,9 @@ fi
 # stocks already running (watchlist, not a signal) and headlines for them and the one list
 .venv/bin/python scripts/precompute_watchlist.py  >> "$LOG" 2>&1 \
   || echo "WARNING: running watchlist failed (page keeps the previous one)" >> "$LOG"
+# big moves of the last session, the news behind them and what moves like them did next
+.venv/bin/python scripts/precompute_movers.py  >> "$LOG" 2>&1 \
+  || echo "WARNING: news movers failed (page keeps the previous one)" >> "$LOG"
 # coverage guardrail: alert (non-fatal) if the store falls behind the authoritative
 # symbol list, so a gap like the RBLX/SNOW miss can never sit silent again.
 # threshold 300 reflects ~227 closed-end funds/preferreds in the CEF/preferred tail

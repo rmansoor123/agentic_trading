@@ -1426,3 +1426,33 @@ Every other lead stays under All ideas; the old home page is now Screener.
 
 Also fixed: the nightly flow metrics stopped on Dec 25 because eleven new listings had only short
 interest that was not published yet.
+
+## 2026-12-25 — Big moves: jumps without earnings fall back, drops do not bounce
+
+Specs `2026-12-25-overreaction-design.md` (rules first; follow-up checks written after the first run)
+and `2026-12-25-news-study-design.md`. Moves of 10%+, $5+ and $5M+/day the day before, entry next open.
+
+| Group, 2014–2026 | Moves | 5 days vs SPY | 21 days vs SPY | vs equally jumpy stocks, 5 / 21 days |
+|---|---|---|---|---|
+| Short a jump, no earnings | 33,475 | +1.13 points, t 5.9 | +2.31, t 4.2 | +0.78, t 6.2 / +1.76, t 6.5 |
+| Short a 20%+ jump, no earnings | 4,475 | +2.28, t 6.2 | +5.86, t 5.1 | +2.21, t 6.2 / +5.17, t 6.9 |
+| Buy a drop, no earnings | 26,926 | -0.21, t -6.0 | -1.61, t -4.0 | -0.25, t -5.9 / -1.05, t -4.4 |
+| Buy such a drop on a day SPY fell 2%+ | 8,859 (104 days) | +0.53, t 0.3 | +1.29, t 0.3 | +0.39, t 0.7 / +0.70, t -0.1 |
+
+Moves on earnings: no pattern in either direction at 1, 5 or 21 days. By reason (6,500 sampled moves,
+2021–26): jumps with no story found fall back (5 days +1.23, t 4.0); drops with no story keep lagging
+(21 days -4.30, t 4.1). Over half the moves had no story in our feed, so "no story found" is not proof of
+no news. Drug news on drops and deals on jumps: no evidence. The other reasons had fewer than 100
+moves and are not judged; legal trouble (32 drops, +2.5 and +7.9 points) looks interesting but proves nothing.
+
+Article COUNTS add nothing to the live short list: quiet minus news-heavy run-ups -0.02 points,
+t -0.5 in the strongest fifth; +0.38, t 1.5 in the top 20.
+
+This overlaps the reversal shorts already live; it is context on the News movers page, not a new lead
+source, and the frozen one-list rule is unchanged. Averages hide squeezes (next entry).
+
+## 2026-12-25 — The one-list rule over 13 years
+
+`scripts/run_one_list_history.py`: +0.58% per 5-session list (t 2.5), +0.81 points vs SPY (t 3.9), +0.78 vs
+equally jumpy stocks (t 8.4). About zero in 2014–19, ahead of SPY every year 2020–26. 54% of picks gained;
+the worst pick lost 860% and the worst list 97%. Descriptive only: the signals were chosen on this history.

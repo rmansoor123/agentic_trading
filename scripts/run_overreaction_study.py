@@ -22,6 +22,7 @@ from barstore import sessions                                    # noqa: E402
 from barstore.adapters.eodhd import EODHDAdapter                 # noqa: E402
 from barstore.lab.panel import load_adjusted_bars, load_benchmark, market_regime  # noqa: E402
 from barstore.lab.verdict import judge                           # noqa: E402
+from barstore.movers import earnings_sessions                    # noqa: E402
 from barstore.news_reason import reason                          # noqa: E402
 from barstore.store.barstore import BarStore                     # noqa: E402
 
@@ -46,19 +47,6 @@ def moves(bars: pd.DataFrame, days: list[str], start: str) -> pd.DataFrame:
     return out.rename_axis(["date", "ticker"]).reset_index()
 
 
-def earnings_sessions(earn: pd.DataFrame, days: list[str]) -> set:
-    """(ticker, session) pairs whose close-to-close move holds the reaction to a report. Reports
-    with no stated time count for both sessions they could move."""
-    d = np.asarray(days)
-    e = earn[["ticker", "report_date", "timing"]].dropna(subset=["report_date"])
-    i = np.searchsorted(d, e["report_date"].astype(str).to_numpy())
-    t = e["timing"].fillna("").astype(str).str.lower()
-    out = set()
-    for m, k in ((~t.str.contains("after"), 0), (~t.str.contains("before"), 1)):
-        j = i[m.to_numpy()] + k
-        good = j < len(d)
-        out |= set(zip(e["ticker"][m].to_numpy()[good], d[j[good]]))
-    return out
 
 
 def fetch(sample: pd.DataFrame, names: dict, before: dict, adapter, path: str) -> pd.DataFrame:

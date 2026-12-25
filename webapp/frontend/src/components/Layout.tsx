@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 
 const NAV = [
   { to: '/', label: 'Today', end: true, icon: '◎' },
+  { to: '/movers', label: 'News movers', icon: '⚡' },
   { to: '/running', label: 'Running now', icon: '↗' },
   { to: '/ideas', label: 'My Ideas', icon: '★' },
   { to: '/market', label: 'Market', icon: '▦' },
@@ -15,6 +16,7 @@ const NAV = [
   { to: '/backtest', label: 'Backtest', icon: '◔' },
   { to: '/scorecard', label: 'Scorecard', icon: '▤' },
   { to: '/paper', label: 'Paper', icon: '✎' },
+  { to: '/library', label: 'Strategy library', icon: '❏' },
   { to: '/strategies', label: 'Strategies', icon: '⚙' },
   { to: '/reports', label: 'Reports', icon: '▤' },
   { to: '/glossary', label: 'Glossary', icon: '❑' },

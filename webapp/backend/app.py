@@ -207,6 +207,21 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         with open(path) as f:
             return {"available": True, **json.load(f)}
 
+    @app.get("/api/movers")
+    def big_movers():
+        """The last session's big moves with their news (scripts/precompute_movers.py)."""
+        path = os.path.join(data_dir, "movers.json")
+        if not os.path.exists(path):
+            return {"available": False}
+        with open(path) as f:
+            return {"available": True, **json.load(f)}
+
+    @app.get("/api/library")
+    def strategy_library():
+        """Known trading strategies and our own verdict on each."""
+        from strategy_library import library
+        return library()
+
     @app.get("/api/focus")
     def focus_list():
         """The home page's one list and its record (scripts/precompute_focus.py)."""
