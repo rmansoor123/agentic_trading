@@ -51,4 +51,14 @@ ETFS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "ICLN": ("Clean energy", "Utilities", ("Utilities - Renewable",)),
     "XLRE": ("Real estate", "Real Estate", ("REIT - Diversified", "REIT - Healthcare Facilities", "REIT - Hotel & Motel", "REIT - Industrial", "REIT - Office", "REIT - Residential", "REIT - Retail", "REIT - Specialty", "Real Estate - Development", "Real Estate Services")),
 }
+# whole-market funds: shown next to the industry funds, but not in the pair trades, whose test covered industry funds only
+INDEX_FUNDS: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "MDY": ("S&P MidCap 400", "Index funds", ()),
+    "IWM": ("Russell 2000, small caps", "Index funds", ()),
+    "QQQ": ("Nasdaq 100", "Index funds", ()),
+    "QQQM": ("Nasdaq 100, lower fee", "Index funds", ()),
+    "QQQI": ("Nasdaq 100, option income", "Index funds", ()),
+    "SPMO": ("S&P 500 momentum", "Index funds", ()),
+}
+ALL = {**INDEX_FUNDS, **ETFS}
 BY_INDUSTRY = {i: t for t, (_, _, inds) in ETFS.items() for i in inds}

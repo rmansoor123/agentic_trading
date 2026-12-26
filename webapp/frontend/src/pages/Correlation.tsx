@@ -97,7 +97,7 @@ function Timeline({ d }: { d: Data }) {
   const shift = (e: EtfRow) => { const c = e.corr[idx]; return c['1M'] != null && c['1Y'] != null ? c['1M'] - c['1Y'] : null }
   const rows = [...etfs].sort((a, b) => sort === 'high' ? (b.corr[idx]['1M'] ?? -2) - (a.corr[idx]['1M'] ?? -2) : sort === 'change' ? (shift(b) ?? -2) - (shift(a) ?? -2) : 0)
   const by = [...rows]
-  if (sort === 'sector') by.sort((a, b) => a.sector.localeCompare(b.sector))
+  if (sort === 'sector') by.sort((a, b) => Number(b.sector === 'Index funds') - Number(a.sector === 'Index funds') || a.sector.localeCompare(b.sector))
   return (
     <Card className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">

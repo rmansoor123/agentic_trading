@@ -43,8 +43,8 @@ def test_board_gaps_weekends_stale_and_missing():
 
 def test_unusual_lists_each_market_once():
     def r(name, **z):
-        return {"name": name, "unit": "pct", "worse_up": False, "stale": False, "z": {"1D": None, "5D": None, "1M": None, **z}, "moves": {"1D": .1, "5D": .1, "1M": .1}}
-    u = K.unusual([{"name": "g", "rows": [r("a", **{"1D": 2.5, "5D": -3.0}), r("b", **{"1D": 1.9}), r("c")]}])
+        return {"id": name, "name": name, "unit": "pct", "worse_up": False, "stale": False, "z": {"1D": None, "5D": None, "1M": None, **z}, "moves": {"1D": .1, "5D": .1, "1M": .1}}
+    u = K.unusual([{"name": "g", "rows": [r("a", **{"1D": 2.5, "5D": -3.0}), r("b", **{"1D": 1.9}), r("c"), r("QQQM", **{"1D": 5.0})]}])
     assert [(x["name"], x["period"]) for x in u] == [("a", "5D")]
 
 

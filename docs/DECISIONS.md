@@ -1681,3 +1681,8 @@ on-balance volume, and ten readings combined ("Indicators agree").
 - **Agreement adds nothing:** 9 of 10 readings up made +0.35% in 10 sessions against SPY's +0.41% (t -1.4).
 - **Chasing a volume thrust did worse than the average stock** (t -2.1, 0 of 5 periods).
 - With the averages, 188 technical tests in one day and no pass: price-and-volume signals known to everyone are not an edge on their own here. The next work should use company data.
+
+## 2026-12-26 — Index funds on the correlation and macro pages
+
+At the user's request MDY, IWM, QQQ, QQQM, QQQI and SPMO sit in their own "Index funds" group on `/correlation` and under US stocks on `/market`. They are kept out of the
+ETF pair trades (`relative.stretched`), whose study covered the 45 industry funds only. QQQM and QQQI are left out of "unusual moves", since QQQ stands for the same index.

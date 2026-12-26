@@ -74,4 +74,12 @@ def test_the_timeline_uses_minutes_for_days_and_days_for_months():
     r = c.pct_change()
     assert out["XLK"]["corr"]["QQQ"]["3M"] == pytest.approx(r["XLK"].tail(63).corr(r["QQQ"].tail(63)), abs=0.006)
     assert out["GDX"]["state"] == "away" and out["XLK"]["state"] == "steady" and out["XLK"]["industries"] == [{"name": "Computer Hardware", "fit": 1.0, "weak": False}]
-    assert len(out["SMH"]["dates"]) == len(out["XLK"]["line"]["SPY"])
+    assert len(next(iter(out.values()))["dates"]) == len(out["XLK"]["line"]["SPY"])
+
+
+def test_index_funds_are_shown_but_never_paired():
+    assert set(etfs.INDEX_FUNDS) == {"MDY", "IWM", "QQQ", "QQQM", "QQQI", "SPMO"} and not set(etfs.INDEX_FUNDS) & set(etfs.ETFS)
+    c = _closes()
+    c = c.assign(**{t: c["SPY"] * (1 + 0.001 * i) for i, t in enumerate(etfs.INDEX_FUNDS)})
+    rows = X.timeline(c, pd.DataFrame(), c[[]])
+    assert [r["ticker"] for r in rows][:6] == list(etfs.INDEX_FUNDS) and len(rows) == len(etfs.ALL)

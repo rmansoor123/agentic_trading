@@ -13,8 +13,9 @@ STALE_DAYS = 5
 # (id, name, how it is fetched, unit). unit: pct = percent change; bp = basis points of a yield or
 # spread in percent; bps = already in basis points; pts = points
 GROUPS: list[tuple[str, list[tuple[str, str, str, str]]]] = [
-    ("US stocks", [("SPY", "S&P 500", "fund", "pct"), ("QQQ", "Nasdaq 100", "fund", "pct"), ("IWM", "Small caps (Russell 2000)", "fund", "pct"),
-                   ("RSP", "S&P 500, equal weight", "fund", "pct"), ("DIA", "Dow Jones", "fund", "pct")]),
+    ("US stocks", [("SPY", "S&P 500", "fund", "pct"), ("QQQ", "Nasdaq 100", "fund", "pct"), ("MDY", "Mid caps (S&P 400)", "fund", "pct"), ("IWM", "Small caps (Russell 2000)", "fund", "pct"),
+                   ("RSP", "S&P 500, equal weight", "fund", "pct"), ("DIA", "Dow Jones", "fund", "pct"),
+                   ("SPMO", "S&P 500 momentum (SPMO)", "fund", "pct"), ("QQQM", "Nasdaq 100, lower fee (QQQM)", "fund", "pct"), ("QQQI", "Nasdaq 100, option income (QQQI)", "fund", "pct")]),
     ("World stocks", [("STOXX50E.INDX", "Euro Stoxx 50", "eod", "pct"), ("GDAXI.INDX", "Germany DAX", "eod", "pct"), ("FCHI.INDX", "France CAC 40", "eod", "pct"),
                       ("ISF.LSE", "UK FTSE 100 (fund)", "eod", "pct"), ("N225.INDX", "Japan Nikkei 225", "eod", "pct"), ("SSEC.INDX", "China Shanghai", "eod", "pct"),
                       ("HSI.INDX", "Hong Kong Hang Seng", "eod", "pct"), ("KS11.INDX", "Korea KOSPI", "eod", "pct"), ("TWII.INDX", "Taiwan TAIEX", "eod", "pct"),
@@ -43,6 +44,7 @@ ASSETS = {a: (n, how, unit, g) for g, rows in GROUPS for a, n, how, unit in rows
 FUNDS = [a for a, v in ASSETS.items() if v[1] == "fund"]
 EOD = [a for a, v in ASSETS.items() if v[1] == "eod"]
 FRED = [a for a, v in ASSETS.items() if v[1] == "fred"]
+TWINS = {"QQQM", "QQQI"}                          # these follow QQQ, which already stands for them among the unusual moves
 # a rise in these is bad for risk, so the page colours it red
 WORSE_UP = {"Government bond yields", "Default insurance (CDS, 5-year)", "Corporate bond spreads", "Volatility"}
 
@@ -117,7 +119,7 @@ def unusual(groups: list[dict], limit: int = 8) -> list[dict]:
     for g in groups:
         for r in g["rows"]:
             k = max((k for k in ("1D", "5D", "1M") if r["z"][k] is not None), key=lambda k: abs(r["z"][k]), default=None)
-            if k and abs(r["z"][k]) >= UNUSUAL and not r["stale"]:
+            if k and abs(r["z"][k]) >= UNUSUAL and not r["stale"] and r["id"] not in TWINS:
                 out.append({"name": r["name"], "group": g["name"], "worse_up": r["worse_up"], "unit": r["unit"], "period": k, "move": r["moves"][k], "z": r["z"][k]})
     return sorted(out, key=lambda x: -abs(x["z"]))[:limit]
 

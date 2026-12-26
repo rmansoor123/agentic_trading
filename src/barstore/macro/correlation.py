@@ -89,7 +89,7 @@ def quarter_hours(closes: dict[str, pd.Series]) -> pd.DataFrame:
 
 def timeline(close: pd.DataFrame, minutes: pd.DataFrame, industries: pd.DataFrame) -> list[dict]:
     """Each fund's correlation with the three indexes from one day to one year, its line over three years, and what it holds for."""
-    from barstore.macro.etfs import BY_INDUSTRY, ETFS, WEAK_FIT
+    from barstore.macro.etfs import ALL, BY_INDUSTRY, WEAK_FIT
 
     def f(v, n=4):
         return round(float(v), n) if pd.notna(v) and np.isfinite(v) else None
@@ -100,9 +100,10 @@ def timeline(close: pd.DataFrame, minutes: pd.DataFrame, industries: pd.DataFram
     ind = industries.pct_change(fill_method=None).reindex(r.index).tail(PAST)
     beta = against(r, r["SPY"], PAST)[1].iloc[-1]
     lines = {t: against(r, r[t], NOW)[0].tail(252 * YEARS).iloc[::-STEP][::-1] for t in INDEXES}
-    near = r[list(ETFS)].tail(PAST).corr(min_periods=PAST - 5)
+    funds = {e: v for e, v in ALL.items() if e in close}
+    near = r[list(funds)].tail(PAST).corr(min_periods=PAST - 5)
     out = []
-    for e, (name, sector, _) in ETFS.items():
+    for e, (name, sector, _) in funds.items():
         if pd.isna(close[e].iloc[-1]):
             continue
         corr = {}

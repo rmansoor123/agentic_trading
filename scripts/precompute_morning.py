@@ -32,7 +32,7 @@ from barstore.adapters.eodhd import EODHDAdapter                  # noqa: E402
 from barstore.briefing import ET, confirmed                       # noqa: E402
 from barstore.lab.panel import load_adjusted_bars                 # noqa: E402
 from barstore.lab import fast_bars                            # noqa: E402
-from barstore.macro.etfs import ETFS                          # noqa: E402
+from barstore.macro.etfs import ALL, ETFS                     # noqa: E402
 from barstore.macro import board as K, cds as C, company_cds as CC, correlation as X, industry as I, relative as REL, series as S, view as V, world as G   # noqa: E402
 from barstore.market_calendar import session_close                # noqa: E402
 from barstore.store.barstore import BarStore                      # noqa: E402
@@ -374,7 +374,7 @@ def etf_minutes(adapter, last: str) -> tuple[pd.DataFrame, list[str]]:
         except Exception as e:                       # noqa: BLE001 — the daily periods still count
             log.warning("no 5-minute prices for %s: %s", t, type(e).__name__)
             return t, None
-    names = [*X.INDEXES, *ETFS]
+    names = list(dict.fromkeys([*X.INDEXES, *ALL]))
     with ThreadPoolExecutor(5) as ex:
         got = dict(ex.map(one, names))
     return X.quarter_hours({t: s for t, s in got.items() if s is not None}), [t for t in names if got[t] is None]
@@ -400,7 +400,7 @@ def correlation_section(data_dir: str, adapter, last: str) -> dict:
     s = s[(s["type"] == "common") & s["sector"].fillna("").ne("")]
     out = X.snapshot(ind, px, s.groupby("industry")["sector"].agg(lambda v: v.mode().iloc[0]).to_dict())
     days = list(px.index[px["SPY"].notna()])
-    w = fast_bars.tables(data_dir, [*X.INDEXES, *ETFS], days[0], last, days)
+    w = fast_bars.tables(data_dir, [*X.INDEXES, *ALL], days[0], last, days)
     w["close"] = w["close"].ffill(limit=2)           # a day the vendor missed must not blank a year
     minutes, missing = etf_minutes(adapter, last)
     out["etfs"] = X.timeline(w["close"], minutes, X.levels(ind))
