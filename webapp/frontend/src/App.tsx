@@ -18,6 +18,7 @@ import Scorecard from './pages/Scorecard'
 import Paper from './pages/Paper'
 import Strategies from './pages/Strategies'
 import Industries from './pages/Industries'
+import Correlation from './pages/Correlation'
 import Trending from './pages/Trending'
 import Market from './pages/Market'
 import Ideas from './pages/Ideas'
@@ -37,6 +38,7 @@ export default function App() {
           <Route path="screener" element={<Screener />} />
           <Route path="ideas" element={<Ideas />} />
           <Route path="industries" element={<Industries />} />
+          <Route path="correlation" element={<Correlation />} />
           <Route path="trending" element={<Trending />} />
           <Route path="market" element={<Market />} />
           <Route path="horizons" element={<Horizons />} />

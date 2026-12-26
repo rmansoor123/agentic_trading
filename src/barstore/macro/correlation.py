@@ -34,3 +34,39 @@ def against(r: pd.DataFrame, m: pd.Series, n: int) -> tuple[pd.DataFrame, pd.Dat
 def percentile(s: pd.Series, n: int = HISTORY) -> pd.Series:
     """Where each value stands among its own last n, 0 to 1."""
     return s.rolling(n, min_periods=n // 2).rank(pct=True)
+
+
+WEEK, YEARS, BREAK = 5, 3, 0.10
+
+
+def snapshot(ind: pd.DataFrame, px: pd.DataFrame, parents: dict[str, str | None]) -> dict:
+    """What the page shows. ind: data/macro/industries.parquet (four years or more); px: closes of INDEXES by date;
+    parents: industry -> sector. `own` is the 63-session return the S&P 500 does not explain (return less beta x its return)."""
+    def f(v):
+        return float(v) if pd.notna(v) and np.isfinite(v) else None
+    out: dict = {}
+    for level in ("sector", "industry"):
+        lv = levels(ind, level)
+        lv = lv.loc[:, lv.iloc[-1].notna()]
+        p = px.reindex(lv.index)
+        if p.iloc[-1].isna().any():
+            raise RuntimeError(f"index prices do not reach {lv.index[-1]}")
+        r, m = lv.pct_change(fill_method=None), p.pct_change(fill_method=None)
+        now = {t: against(r, m[t], NOW) for t in INDEXES}
+        spy = now["SPY"][0]
+        past = against(r, m["SPY"], PAST)[0].shift(NOW).iloc[-1]
+        ret = lv.iloc[-1] / lv.iloc[-1 - NOW] - 1
+        own = ret - now["SPY"][1].iloc[-1] * float(p["SPY"].iloc[-1] / p["SPY"].iloc[-1 - NOW] - 1)
+        rows = [{"name": g, "sector": parents.get(g) if level == "industry" else None, "corr": {t: f(now[t][0][g].iloc[-1]) for t in INDEXES},
+                 "beta": {t: f(now[t][1][g].iloc[-1]) for t in INDEXES}, "past": f(past[g]), "change": f(spy[g].iloc[-1] - past[g]), "ret": f(ret[g]), "own": f(own[g])}
+                for g in lv if f(spy[g].iloc[-1]) is not None]
+        out["industries" if level == "industry" else "sectors"] = sorted(rows, key=lambda x: -x["corr"]["SPY"])
+        if level == "industry":
+            avg = spy.mean(axis=1).dropna()
+            recent = avg.tail(252 * YEARS)
+            out["together"] = {"now": float(avg.iloc[-1]), "percentile": f(percentile(avg).iloc[-1]), "median": float(recent.median()),
+                               "history": [{"date": d, "value": round(float(v), 4)} for d, v in recent.iloc[::-WEEK][::-1].items()]}
+            out["broke_away"] = [x["name"] for x in sorted((x for x in rows if x["change"] is not None and x["change"] <= -BREAK), key=lambda x: x["change"])][:8]
+            out["joined"] = [x["name"] for x in sorted((x for x in rows if x["change"] is not None and x["change"] >= BREAK), key=lambda x: -x["change"])][:8]
+            out["date"] = lv.index[-1]
+    return {**out, "indexes": INDEXES}

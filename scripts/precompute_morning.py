@@ -31,7 +31,7 @@ from barstore import market_news as N, movers as M, news_store, trending as T   
 from barstore.adapters.eodhd import EODHDAdapter                  # noqa: E402
 from barstore.briefing import ET, confirmed                       # noqa: E402
 from barstore.lab.panel import load_adjusted_bars                 # noqa: E402
-from barstore.macro import board as K, cds as C, company_cds as CC, industry as I, series as S, view as V, world as G   # noqa: E402
+from barstore.macro import board as K, cds as C, company_cds as CC, correlation as X, industry as I, series as S, view as V, world as G   # noqa: E402
 from barstore.market_calendar import session_close                # noqa: E402
 from barstore.store.barstore import BarStore                      # noqa: E402
 from barstore.watchlist import _FILLER                            # noqa: E402
@@ -50,9 +50,9 @@ INDEXES = {"N225.INDX": "Japan (Nikkei)", "HSI.INDX": "Hong Kong (Hang Seng)", "
            "EURUSD.FOREX": "Euro vs dollar", "BTC-USD.CC": "Bitcoin"}
 EARLY = {"SPY": "S&P 500", "QQQ": "Nasdaq 100", "IWM": "Small caps", "TLT": "Long Treasury bonds",
          "GLD": "Gold", "USO": "Oil", "UUP": "Dollar"}
-SECTIONS = ("macro", "board", "company_cds", "fx", "countries", "industries", "news", "movers", "trending")
+SECTIONS = ("macro", "board", "company_cds", "fx", "countries", "industries", "news", "movers", "trending", "correlation")
 EVENING = ("macro", "board", "company_cds", "fx", "countries")
-AFTER_INDICATORS = ("industries", "trending")
+AFTER_INDICATORS = ("industries", "trending", "correlation")
 MAX_ARTICLES = 100
 COUNTRY_NEWS_DAYS, CALENDAR_DAYS = 4, 7
 
@@ -360,6 +360,17 @@ def trending_section(data_dir: str, adapter, last: str, uni: pd.DataFrame, early
     return {"rows": rows, "groups": groups, "scanned": int(len(uni)), "evidence": T.evidence(_load(studies[-1])) if studies else []}
 
 
+def correlation_section(data_dir: str, last: str) -> dict:
+    start = (dt.date.fromisoformat(last) - dt.timedelta(days=2300)).isoformat()    # three years, each ranked in its own past three
+    ind = pd.read_parquet(os.path.join(data_dir, "macro", "industries.parquet"), columns=["level", "group", "date", "n", "index_ew"], filters=[("date", ">=", start)])
+    if str(ind["date"].astype(str).max()) != last:
+        raise RuntimeError(f"industry indexes do not reach {last}")
+    px = load_adjusted_bars(BarStore(data_dir), sorted(X.INDEXES), start, last).pivot(index="date", columns="ticker", values="close")
+    s = pd.read_parquet(os.path.join(data_dir, "securities.parquet"), columns=["industry", "sector", "type"])
+    s = s[(s["type"] == "common") & s["sector"].fillna("").ne("")]
+    return X.snapshot(ind, px, s.groupby("industry")["sector"].agg(lambda v: v.mode().iloc[0]).to_dict())
+
+
 def _load(path: str) -> dict:
     try:
         with open(path) as f:
@@ -386,7 +397,8 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
              "fx": lambda: fx_section(adapter, today), "countries": lambda: countries_section(data_dir, adapter, now, last),
              "industries": lambda: industries_section(data_dir, last, uni, early, now),
              "news": lambda: news_section(since), "movers": lambda: movers_section(adapter, uni, q, early, since),
-             "trending": lambda: trending_section(data_dir, adapter, last, uni, early, out.get("industries"), out.get("company_cds"))}
+             "trending": lambda: trending_section(data_dir, adapter, last, uni, early, out.get("industries"), out.get("company_cds")),
+             "correlation": lambda: correlation_section(data_dir, last)}
     out = {"today": today, "last_session": last}
     failed = []
     for k in SECTIONS:

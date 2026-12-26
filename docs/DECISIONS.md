@@ -1584,3 +1584,26 @@ not used there: +2.5%, t 2.99. Its limits: against SPY it lost in 2023 (-0.5%) a
 reason, volume, trend, industry rank and CDS, and the table above. No lead or rule changed. `barstore.headline_grade` is a stricter reading used
 for the page only: the study's keyword rules let in market-size reports and opinion. It is untested as a signal, and analyst calls do not count
 as solid there although they did in the study. The "tested short" mark keeps the study's own reading.
+
+## 2026-12-25 — Step 4, whole trade plans: 0 of 48 pass
+
+Spec `docs/superpowers/specs/2026-12-25-trade-plans-design.md`. Four buy setups and their mirror shorts, three exit plans (stop and target, trailing stop,
+time only), 2014-2026, $20M+ a day stocks. `scripts/run_trade_plan_study.py`, with `--gated` for the user's order of work.
+
+- **Any market, any industry:** every buy setup made money (+0.1% to +2.3% a trade) because the market rose; against the average stock over the
+  same days the best t is 1.1. Shorts lost money as traded in all 12 (-0.2% to -3.1%); the best against the average stock is the rally in a downtrend, t 2.2.
+- **Market, then industry, then stock:** 10 of 12 buy plans did better against SPY than without the gates. Best: leader dip (top-fifth stock 5-15% off its high, strong
+  industry, SPY above its 200-day), +0.94% in 10 sessions, +0.50 against SPY, 4 of 5 periods, but t 1.4. **Shorting weak stocks in weak
+  industries below SPY's 200-day average was worse than doing nothing: all 12 lost, -0.6% to -7.2% a trade.**
+- **Exits:** no stop or target turned a failing entry into a passing one. Trailing stops won 26-42% of the time.
+
+**Verdict:** no plan becomes a tested setup, so the 2003-2013 check was not used and stays unseen. Library rows for breakouts and pullbacks updated. New:
+`barstore.lab.fast_bars` loads 3,300 stocks over 14 years in 7 seconds (was over 8 minutes), checked equal to `load_adjusted_bars`.
+
+## 2026-12-25 — Industry correlation with the indexes: a picture, not a signal
+
+Spec `docs/superpowers/specs/2026-12-25-industry-correlation-design.md`, 2000-2026, `scripts/run_industry_correlation_study.py`. None of the tests passes. Closest: the most
+correlated fifth trails the average industry by 0.24% over 21 sessions (t 2.6), but 0.40% in the first half and 0.07% in the second. SPY after unusually tight
+periods (top fifth of three years): +1.65% in 21 sessions against 0.77% on average, t 1.1. No industry of 83 led SPY at t 3 even in 2000-2012, and the
+two halves' t values are negatively related (-0.23). **Change:** page `/correlation` (section `correlation` of data/morning.json) shows correlation, beta, change and
+the return the index does not explain, with these results. No rule changed.

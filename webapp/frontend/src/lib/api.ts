@@ -606,6 +606,15 @@ export interface EarlyMover {
   ticker: string; name: string; sector: string | null; gap: number; price: number; prev_close: number; dollars: number
   giant: boolean; label: string; headline: { date: string; title: string; link: string } | null
 }
+export type IndexId = 'SPY' | 'QQQ' | 'IWM'
+export interface CorrelationRow {
+  name: string; sector: string | null; corr: Record<IndexId, number>; beta: Record<IndexId, number>
+  past: number | null; change: number | null; ret: number | null; own: number | null
+}
+export interface Correlation {
+  date: string; indexes: Record<IndexId, string>; sectors: CorrelationRow[]; industries: CorrelationRow[]; broke_away: string[]; joined: string[]
+  together: { now: number; percentile: number | null; median: number; history: { date: string; value: number }[] }
+}
 export interface TrendingStock {
   ticker: string; name: string; sector: string | null; industry: string | null; industry_rank: number | null; market_cap: number | null; price: number
   side: 1 | -1; over: string[]; moves: Record<'now' | '1D' | '5D' | '1M' | '6M', number | null>; volume_x: number | null; trend: 'up' | 'down' | 'mixed' | null
@@ -622,6 +631,7 @@ export interface MorningResponse {
   board?: (SectionInfo & Board) | null
   industries?: (SectionInfo & Industries) | null
   trending?: (SectionInfo & Trending) | null
+  correlation?: (SectionInfo & Correlation) | null
   company_cds?: (SectionInfo & { rows: CompanyCds[]; as_of: string | null; contradictory: number }) | null
   fx?: (SectionInfo & { pairs: FxPair[]; summary: { month?: FxSummary; quarter?: FxSummary } }) | null
   countries?: (SectionInfo & { countries: Country[] }) | null
