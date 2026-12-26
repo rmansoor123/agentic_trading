@@ -1,0 +1,52 @@
+"""Adjusted prices for thousands of stocks in seconds: the same numbers as `panel.load_adjusted_bars`
+(tests/test_fast_bars.py), read once instead of once a stock, as dates x tickers tables."""
+from __future__ import annotations
+
+import os
+
+import numpy as np
+import pandas as pd
+
+FIELDS = ("open", "high", "low", "close")
+
+
+def factors(dates: np.ndarray, closes: np.ndarray, actions: list[tuple[str, str, float]]) -> np.ndarray:
+    """Back-adjustment for each bar. `dates` ascending; `closes` as traded; actions (ex_date, type, value)."""
+    f = np.ones(len(dates))
+    for ex, kind, value in actions:
+        i = np.searchsorted(dates, ex)               # bars before the ex-date
+        if i == 0:
+            continue
+        if kind == "split":
+            f[:i] *= 1.0 / value
+        elif kind == "dividend" and closes[i - 1] > 0:
+            f[:i] *= (closes[i - 1] - value) / closes[i - 1]
+    return f
+
+
+def tables(data_dir: str, tickers, start: str, end: str, sessions: list[str]) -> dict[str, pd.DataFrame]:
+    """open/high/low/close adjusted as of `end`, plus raw_close and volume as traded."""
+    want = sorted(set(tickers))
+    b = pd.read_parquet(os.path.join(data_dir, "bars.parquet"), columns=["ticker", "date", *FIELDS, "volume"],
+                        filters=[("date", ">=", start), ("date", "<=", end), ("ticker", "in", want)])
+    b["date"] = b["date"].astype(str)
+    b = b.sort_values(["ticker", "date"], kind="stable").reset_index(drop=True)
+    a = pd.read_parquet(os.path.join(data_dir, "corporate_actions.parquet"))
+    a = a[a["ticker"].isin(set(want)) & (a["ex_date"].astype(str) <= end)].sort_values("ex_date", kind="stable")
+    acts: dict = {}
+    for t, d, k, v in zip(a["ticker"], a["ex_date"].astype(str), a["type"], a["value"]):
+        acts.setdefault(t, []).append((d, k, float(v)))
+    dates, closes, f = b["date"].to_numpy(dtype=object), b["close"].to_numpy("float64"), np.ones(len(b))
+    names, first = np.unique(b["ticker"].to_numpy(dtype=object), return_index=True)
+    for t, i, j in zip(names, first, [*first[1:], len(b)]):
+        if t in acts:
+            f[i:j] = factors(dates[i:j], closes[i:j], acts[t])
+    days = pd.Index(sorted(sessions))
+    r, c = days.get_indexer(b["date"]), np.searchsorted(names, b["ticker"].to_numpy(dtype=object))
+    keep = r >= 0
+
+    def wide(v):
+        out = np.full((len(days), len(names)), np.nan)
+        out[r[keep], c[keep]] = v[keep]
+        return pd.DataFrame(out, index=days, columns=names)
+    return {**{k: wide(b[k].to_numpy("float64") * f) for k in FIELDS}, "raw_close": wide(closes), "volume": wide(b["volume"].to_numpy("float64"))}

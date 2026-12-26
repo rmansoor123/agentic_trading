@@ -21,3 +21,12 @@ Measured per trade: return as traded; against SPY over the same days; against th
 **Pass** (24 tests): the lab's bar on daily means against the average stock (t 3, 4 of 5 periods, up and down markets), the same sign in both
 halves, and a positive mean both as traded and against SPY. No setup or number is changed after the run; a passing plan must then
 hold on 2003-2013, which this run does not look at, before it reaches the Stock trades pages as a tested setup.
+
+## Second question, written after the first run (0 of 24 passed) and before this one
+
+Do the same setups work in the user's order: market, industry, stock? Same setups, exits and pass rule, with two gates known at the signal's close:
+- **Market:** buys only while SPY is above its 200-day average, shorts only while it is below.
+- **Industry:** buys only in the strongest fifth of industries by return from 126 to 21 sessions ago, shorts only in the weakest fifth (the ranking on the industry page).
+
+24 more tests, so 48 in all; one or two near-passes would be expected by luck. The regime test (up and down markets) cannot be asked of a rule that trades in
+one kind of market, so it is replaced by: positive in 4 of 5 periods and in both halves, t 3 or more. Anything that passes must hold on 2003-2013.
