@@ -8,7 +8,7 @@ Runs next to the briefing (scripts/run_briefing.sh, weekdays 5:45 and 6:15 AM PT
 evening on the closing prices: the macro view (--once --macro-only), then the industries and the
 trending stocks once the night's indicators exist (--once --industries-only). Each section stands alone: one
 that fails is retried every 5 minutes until the open, and never replaces a good one from the same
-morning. EODHD calls: about 2,800 a run of 100,000 a day.
+morning. EODHD calls: about 3,100 a run of 100,000 a day.
 """
 from __future__ import annotations
 
@@ -31,7 +31,9 @@ from barstore import market_news as N, movers as M, news_store, trending as T   
 from barstore.adapters.eodhd import EODHDAdapter                  # noqa: E402
 from barstore.briefing import ET, confirmed                       # noqa: E402
 from barstore.lab.panel import load_adjusted_bars                 # noqa: E402
-from barstore.macro import board as K, cds as C, company_cds as CC, correlation as X, industry as I, series as S, view as V, world as G   # noqa: E402
+from barstore.lab import fast_bars                            # noqa: E402
+from barstore.macro.etfs import ETFS                          # noqa: E402
+from barstore.macro import board as K, cds as C, company_cds as CC, correlation as X, industry as I, relative as REL, series as S, view as V, world as G   # noqa: E402
 from barstore.market_calendar import session_close                # noqa: E402
 from barstore.store.barstore import BarStore                      # noqa: E402
 from barstore.watchlist import _FILLER                            # noqa: E402
@@ -360,7 +362,35 @@ def trending_section(data_dir: str, adapter, last: str, uni: pd.DataFrame, early
     return {"rows": rows, "groups": groups, "scanned": int(len(uni)), "evidence": T.evidence(_load(studies[-1])) if studies else []}
 
 
-def correlation_section(data_dir: str, last: str) -> dict:
+def etf_minutes(adapter, last: str) -> tuple[pd.DataFrame, list[str]]:
+    """15-minute closes (UTC times x ETFs) of the last few weeks, and the funds that did not answer. 5 API calls each."""
+    end = close_time(last) + dt.timedelta(hours=1)
+    a, z = int((end - dt.timedelta(days=22)).timestamp()), int(end.timestamp())
+
+    def one(t):
+        try:
+            x = adapter.fetch_intraday(t, a, z)
+            return t, x.set_index(pd.to_datetime(x["datetime"], utc=True))["close"].astype("float64") if len(x) else None
+        except Exception as e:                       # noqa: BLE001 — the daily periods still count
+            log.warning("no 5-minute prices for %s: %s", t, type(e).__name__)
+            return t, None
+    names = [*X.INDEXES, *ETFS]
+    with ThreadPoolExecutor(5) as ex:
+        got = dict(ex.map(one, names))
+    return X.quarter_hours({t: s for t, s in got.items() if s is not None}), [t for t in names if got[t] is None]
+
+
+def implied_correlation(adapter, start: str = "2020-01-01") -> dict | None:
+    """Cboe's 3-month implied correlation: what options say about the 50 largest S&P 500 stocks moving together."""
+    try:
+        s = S.fetch_eodhd("COR3M.INDX", adapter.api_token, start=start).set_index("date")["value"]
+        return {"now": float(s.iloc[-1]), "date": str(s.index[-1]), "percentile": float((s <= s.iloc[-1]).mean()), "median": float(s.median()), "since": str(s.index[0])[:4]}
+    except Exception as e:                           # noqa: BLE001 — optional
+        log.warning("implied correlation: %s", type(e).__name__)
+        return None
+
+
+def correlation_section(data_dir: str, adapter, last: str) -> dict:
     start = (dt.date.fromisoformat(last) - dt.timedelta(days=2300)).isoformat()    # three years, each ranked in its own past three
     ind = pd.read_parquet(os.path.join(data_dir, "macro", "industries.parquet"), columns=["level", "group", "date", "n", "index_ew"], filters=[("date", ">=", start)])
     if str(ind["date"].astype(str).max()) != last:
@@ -368,7 +398,18 @@ def correlation_section(data_dir: str, last: str) -> dict:
     px = load_adjusted_bars(BarStore(data_dir), sorted(X.INDEXES), start, last).pivot(index="date", columns="ticker", values="close")
     s = pd.read_parquet(os.path.join(data_dir, "securities.parquet"), columns=["industry", "sector", "type"])
     s = s[(s["type"] == "common") & s["sector"].fillna("").ne("")]
-    return X.snapshot(ind, px, s.groupby("industry")["sector"].agg(lambda v: v.mode().iloc[0]).to_dict())
+    out = X.snapshot(ind, px, s.groupby("industry")["sector"].agg(lambda v: v.mode().iloc[0]).to_dict())
+    days = list(px.index[px["SPY"].notna()])
+    w = fast_bars.tables(data_dir, [*X.INDEXES, *ETFS], days[0], last, days)
+    w["close"] = w["close"].ffill(limit=2)           # a day the vendor missed must not blank a year
+    minutes, missing = etf_minutes(adapter, last)
+    out["etfs"] = X.timeline(w["close"], minutes, X.levels(ind))
+    out["periods"], out["minutes_day"], out["minutes_missing"] = list(X.PERIODS), str(minutes.index[-1].date()) if len(minutes) else None, missing
+    out["pairs"] = REL.stretched(w["close"][list(ETFS)], (w["raw_close"] * w["volume"])[list(ETFS)].tail(20).mean())
+    out["implied"] = implied_correlation(adapter)
+    studies = sorted(glob.glob(os.path.join(data_dir, "lab", "runs", "*_correlation_strategies.json")))
+    out["tests"] = _load(studies[-1]).get("tests", {}) if studies else {}
+    return out
 
 
 def _load(path: str) -> dict:
@@ -398,7 +439,7 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
              "industries": lambda: industries_section(data_dir, last, uni, early, now),
              "news": lambda: news_section(since), "movers": lambda: movers_section(adapter, uni, q, early, since),
              "trending": lambda: trending_section(data_dir, adapter, last, uni, early, out.get("industries"), out.get("company_cds")),
-             "correlation": lambda: correlation_section(data_dir, last)}
+             "correlation": lambda: correlation_section(data_dir, adapter, last)}
     out = {"today": today, "last_session": last}
     failed = []
     for k in SECTIONS:

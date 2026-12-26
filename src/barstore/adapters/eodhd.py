@@ -259,6 +259,11 @@ class EODHDAdapter(DataSourceAdapter):
             self.news_sink(ticker, [{**x, **m} for x, m in zip(out, more)])
         return out
 
+    def fetch_intraday(self, ticker: str, start: int, end: int, interval: str = "5m") -> pd.DataFrame:
+        """Bars of the regular session between two epoch seconds: datetime (UTC), close. 5 API calls."""
+        rows = self._json(f"intraday/{ticker}.US", interval=interval, **{"from": start, "to": end}) or []
+        return pd.DataFrame(rows, columns=["datetime", "close"]).dropna()
+
     def fetch_economic_events(self, start: str, end: str, country: str = "US") -> pd.DataFrame:
         """Scheduled and released economic events in [start, end] (one request): date
         (exchange time as the vendor gives it), event, importance, actual, estimate,

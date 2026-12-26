@@ -1607,3 +1607,22 @@ correlated fifth trails the average industry by 0.24% over 21 sessions (t 2.6), 
 periods (top fifth of three years): +1.65% in 21 sessions against 0.77% on average, t 1.1. No industry of 83 led SPY at t 3 even in 2000-2012, and the
 two halves' t values are negatively related (-0.23). **Change:** page `/correlation` (section `correlation` of data/morning.json) shows correlation, beta, change and
 the return the index does not explain, with these results. No rule changed.
+
+## 2026-12-25 — Strategies built on correlation: 0 of 15 pass; the page shows ETFs and a timeline
+
+Spec `docs/superpowers/specs/2026-12-25-correlation-strategies-design.md`, `scripts/run_correlation_strategy_study.py`. 45 industry ETFs ($10M+ a day), 2006-2026; stocks 2014-2026.
+
+| Strategy | Result |
+|---|---|
+| ETF pairs at 2 standard deviations, 5 / 10 / 21 sessions | 0.00% / +0.01% / -0.05% a trade, t 0.0 / 0.1 / -0.4; 53% won over 5 sessions |
+| Stock against its ETF (s-score 1.25), short, 5 / 10 sessions | +0.06% / +0.12%, 5 of 5 periods, t 1.9 / 1.8; second half a third of the first |
+| The same, buy | +0.05% / +0.05%, t 1.2 / 0.8 |
+| Residual momentum in ETFs, 21 / 63 sessions | buy +0.15% / +0.27%, short +0.13% / +0.37%, t 0.5 to 0.8 |
+| Following an ETF that breaks away from SPY | -0.07% to -0.64%, no edge either way |
+
+The decline fits the published record (Do & Faff 2010 on pairs; Avellaneda & Lee 2010 after 2002). After the first run three industries (footwear, apparel makers, power producers) moved
+to an ETF that fits them better, chosen on fit and not on returns; the numbers above are the rerun, and the first run differed by at most 0.01 points.
+
+**Change.** `/correlation` now shows stretched ETF pairs (a buy and a short each, marked as unproven), correlation with SPY, QQQ and IWM from 1 day to 1 year for 45 ETFs, each ETF's
+industries with how well it follows them, and Cboe's 3-month implied correlation. 1, 5 and 10 days use 15-minute moves from the vendor's 5-minute bars: one day has a single daily
+move. About 240 more API calls a run. No rule or lead changed.

@@ -611,9 +611,20 @@ export interface CorrelationRow {
   name: string; sector: string | null; corr: Record<IndexId, number>; beta: Record<IndexId, number>
   past: number | null; change: number | null; ret: number | null; own: number | null
 }
+export interface EtfRow {
+  ticker: string; name: string; sector: string; corr: Record<IndexId, Record<string, number | null>>; moves: Record<string, number | null>
+  beta: number | null; own: number | null; change: number | null; state: 'away' | 'closer' | 'steady' | null
+  industries: { name: string; fit: number | null; weak: boolean }[]; near: { ticker: string; corr: number | null }[]
+  line: Record<IndexId, (number | null)[]>; dates: string[] | null
+}
+export interface StretchedPair {
+  buy: string; short: string; buy_name: string; short_name: string; z: number; corr: number; buy_month: number; short_month: number; line: (number | null)[]
+}
 export interface Correlation {
   date: string; indexes: Record<IndexId, string>; sectors: CorrelationRow[]; industries: CorrelationRow[]; broke_away: string[]; joined: string[]
   together: { now: number; percentile: number | null; median: number; history: { date: string; value: number }[] }
+  etfs?: EtfRow[]; periods?: string[]; minutes_day?: string | null; minutes_missing?: string[]; pairs?: StretchedPair[]
+  implied?: { now: number; date: string; percentile: number; median: number; since: string } | null
 }
 export interface TrendingStock {
   ticker: string; name: string; sector: string | null; industry: string | null; industry_rank: number | null; market_cap: number | null; price: number

@@ -70,3 +70,55 @@ def snapshot(ind: pd.DataFrame, px: pd.DataFrame, parents: dict[str, str | None]
             out["joined"] = [x["name"] for x in sorted((x for x in rows if x["change"] is not None and x["change"] >= BREAK), key=lambda x: -x["change"])][:8]
             out["date"] = lv.index[-1]
     return {**out, "indexes": INDEXES}
+
+
+INTRADAY = {"1D": 1, "5D": 5, "10D": 10}             # sessions of 15-minute moves: a day has one daily move, which has no correlation
+DAILY = {"1M": 21, "3M": 63, "6M": 126, "1Y": 252}
+PERIODS = {**INTRADAY, **DAILY}
+MIN_BARS, SHIFT, STEP = 10, 0.30, 10
+
+
+def quarter_hours(closes: dict[str, pd.Series]) -> pd.DataFrame:
+    """15-minute closes from finer ones; a fund that did not trade in a quarter keeps its last price of that day."""
+    if not closes:
+        return pd.DataFrame()
+    x = pd.DataFrame({t: s[~s.index.duplicated(keep="last")].resample("15min").last() for t, s in closes.items()})
+    x = x.dropna(how="all")
+    return x.groupby(x.index.date).ffill()
+
+
+def timeline(close: pd.DataFrame, minutes: pd.DataFrame, industries: pd.DataFrame) -> list[dict]:
+    """Each fund's correlation with the three indexes from one day to one year, its line over three years, and what it holds for."""
+    from barstore.macro.etfs import BY_INDUSTRY, ETFS, WEAK_FIT
+
+    def f(v, n=4):
+        return round(float(v), n) if pd.notna(v) and np.isfinite(v) else None
+    r = close.pct_change(fill_method=None)
+    short = minutes.groupby(minutes.index.date).pct_change(fill_method=None) if len(minutes) else pd.DataFrame()
+    dates = sorted(set(short.index.date)) if len(short) else []
+    by = {p: short[pd.Index(short.index.date) >= dates[-n]] for p, n in INTRADAY.items() if len(dates) >= n}
+    ind = industries.pct_change(fill_method=None).reindex(r.index).tail(PAST)
+    beta = against(r, r["SPY"], PAST)[1].iloc[-1]
+    lines = {t: against(r, r[t], NOW)[0].tail(252 * YEARS).iloc[::-STEP][::-1] for t in INDEXES}
+    near = r[list(ETFS)].tail(PAST).corr(min_periods=PAST - 5)
+    out = []
+    for e, (name, sector, _) in ETFS.items():
+        if pd.isna(close[e].iloc[-1]):
+            continue
+        corr = {}
+        for t in INDEXES:
+            c = {p: f(x[e].corr(x[t], min_periods=MIN_BARS), 2) if e in x and t in x else None for p, x in by.items()}
+            corr[t] = {p: c.get(p) for p in INTRADAY} | {p: f(r[e].tail(n).corr(r[t].tail(n), min_periods=n), 2) for p, n in DAILY.items()}
+        gone = {p: f(close[e].iloc[-1] / close[e].iloc[-1 - n] - 1) for p, n in {**INTRADAY, **DAILY}.items()}
+        own = f(gone["1M"] - beta[e] * (close["SPY"].iloc[-1] / close["SPY"].iloc[-1 - DAILY["1M"]] - 1)) if gone["1M"] is not None else None
+        a, b = corr["SPY"]["1M"], corr["SPY"]["1Y"]
+        change = f(a - b, 2) if a is not None and b is not None else None
+        held = [{"name": i, "fit": f(ind[i].corr(r[e].tail(PAST), min_periods=200), 2)} for i, t in BY_INDUSTRY.items() if t == e and i in ind and pd.notna(industries[i].iloc[-1])]
+        peers = near[e].drop(e).dropna().sort_values(ascending=False).head(3)
+        out.append({"ticker": e, "name": name, "sector": sector, "corr": corr, "moves": gone, "beta": f(beta[e], 2), "own": own, "change": change,
+                    "state": None if change is None else "away" if change <= -SHIFT else "closer" if change >= SHIFT else "steady",
+                    "industries": [{**h, "weak": h["fit"] is None or h["fit"] < WEAK_FIT} for h in held], "near": [{"ticker": t, "corr": f(v, 2)} for t, v in peers.items()],
+                    "line": {t: [f(v, 2) for v in lines[t][e]] for t in INDEXES}, "dates": None})
+    for x in out[:1]:                                # one set of dates for every line
+        x["dates"] = list(lines["SPY"].index)
+    return out

@@ -50,3 +50,30 @@ def s_scores(r: pd.DataFrame, f: pd.DataFrame) -> pd.DataFrame:
         row[good] = np.where(quick, s, np.nan)
         out[i] = row
     return pd.DataFrame(out, index=r.index, columns=r.columns)
+
+
+SHOW, EACH, MIN_MONEY = 8, 2, 10e6
+
+
+def stretched(close: pd.DataFrame, money: pd.Series) -> list[dict]:
+    """Pairs of funds OPEN_Z or more apart today, widest first, no fund more than EACH times. `money`: dollars a day."""
+    from barstore.macro.etfs import ETFS
+    names = [t for t in close if money.get(t, 0) >= MIN_MONEY and close[t].tail(YEAR + 1).notna().all()]
+    c = close[names].tail(2 * YEAR)
+    found = []
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            z, cor = stretch(c[a], c[b])
+            if np.isfinite(z.iloc[-1]) and abs(z.iloc[-1]) >= OPEN_Z and MIN_CORR <= cor.iloc[-1] <= MAX_CORR:
+                buy, short = (b, a) if z.iloc[-1] > 0 else (a, b)
+                line = (z if z.iloc[-1] < 0 else -z).tail(126)      # drawn as the buy against the short: low = cheap
+                found.append({"buy": buy, "short": short, "z": float(abs(z.iloc[-1])), "corr": float(cor.iloc[-1]), "line": [round(float(v), 2) if np.isfinite(v) else None for v in line],
+                              "buy_month": float(c[buy].iloc[-1] / c[buy].iloc[-22] - 1), "short_month": float(c[short].iloc[-1] / c[short].iloc[-22] - 1), "buy_name": ETFS[buy][0], "short_name": ETFS[short][0]})
+    used: dict[str, int] = {}
+    out = []
+    for p in sorted(found, key=lambda p: -p["z"]):
+        if max(used.get(p["buy"], 0), used.get(p["short"], 0)) < EACH and len(out) < SHOW:
+            out.append(p)
+            for t in (p["buy"], p["short"]):
+                used[t] = used.get(t, 0) + 1
+    return out
