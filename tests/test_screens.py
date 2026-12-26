@@ -113,3 +113,10 @@ def test_the_file_and_the_log_are_written_once_a_day(tmp_path, monkeypatch):
     log = pd.read_parquet(tmp_path / "screens_log.parquet")
     assert not log.duplicated(["as_of", "screen", "ticker"]).any() and len(log) == sum(s["count"] for s in d["screens"])
     assert json.load(open(os.path.join(tmp_path, "screens.json")))["rows"]["A"]["yield"] == pytest.approx(2 / 60, abs=1e-4)
+
+
+def test_a_stock_whose_split_is_recorded_on_the_wrong_day_is_left_out():
+    b = pd.concat([pd.DataFrame({"ticker": t, "date": DAYS, "open": 10.0, "close": 10.0}) for t in ("A", "B")])
+    b.loc[(b["ticker"] == "A") & (b["date"] < DAYS[200]), ["open", "close"]] = 20.0
+    a = pd.DataFrame({"ticker": ["A", "B"], "ex_date": [DAYS[200]] * 2, "type": "split", "value": 2.0})
+    assert J.mismatched(lambda name, **k: a if name.startswith("corp") else b, ["A", "B"], DAYS) == {"B"}

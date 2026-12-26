@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from barstore import screens as S                                 # noqa: E402
+from barstore import screens as S, splits                         # noqa: E402
 from barstore.lab import fast_bars                                # noqa: E402
 
 SHOW = 50
@@ -29,13 +29,30 @@ def build(data_dir: str) -> tuple[str, pd.DataFrame, dict[str, pd.DataFrame], di
     days = sorted(read("bars.parquet", columns=["date"], filters=[("ticker", "==", "SPY"), ("date", ">=", start)])["date"].astype(str).unique())
     w = fast_bars.tables(data_dir, [*names, "SPY"], days[0], days[-1], days)
     spy = w["close"]["SPY"]
-    bad = set(S.suspicious(w))
+    bad = set(S.suspicious(w)) | mismatched(read, names, days)
     keep = [t for t in names if t in w["close"] and t not in bad]
     w = {k: v[keep] for k, v in w.items()}
     a = read("corporate_actions.parquet", filters=[("ticker", "in", keep)])
     x = S.table(w, spy, read("securities.parquet", columns=["ticker", "name", "sector", "industry", "market_cap"]).drop_duplicates("ticker").set_index("ticker"), read("fundamentals/facts.parquet").set_index("ticker"),
                 read("fundamentals/quarters.parquet"), read("earnings.parquet"), split_adjusted(a))
     return days[-1], x, S.run(x), {"stocks": len(names), "with_facts": int(x["fetched"].notna().sum()), "left_out": sorted(bad)}
+
+
+def mismatched(read, names: list[str], days: list[str]) -> set[str]:
+    """Stocks whose recorded split in the past year does not fall on the day the prices moved: their returns would be wrong."""
+    a = read("corporate_actions.parquet", filters=[("ticker", "in", names), ("type", "==", "split")])
+    a = a[(a["ex_date"].astype(str) > days[-253:][0]) & (a["ex_date"].astype(str) <= days[-1])]
+    if a.empty:
+        return set()
+    b = read("bars.parquet", columns=["ticker", "date", "open", "close"], filters=[("ticker", "in", sorted(set(a["ticker"]))), ("date", ">=", days[0])])
+    g = {t: x.sort_values("date").drop_duplicates("date").reset_index(drop=True) for t, x in b.groupby("ticker")}
+    out = set()
+    for t, ex, v in zip(a["ticker"], a["ex_date"].astype(str), a["value"].astype(float)):
+        if t in g and v > 0 and max(v, 1 / v) >= splits.SURE:
+            at = splits.break_at(g[t], ex, v)
+            if at is None or at != int(g[t]["date"].astype(str).searchsorted(ex)):
+                out.add(t)
+    return out
 
 
 def split_adjusted(a: pd.DataFrame) -> pd.DataFrame:

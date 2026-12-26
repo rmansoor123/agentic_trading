@@ -23,6 +23,7 @@ from barstore import metrics as M                            # noqa: E402
 from barstore.store.barstore import BarStore                 # noqa: E402
 from barstore.indicators.relative import window_return       # noqa: E402
 from barstore import sessions as S                           # noqa: E402
+from barstore import splits                                  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _RS_WINDOW = 63
@@ -110,7 +111,16 @@ def main() -> int:
             .sort_values(["ticker", "date"])
             .groupby("ticker", sort=False)
             .tail(_HISTORY_BARS))
-    by_ticker = {t: g.reset_index(drop=True) for t, g in hist.groupby("ticker", sort=False)}
+    # today's shares throughout: without this a split reads as a crash (SNDK -96% in six months, 2026-12)
+    acts = store._read_table("corporate_actions")
+    acts = acts[(acts["type"] == "split") & (acts["ex_date"].astype(str) <= as_of)]
+    by_split = dict(tuple(acts.groupby("ticker")))
+    none, by_ticker, unseen = acts.iloc[:0], {}, []
+    for t, g in hist.groupby("ticker", sort=False):
+        by_ticker[t], odd = splits.adjust(g, by_split.get(t, none))
+        unseen += [f"{t} {d}" for d in odd]
+    if unseen:
+        print(f"splits on record that the prices do not show, not applied: {', '.join(unseen)}")
 
     # Peer returns at two granularities. Industry (162 groups) is far finer than sector
     # (11) and separates a semiconductor from a software name that share "Technology".

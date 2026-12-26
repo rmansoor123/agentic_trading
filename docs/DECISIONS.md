@@ -1656,5 +1656,6 @@ quality possible. The old columns in `securities.parquet` are unchanged.
 **Guards.** Ratios use last night's price. Left blank: companies reporting in another currency; share counts that do not fit the vendor's company value (second share classes, receipts);
 forecasts still in pre-split dollars (SNDK); company-value ratios for financials.
 
-**Open.** `metrics.parquet` is computed on prices not adjusted for splits: 47 of 2,655 stocks have a 6-month return more than 10% wrong (SNDK, CRWD, HON, APH, MNST, CTVA). It feeds Trending
-and All ideas. Not changed here.
+**Fixed the same day.** `metrics.parquet` was computed on prices not adjusted for splits: 47 of 2,655 stocks had a 6-month return more than 10% wrong (SNDK, CRWD, HON, APH, MNST,
+CTVA), feeding Trending and All ideas. `barstore/splits.py` now puts older bars in today's shares, but only for splits the prices show: 5 of 85 recent ones do not match on the
+recorded day (LILAK, MSGK, ALM, SPGI, J). The screens leave out stocks whose recorded split is on the wrong day or not visible.
