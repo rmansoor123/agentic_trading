@@ -2,27 +2,38 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAsync } from '../lib/useAsync'
 import { api } from '../lib/api'
 
-const NAV = [
-  { to: '/', label: 'Today', end: true, icon: '◎' },
-  { to: '/morning', label: 'Morning brief', icon: '☀' },
-  { to: '/practice', label: 'Practice trades', icon: '$' },
-  { to: '/movers', label: 'News movers', icon: '⚡' },
-  { to: '/running', label: 'Running now', icon: '↗' },
-  { to: '/ideas', label: 'My Ideas', icon: '★' },
-  { to: '/market', label: 'Market', icon: '▦' },
-  { to: '/horizons', label: 'All ideas', icon: '⏱' },
-  { to: '/screener', label: 'Screener', icon: '≡' },
-  { to: '/research', label: 'Research', icon: '⌕' },
-  { to: '/analyze', label: 'Analyze', icon: '☰' },
-  { to: '/live', label: 'Live', icon: '⦿' },
-  { to: '/backtest', label: 'Backtest', icon: '◔' },
-  { to: '/scorecard', label: 'Scorecard', icon: '▤' },
-  { to: '/paper', label: 'Paper', icon: '✎' },
-  { to: '/library', label: 'Strategy library', icon: '❏' },
-  { to: '/strategies', label: 'Strategies', icon: '⚙' },
-  { to: '/reports', label: 'Reports', icon: '▤' },
-  { to: '/glossary', label: 'Glossary', icon: '❑' },
-  { to: '/jobs', label: 'Jobs', icon: '✓' },
+interface Item { to: string; label: string; icon: string; end?: boolean }
+// the user's own order of work: the world, the industries, the stocks in play, the trades
+const NAV: { title: string; items: Item[]; note?: string }[] = [
+  { title: '1. Global macro', items: [
+    { to: '/market', label: 'Global macro view', icon: '◍' },
+  ] },
+  { title: '2. Industries', note: 'Next to build. For now: sector charts, lower on the macro page.', items: [] },
+  { title: '3. Trending and news', items: [
+    { to: '/morning', label: 'Morning brief', icon: '☀' },
+    { to: '/running', label: 'Running now', icon: '↗' },
+    { to: '/movers', label: 'News movers', icon: '⚡' },
+    { to: '/live', label: 'Live', icon: '⦿' },
+  ] },
+  { title: '4. Stock trades', items: [
+    { to: '/', label: 'Today', end: true, icon: '◎' },
+    { to: '/horizons', label: 'All ideas', icon: '⏱' },
+    { to: '/ideas', label: 'My Ideas', icon: '★' },
+    { to: '/research', label: 'Research', icon: '⌕' },
+    { to: '/screener', label: 'Screener', icon: '≡' },
+    { to: '/analyze', label: 'Analyze', icon: '☰' },
+    { to: '/practice', label: 'Practice trades', icon: '$' },
+  ] },
+  { title: 'Testing and records', items: [
+    { to: '/library', label: 'Strategy library', icon: '❏' },
+    { to: '/strategies', label: 'Strategies', icon: '⚙' },
+    { to: '/backtest', label: 'Backtest', icon: '◔' },
+    { to: '/scorecard', label: 'Scorecard', icon: '▤' },
+    { to: '/paper', label: 'Paper', icon: '✎' },
+    { to: '/reports', label: 'Reports', icon: '▤' },
+    { to: '/glossary', label: 'Glossary', icon: '❑' },
+    { to: '/jobs', label: 'Jobs', icon: '✓' },
+  ] },
 ]
 
 export default function Layout() {
@@ -40,20 +51,26 @@ export default function Layout() {
           <div className="mt-0.5 text-xs text-gray-400">Recommendation engine</div>
         </div>
         <nav className="flex-1 space-y-1 px-3">
-          {NAV.map((n) => (
-            <NavLink
-              key={n.to}
-              to={n.to}
-              end={n.end}
-              className={({ isActive }) =>
-                `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                  isActive ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-50'
-                }`
-              }
-            >
-              <span className="w-4 text-center text-gray-400">{n.icon}</span>
-              {n.label}
-            </NavLink>
+          {NAV.map((g) => (
+            <div key={g.title} className="pb-3">
+              <div className="px-3 pb-1 text-xs font-semibold text-gray-500">{g.title}</div>
+              {g.note && <p className="px-3 text-xs text-gray-400">{g.note}</p>}
+              {g.items.map((n) => (
+                <NavLink
+                  key={n.to}
+                  to={n.to}
+                  end={n.end}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                      isActive ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-50'
+                    }`
+                  }
+                >
+                  <span className="w-4 text-center text-gray-400">{n.icon}</span>
+                  {n.label}
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="border-t border-gray-100 px-5 py-4 text-[11px] leading-relaxed text-gray-400">

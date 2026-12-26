@@ -1508,3 +1508,11 @@ down 3%+ since the close (1.5%+ over $50B) among those trading $20M+ a day, with
 
 **Pre-market prices**: late-reported trades arrive far from the market (AON "-7.4%" with a bid of 322 and a trade at
 305). A price now counts only near a narrow bid-ask range, in the briefing's gaps and stop flags too.
+
+## 2026-12-25 — The user's order of work; currencies and countries in the macro view
+
+The user's sequence: 1 global macro, 2 industries, 3 trending stocks with solid news, 4 individual stock trades. The
+menu follows it and keeps every page. The industry view is next, once the user calls the macro view solid.
+
+`barstore.macro.world` adds 16 currency pairs and 13 countries or regions (stock fund, currency, headlines of the past
+4 days from local and world feeds, figures released and due). Information only: none of it enters the macro score.

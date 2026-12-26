@@ -39,11 +39,13 @@ _STOP = set("the a an of to in on for and as at by with after from over is are i
 
 def parse(source: str, body: bytes) -> list[dict]:
     out = []
-    for it in ET.fromstring(body).iter("item"):
-        title = html.unescape(it.findtext("title") or "").strip()
-        link = (it.findtext("link") or "").strip()
+    for it in ET.fromstring(body).iter():
+        if it.tag.rpartition("}")[2] != "item":
+            continue
+        f = {c.tag.rpartition("}")[2]: c.text or "" for c in it}          # RSS 1 and 2, namespaced or not
+        title, link = html.unescape(f.get("title", "")).strip(), f.get("link", "").strip()
         try:
-            when = parsedate_to_datetime(it.findtext("pubDate") or "")
+            when = parsedate_to_datetime(f["pubDate"]) if f.get("pubDate") else dt.datetime.fromisoformat(f.get("date", ""))
         except (TypeError, ValueError):
             continue
         if when.tzinfo is None:
@@ -63,10 +65,10 @@ def _get(feed: tuple[str, str]) -> list[dict] | None:
         return None
 
 
-def fetch(get=_get) -> tuple[list[dict], int]:
+def fetch(get=_get, feeds=None) -> tuple[list[dict], int]:
     """(articles, how many feeds answered)."""
     with ThreadPoolExecutor(5) as ex:
-        got = [g for g in ex.map(get, FEEDS) if g is not None]
+        got = [g for g in ex.map(get, feeds or FEEDS) if g is not None]
     return [a for g in got for a in g], len(got)
 
 

@@ -567,6 +567,19 @@ export interface MacroView {
   early: { name: string; ticker: string; change: number }[]
   abroad: { name: string; price: number; change: number; at: string }[]
 }
+export interface FxPair {
+  pair: string; code: string; group: 'Major' | 'Emerging' | 'Cross'; price: number; date: string; reading: string | null
+  day: number | null; week: number | null; month: number | null; quarter: number | null; vs_200: number | null
+}
+export interface FxSummary { dollar_up: number; dollar_down: number; of: number; best: string; best_move: number; worst: string; worst_move: number }
+export interface CountryEvent { at: string; event: string; high: boolean; actual: number | null; estimate: number | null; previous: number | null; unit: string }
+export interface Country {
+  code: string; name: string; pair: string | null
+  stocks: { fund: string; day: number | null; week: number | null; month: number | null; quarter: number | null; vs_200: number } | null
+  news: { title: string; link: string; at: string; source: string }[]
+  calendar: { released: CountryEvent[]; next: CountryEvent[] } | null
+}
+interface SectionInfo { today: string; last_session: string; generated_at: string; failed_at?: string }
 export interface MarketStory { title: string; link: string; at: string; topic: string; sources: string[] }
 export interface EarlyMover {
   ticker: string; name: string; sector: string | null; gap: number; price: number; prev_close: number; dollars: number
@@ -575,6 +588,8 @@ export interface EarlyMover {
 export interface MorningResponse {
   available: boolean; today?: string; last_session?: string; failed?: string[]
   macro?: MacroView | null
+  fx?: (SectionInfo & { pairs: FxPair[]; summary: { month?: FxSummary; quarter?: FxSummary } }) | null
+  countries?: (SectionInfo & { countries: Country[] }) | null
   news?: { today: string; generated_at: string; failed_at?: string; stories: MarketStory[] } | null
   movers?: { today: string; generated_at: string; failed_at?: string; up: EarlyMover[]; down: EarlyMover[]; scanned: number } | null
 }

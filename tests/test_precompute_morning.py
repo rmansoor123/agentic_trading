@@ -54,6 +54,8 @@ def stubbed(tmp_path, monkeypatch):
     monkeypatch.setattr(pm, "universe", lambda *a: _uni([["GOOD", 100, "Good Corp", "Tech", 1e9]]))
     monkeypatch.setattr(pm, "quotes", lambda *a: _q([["GOOD", 100, 110, NOW.timestamp(), 1e5, 109.9, 110.1]]))
     monkeypatch.setattr(pm, "macro_section", lambda *a: {"score": 0.5})
+    monkeypatch.setattr(pm, "fx_section", lambda *a: {"pairs": []})
+    monkeypatch.setattr(pm, "countries_section", lambda *a: {"countries": []})
     box = {"news": 0, "fail": 0}
 
     def news(since):

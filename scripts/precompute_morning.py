@@ -28,7 +28,7 @@ from barstore import market_news as N, movers as M                # noqa: E402
 from barstore.adapters.eodhd import EODHDAdapter                  # noqa: E402
 from barstore.briefing import ET, confirmed                       # noqa: E402
 from barstore.lab.panel import load_adjusted_bars                 # noqa: E402
-from barstore.macro import series as S, view as V                 # noqa: E402
+from barstore.macro import series as S, view as V, world as G     # noqa: E402
 from barstore.market_calendar import session_close                # noqa: E402
 from barstore.store.barstore import BarStore                      # noqa: E402
 from barstore.watchlist import _FILLER                            # noqa: E402
@@ -47,7 +47,9 @@ INDEXES = {"N225.INDX": "Japan (Nikkei)", "HSI.INDX": "Hong Kong (Hang Seng)", "
            "EURUSD.FOREX": "Euro vs dollar", "BTC-USD.CC": "Bitcoin"}
 EARLY = {"SPY": "S&P 500", "QQQ": "Nasdaq 100", "IWM": "Small caps", "TLT": "Long Treasury bonds",
          "GLD": "Gold", "USO": "Oil", "UUP": "Dollar"}
-SECTIONS = ("macro", "news", "movers")
+SECTIONS = ("macro", "fx", "countries", "news", "movers")
+EVENING = ("macro", "fx", "countries")
+COUNTRY_NEWS_DAYS, CALENDAR_DAYS = 4, 7
 
 
 def last_session(data_dir: str) -> str:
@@ -144,6 +146,54 @@ def macro_section(data_dir: str, adapter, today: str, last: str, early: pd.Serie
     return out
 
 
+def fx_section(adapter, today: str) -> dict:
+    """The main currency pairs: today, a week, a month, three months, and the 200-day average."""
+    start = (dt.date.fromisoformat(today) - dt.timedelta(days=420)).isoformat()
+
+    def one(pair):
+        try:
+            h = S.fetch_eodhd(f"{pair}.FOREX", adapter.api_token, start=start)
+            q = adapter.fetch_index_quote(f"{pair}.FOREX")
+            return G.pair_row(pair, h, q, today)
+        except Exception as e:                       # noqa: BLE001 — the other pairs still count
+            log.warning("%s: %s", pair, type(e).__name__)
+            return None
+    with ThreadPoolExecutor(4) as ex:
+        rows = [r for r in ex.map(one, [p[0] for p in G.PAIRS]) if r]
+    if len(rows) < len(G.PAIRS) / 2:
+        raise RuntimeError(f"only {len(rows)} of {len(G.PAIRS)} currency pairs answered")
+    return {"pairs": rows, "summary": G.fx_summary(rows)}
+
+
+def countries_section(data_dir: str, adapter, now: dt.datetime, last: str, fetch=N.fetch) -> dict:
+    """Each country's stocks, economic headlines and calendar."""
+    articles, answered = fetch(feeds=G.FEEDS)
+    if answered < G.MIN_FEEDS:
+        raise RuntimeError(f"only {answered} of {len(G.FEEDS)} country feeds answered")
+    utc = now.astimezone(dt.timezone.utc)
+    news = G.country_news(articles, (utc - dt.timedelta(days=COUNTRY_NEWS_DAYS)).isoformat())
+    a, z = ((utc.date() + dt.timedelta(days=d)).isoformat() for d in (-COUNTRY_NEWS_DAYS, CALENDAR_DAYS))
+    start = (dt.date.fromisoformat(last) - dt.timedelta(days=420)).isoformat()
+    funds = [c[2] for c in G.COUNTRIES if c[2]]
+    px = load_adjusted_bars(BarStore(data_dir), funds, start, last).pivot(index="date", columns="ticker", values="close")
+
+    def calendar(code):
+        try:
+            return G.country_events(adapter.fetch_economic_events(a, z, country=code), pd.Timestamp(utc))
+        except Exception as e:                       # noqa: BLE001
+            log.warning("calendar %s: %s", code, type(e).__name__)
+            return None
+    with ThreadPoolExecutor(4) as ex:
+        cal = dict(zip([c[0] for c in G.COUNTRIES if c[2]], ex.map(calendar, [c[0] for c in G.COUNTRIES if c[2]])))
+    rows = []
+    for code, name, fund, pair, _ in G.COUNTRIES:
+        x = px[fund].dropna() if fund in px else pd.Series(dtype="float64")
+        stocks = {"fund": fund, "day": V._ret(x, 1), "week": V._ret(x, 5), "month": V._ret(x, V.MONTH), "quarter": V._ret(x, V.QUARTER),
+                  "vs_200": float(x.iloc[-1] / x.tail(200).mean() - 1)} if len(x) >= 200 else None
+        rows.append({"code": code, "name": name, "pair": pair, "stocks": stocks, "news": news[code], "calendar": cal.get(code)})
+    return {"countries": rows, "feeds": answered, "of": len(G.FEEDS)}
+
+
 def news_section(since: dt.datetime, fetch=N.fetch) -> dict:
     articles, answered = fetch()
     if answered < MIN_FEEDS:
@@ -202,9 +252,10 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
     old = _load(path)
     live = now >= since and last < today
     uni = universe(data_dir, last) if "movers" in only else pd.DataFrame()
-    q = quotes(adapter, sorted({*uni.index, *V.TICKERS})) if live else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
+    q = quotes(adapter, sorted({*uni.index, *V.TICKERS})) if live and {"macro", "movers"} & set(only) else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
     early = early_prices(q, since, uni["close"] if len(uni) else pd.Series(dtype="float64"))
     build = {"macro": lambda: macro_section(data_dir, adapter, today, last, early),
+             "fx": lambda: fx_section(adapter, today), "countries": lambda: countries_section(data_dir, adapter, now, last),
              "news": lambda: news_section(since), "movers": lambda: movers_section(adapter, uni, q, early, since)}
     at = now.isoformat(timespec="minutes")
     out = {"today": today, "last_session": last}
@@ -219,7 +270,7 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
         except Exception as e:                       # noqa: BLE001 — each section stands alone
             log.warning("%s failed: %s %s", k, type(e).__name__, e if isinstance(e, RuntimeError) else "")
             failed.append(k)
-            out[k] = {**prev, "failed_at": at} if prev and prev.get("today") == today else None if k != "macro" else prev
+            out[k] = {**prev, "failed_at": at} if prev and prev.get("today") == today else None if k not in EVENING else prev
     out["failed"] = failed
     with open(path + ".tmp", "w") as f:
         json.dump(out, f, allow_nan=False)
@@ -246,7 +297,7 @@ def main(argv: list[str]) -> int:
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
     adapter = EODHDAdapter(os.environ["EODHD_API_TOKEN"])
     if "--once" in argv:
-        out = run(data_dir, adapter, only=("macro",) if "--macro-only" in argv else SECTIONS)
+        out = run(data_dir, adapter, only=EVENING if "--macro-only" in argv else SECTIONS)
     else:
         out = run_until_ok(data_dir, adapter)
     return 1 if out["failed"] else 0

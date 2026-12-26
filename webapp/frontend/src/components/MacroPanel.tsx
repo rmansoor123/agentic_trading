@@ -1,6 +1,7 @@
 import { api, type MacroView } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { LABEL_TONE, pct, tone } from '../lib/macro'
+import { CountryPanel, FxPanel } from './GlobalPanel'
 import { Badge, Card, Empty, ErrorBanner, Spinner } from './ui'
 
 function ScoreLine({ h, cut }: { h: MacroView['history']; cut: number }) {
@@ -75,6 +76,9 @@ export default function MacroPanel() {
           </Card>
         ))}
       </div>
+
+      <FxPanel fx={m?.fx} />
+      <CountryPanel countries={m?.countries} fx={m?.fx} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-4">

@@ -421,8 +421,8 @@ function HeatmapGrid({ h, hover, onHover }: {
 export default function Market() {
   return (
     <div className="space-y-10">
-      <PageHeader title="Market"
-                  subtitle="The macro view, updated before the open, then what drove SPY, from its actual holdings." />
+      <PageHeader title="Global macro view"
+                  subtitle="The market's mood, currencies, countries, oil, then what drove the S&P 500. Ready before the open." />
       <MacroPanel />
       <DayView />
       <TrendView />

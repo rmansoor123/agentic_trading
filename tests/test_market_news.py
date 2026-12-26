@@ -40,3 +40,9 @@ def test_old_stories_are_left_out_and_a_topic_cannot_fill_the_list():
 def test_fetch_counts_the_feeds_that_answered():
     arts, n = N.fetch(get=lambda f: None if f[0] == "CNBC" else [_a("x")])
     assert n == sum(f[0] != "CNBC" for f in N.FEEDS) == len(arts)
+
+
+def test_parse_reads_the_older_feed_format():
+    body = b"""<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <item><title>ECB holds rates</title><link>https://dw/1</link><dc:date>2026-12-28T12:00:00Z</dc:date></item></rdf:RDF>"""
+    assert N.parse("DW", body) == [{"source": "DW", "title": "ECB holds rates", "link": "https://dw/1", "at": T}]

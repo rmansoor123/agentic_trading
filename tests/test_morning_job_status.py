@@ -15,7 +15,7 @@ def test_a_missing_morning_section_is_a_problem(tmp_path):
     _write(tmp_path, "briefing.json", {"today": "2026-12-28", "status": "ok", "priced": 400})
     assert J._briefing(str(tmp_path), NOW)[0] == "ok"                 # before the first morning run
     day = {"today": "2026-12-28"}
-    _write(tmp_path, "morning.json", {"macro": day, "news": None, "movers": day})
+    _write(tmp_path, "morning.json", {"macro": day, "fx": day, "countries": day, "news": None, "movers": day})
     assert J._briefing(str(tmp_path), NOW)[:2] == ("problem", "Missing this morning: market news")
-    _write(tmp_path, "morning.json", {"macro": day, "news": day, "movers": day})
+    _write(tmp_path, "morning.json", {"macro": day, "fx": day, "countries": day, "news": day, "movers": day})
     assert J._briefing(str(tmp_path), NOW)[0] == "ok"

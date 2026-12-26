@@ -132,11 +132,11 @@ def fetch_fred(series_id: str, session=None, api_key: str | None = None,
     raise RuntimeError(f"FRED {series_id}: {last}")
 
 
-def fetch_eodhd(symbol: str, token: str, session=None) -> pd.DataFrame:
+def fetch_eodhd(symbol: str, token: str, session=None, start: str = "1960-01-01") -> pd.DataFrame:
     get = (session or requests).get
     with hide_tokens():
         r = get(f"{EODHD_EOD}/{symbol}", params={"api_token": token, "fmt": "json",
-                                                 "from": "1960-01-01"}, timeout=60)
+                                                 "from": start}, timeout=60)
         r.raise_for_status()
     rows = r.json()
     df = pd.DataFrame(rows)
