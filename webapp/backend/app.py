@@ -217,6 +217,15 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         with open(path) as f:
             return {"available": True, **json.load(f)}
 
+    @app.get("/api/screens")
+    def built_in_screens():
+        """The built-in screens (scripts/precompute_screens.py)."""
+        path = os.path.join(data_dir, "screens.json")
+        if not os.path.exists(path):
+            return {"available": False}
+        with open(path) as f:
+            return {"available": True, **json.load(f)}
+
     @app.get("/api/library")
     def strategy_library():
         """Known trading strategies and our own verdict on each."""

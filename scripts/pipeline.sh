@@ -23,6 +23,9 @@ PIPELINE_FAILED=
 # the industry view, trending stocks and index correlation: need tonight's industry indexes and stock indicators
 .venv/bin/python scripts/precompute_morning.py --once --industries-only >> "$LOG" 2>&1 \
   || echo "WARNING: industry view, trending stocks or correlation failed (pages keep the previous ones)" >> "$LOG"
+# the Screener page: 16 built-in screens on tonight's prices and the companies' filings
+.venv/bin/python scripts/precompute_screens.py    >> "$LOG" 2>&1 \
+  || echo "WARNING: screens failed (page keeps the previous ones)" >> "$LOG"
 # data health (src/barstore/health.py): a critical shift in a metric stops here — yesterday's
 # leads, ledger and book stay up, the run is not marked done and the 6 AM run retries.
 # A real shift is accepted with: scripts/check_health.py --accept

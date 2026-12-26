@@ -1642,3 +1642,19 @@ one way, 1.68 the other). `relative.stretched` now always uses the study's order
 The user's standing request: every list has both sides. The home page now opens with the day's dip buys (same rule and log as the practice trades, 10 strongest over six months, marked
 not proven, stop and target from the tested swing plan: 2 and 3 average daily ranges) above the frozen short list, which is unchanged. When SPY is below its 200-day average the buy
 rule has no names, and the page says so. The Industry view shows the closest ETF for each industry, grey when its one-year correlation is under 0.60.
+
+## 2026-12-26 — Built-in screens, and fundamentals that stay fresh
+
+**Screens.** The user's 11 (bargains, short-term bull ride, deep value, bottom fishing, quality dividends, dividend growers, high-yield LP/LLC/trusts, undervalued, earnings momentum, price
+momentum, large caps against SPY) plus five short-side mirrors, in `src/barstore/screens.py`; rules in words sit beside the code and on `/screener`. They are filters, not tested
+signals: every day's picks go to `screens_log.parquet` so each screen can be scored later.
+
+**Fundamentals.** `refresh_fundamentals_weekly.py` only fills blanks, so stored values aged: 60% of earnings-a-share figures were more than 5% off. `fetch_fundamentals.py` now refreshes
+every covered stock weekly (about 2,760 stocks, 27,600 calls) into `data/fundamentals/`, with every reported quarter and its filing date, which makes point-in-time tests of value and
+quality possible. The old columns in `securities.parquet` are unchanged.
+
+**Guards.** Ratios use last night's price. Left blank: companies reporting in another currency; share counts that do not fit the vendor's company value (second share classes, receipts);
+forecasts still in pre-split dollars (SNDK); company-value ratios for financials.
+
+**Open.** `metrics.parquet` is computed on prices not adjusted for splits: 47 of 2,655 stocks have a 6-month return more than 10% wrong (SNDK, CRWD, HON, APH, MNST, CTVA). It feeds Trending
+and All ideas. Not changed here.

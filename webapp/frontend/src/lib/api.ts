@@ -484,6 +484,11 @@ export interface PracticeTrack {
 export interface PracticeResponse {
   available: boolean; updated: string; stake: number; hold: number; lists_needed: number; tracks: PracticeTrack[]
 }
+export type ScreenRow = Record<string, number | string | null>
+export interface BuiltInScreen { id: string; name: string; side: 'buy' | 'short'; rule: string; columns: string[]; count: number; tickers: string[] }
+export interface ScreensResponse {
+  available: boolean; as_of: string; generated_at: string; stocks: number; with_facts: number; left_out: string[]; screens: BuiltInScreen[]; rows: Record<string, ScreenRow>
+}
 export interface PlanTrade {
   track: string; as_of: string; buy: string; short: string; buy_name: string; short_name: string; status: PracticeTrade['status']; days: number
   exit_date: string | null; legs: { entry: number; last: number; ret: number }[]; ret: number | null; vs_spy: number | null
@@ -870,6 +875,7 @@ export const api = {
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
   focus: () => get<FocusResponse>('/focus'),
   practice: () => get<PracticeResponse>('/practice'),
+  screens: () => get<ScreensResponse>('/screens'),
   practicePlans: () => get<PlansResponse>('/practice/plans'),
   practiceBorrow: (as_of: string, ticker: string, can_short: boolean | null) => post<{ saved: boolean }>('/practice/borrow', { as_of, ticker, can_short }),
   movers: () => get<MoversResponse>('/movers'),

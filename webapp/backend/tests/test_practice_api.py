@@ -23,3 +23,10 @@ def test_the_practice_plans(tmp_path):
     (tmp_path / "practice_plans.json").write_text(json.dumps({"updated": "x", "as_of": "2026-12-24", "trades": [t]}))
     d = c.get("/api/practice/plans").json()
     assert [x["totals"]["waiting"] for x in d["tracks"]] == [0, 1]
+
+
+def test_the_built_in_screens(tmp_path):
+    c = TestClient(create_app(data_dir=str(tmp_path)))
+    assert c.get("/api/screens").json() == {"available": False}
+    (tmp_path / "screens.json").write_text(json.dumps({"as_of": "2026-12-24", "screens": [], "rows": {}}))
+    assert c.get("/api/screens").json()["available"] is True

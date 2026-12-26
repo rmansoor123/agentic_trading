@@ -14,6 +14,9 @@ echo "=== $(date) weekly start ===" >> "$LOG"
 # 2026-12) never entered the store until this ran by hand. ~3 calls per new ticker.
 .venv/bin/python scripts/ingest_missing.py                 >> "$LOG" 2>&1
 .venv/bin/python scripts/refresh_fundamentals_weekly.py    >> "$LOG" 2>&1
+# company facts and quarterly statements for the screens: every covered stock, ~28,000 calls
+.venv/bin/python scripts/fetch_fundamentals.py --reserve 30000 >> "$LOG" 2>&1
+.venv/bin/python scripts/precompute_screens.py             >> "$LOG" 2>&1
 # SPY holdings snapshot for the /market attribution (one API call)
 .venv/bin/python scripts/refresh_spy_holdings.py           >> "$LOG" 2>&1
 .venv/bin/python scripts/precompute_indicators.py          >> "$LOG" 2>&1
