@@ -70,3 +70,7 @@ def test_every_setup_has_words():
     assert {k for k, _ in _all(_w())} == set(T.WORDS) == set(T.ORDER)
     x, today = T.latest(_w())
     assert set(T.COLUMNS) <= set(x.columns) and x["t_score"].between(0, 10).all()
+
+
+def test_every_setup_has_a_result():
+    assert set(T.TESTED) == {f"ti_{k}_{s}" for k in T.ORDER for s in ("buy", "short")}

@@ -111,7 +111,7 @@ function Custom() {
   )
 }
 
-type Kind = 'move' | 'share' | 'times' | 'usd' | 'cap' | 'number' | 'count' | 'text'
+type Kind = 'move' | 'signed' | 'share' | 'times' | 'usd' | 'cap' | 'number' | 'count' | 'text'
 const COLUMNS: Record<string, [string, Kind, string?]> = {
   close: ['Price', 'usd'], cap: ['Size', 'cap'], d5: ['5 days', 'move'], m1: ['1 month', 'move'], m3: ['3 months', 'move'], m6: ['6 months', 'move'], y1: ['1 year', 'move'],
   mom: ['12-1 month', 'move', 'Return from 12 months ago to 1 month ago'], spy_m1: ['vs S&P 1M', 'move'], spy_m3: ['vs S&P 3M', 'move'], spy_m6: ['vs S&P 6M', 'move'], spy_y1: ['vs S&P 1Y', 'move'],
@@ -124,6 +124,8 @@ const COLUMNS: Record<string, [string, Kind, string?]> = {
   covered: ['Covered', 'times', 'Operating cash flow against dividends paid, 12 months'], kind: ['Type', 'text'], sales_growth: ['Sales growth', 'move', 'Last quarter against a year earlier'], eps_ahead: ['Next-year earnings', 'move', 'Analysts, next year against this year'],
   a5: ['5d', 'move', 'Price against its 5-day average'], a10: ['10d', 'move', 'Price against its 10-day average'], a20: ['20d', 'move', 'Price against its 20-day average'], a30: ['30d', 'move', 'Price against its 30-day average'],
   a60: ['60d', 'move', 'Price against its 60-day average'], a90: ['90d', 'move', 'Price against its 90-day average'], a180: ['180d', 'move', 'Price against its 180-day average'], a252: ['1Y', 'move', 'Price against its one-year average'],
+  t_score: ['Up of 10', 'count', 'How many of ten trend readings point up'], t_rsi: ['RSI', 'count', '14 days. Under 30 is oversold, over 70 overbought'], t_macd: ['MACD', 'move', 'MACD above or below its signal line, as a share of the price'], t_stoch: ['Stochastic', 'count', '%K, 14 days. Under 20 is oversold, over 80 overbought'],
+  t_band: ['Band', 'number', 'Place between the Bollinger bands: 0 is the lower, 1 the upper'], t_adx: ['ADX', 'count', 'Trend strength, up or down. Over 25 is a strong trend'], t_mfi: ['Money flow', 'count', 'Money Flow Index. Under 20 is oversold, over 80 overbought'], t_cmf: ['Buying', 'signed', 'Chaikin money flow, 20 days: above zero means closes near the highs on heavy trading'], t_vwap: ['vs VWAP', 'move', 'Price against the average price paid over 20 days'],
   eps_growth_q: ['Earnings growth', 'move', 'Last quarter against a year earlier'], eps_growth_prev: ['Quarter before', 'move'], beats: ['Beats of 4', 'count'], short_float: ['Sold short', 'share', 'Share of the freely traded stock'],
 }
 const GREEN_LOW = new Set(['pe_vs', 'pe_next_vs', 'ev_ebitda_vs', 'ps_vs'])
@@ -132,6 +134,7 @@ function cell(key: string, v: number | string | null | undefined) {
   if (v == null) return <span className="text-gray-300">—</span>
   if (typeof v === 'string') return <span className="text-gray-700">{v}</span>
   const kind = COLUMNS[key]?.[1] ?? 'number'
+  if (kind === 'signed') return <span className={v >= 0 ? 'text-emerald-700' : 'text-red-700'}>{v >= 0 ? '+' : ''}{v.toFixed(2)}</span>
   if (kind === 'move') return <span className={(GREEN_LOW.has(key) ? v <= 0 : v >= 0) ? 'text-emerald-700' : 'text-red-700'}>{signedPct(v, Math.abs(v) >= 1 ? 0 : 1)}</span>
   return <span className="text-gray-700">{kind === 'share' ? `${(v * 100).toFixed(1)}%` : kind === 'usd' ? usd(v, 2) : kind === 'cap' ? mktcap(v) : kind === 'count' ? v.toFixed(0) : kind === 'times' ? `${v.toFixed(1)}x` : v.toFixed(1)}</span>
 }
@@ -169,7 +172,7 @@ function BuiltIn({ d }: { d: ScreensResponse }) {
           <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold text-gray-900">{s.name}</h2><Badge tone={s.side === 'buy' ? 'green' : 'red'}>{s.count} stocks</Badge></div>
           <p className="mt-1 max-w-3xl text-sm text-gray-600">{s.rule}</p>
           {s.tested && <p className="mt-2 max-w-3xl rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700"><span className="font-medium">Tested 2014 to 2026:</span> {s.tested}</p>}
-          {s.group === 'Moving averages' && <p className="mt-2 text-xs text-gray-500">The columns show how far the price is above or below each average.</p>}
+          {s.group !== 'Ideas' && <p className="mt-2 text-xs text-gray-500">{s.group === 'Averages' ? 'The columns show how far the price is above or below each average.' : 'Point at a column heading to see what the reading means.'}</p>}
         </div>
         {s.tickers.length === 0 ? <div className="px-5 pb-5 text-sm text-gray-500">No stock passes today.</div> : (
           <div className="overflow-x-auto">

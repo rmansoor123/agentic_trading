@@ -1670,3 +1670,14 @@ lengths (5 to 252 sessions). Screens and study share `src/barstore/averages.py`;
 - **Lengths (32 tests):** buying the first close above an average after 20 closes below it did worse than the average stock at every length (20-day t -2.5, 60-day t -2.7).
   Closest to passing: shorting the first close below the 180-day after 20 closes above, t 2.8, 5 of 5 periods, but -0.20% a trade as traded and nothing in the second half.
 - Nothing reached the 2003-2013 check, so it stays unseen. No setup becomes a tested signal; daily picks go to `screens_log.parquet`.
+
+## 2026-12-26 — Technical indicators: 36 more screens live, 0 of 108 tests pass
+
+Spec `docs/superpowers/specs/2026-12-26-indicators-design.md` (rules committed before the run), `src/barstore/technicals.py`, textbook settings, 2014-2026, $20M+ a day. RSI, RSI
+divergence, MACD (signal and zero line), stochastic, CCI, money flow index, Bollinger return and squeeze, ADX, Aroon, Donchian, Supertrend, Ichimoku, 20-session VWAP, volume thrust,
+on-balance volume, and ten readings combined ("Indicators agree").
+
+- **All 54 buy tests trailed SPY**; every one made money only because the market rose. **All 54 shorts lost as traded.** Best t 1.6, none near 3.
+- **Agreement adds nothing:** 9 of 10 readings up made +0.35% in 10 sessions against SPY's +0.41% (t -1.4).
+- **Chasing a volume thrust did worse than the average stock** (t -2.1, 0 of 5 periods).
+- With the averages, 188 technical tests in one day and no pass: price-and-volume signals known to everyone are not an edge on their own here. The next work should use company data.

@@ -33,7 +33,45 @@ WORDS = {
 }
 ORDER = tuple(WORDS)
 COLUMNS = ["t_score", "t_rsi", "t_macd", "t_stoch", "t_band", "t_adx", "t_mfi", "t_cmf", "t_vwap"]
-TESTED: dict[str, str] = {}
+# from data/lab/runs/2026-12-24_moving_averages_technicals.json, the time exit
+TESTED = {
+    "ti_agree_buy": "held 10 sessions, the average trade made 0.3%, 53% gained, -0.1 points against the S&P 500 (196,453 trades). Did not pass.",
+    "ti_agree_short": "held 10 sessions, the average trade lost 0.6%, 46% gained, level with the S&P 500 (151,122 trades). Did not pass.",
+    "ti_rsi_turn_buy": "held 10 sessions, the average trade made 0.4%, 54% gained, -0.2 points against the S&P 500 (36,799 trades). Did not pass.",
+    "ti_rsi_turn_short": "held 10 sessions, the average trade lost 0.4%, 47% gained, -0.1 points against the S&P 500 (58,110 trades). Did not pass.",
+    "ti_divergence_buy": "held 10 sessions, the average trade made 0.7%, 55% gained, -0.1 points against the S&P 500 (18,378 trades). Did not pass.",
+    "ti_divergence_short": "held 10 sessions, the average trade lost 0.2%, 48% gained, +0.1 points against the S&P 500 (38,730 trades). Did not pass.",
+    "ti_macd_cross_buy": "held 10 sessions, the average trade made 0.5%, 54% gained, -0.1 points against the S&P 500 (84,240 trades). Did not pass.",
+    "ti_macd_cross_short": "held 10 sessions, the average trade lost 0.4%, 47% gained, +0.1 points against the S&P 500 (105,637 trades). Did not pass.",
+    "ti_macd_zero_buy": "held 10 sessions, the average trade made 0.4%, 53% gained, level with the S&P 500 (67,498 trades). Did not pass.",
+    "ti_macd_zero_short": "held 10 sessions, the average trade lost 0.3%, 47% gained, +0.2 points against the S&P 500 (69,813 trades). Did not pass.",
+    "ti_stochastic_buy": "held 10 sessions, the average trade made 0.5%, 53% gained, -0.1 points against the S&P 500 (126,599 trades). Did not pass.",
+    "ti_stochastic_short": "held 10 sessions, the average trade lost 0.4%, 47% gained, level with the S&P 500 (156,294 trades). Did not pass.",
+    "ti_cci_buy": "held 10 sessions, the average trade made 0.4%, 53% gained, -0.1 points against the S&P 500 (137,929 trades). Did not pass.",
+    "ti_cci_short": "held 10 sessions, the average trade lost 0.5%, 47% gained, level with the S&P 500 (162,702 trades). Did not pass.",
+    "ti_money_flow_buy": "held 10 sessions, the average trade made 0.5%, 53% gained, -0.1 points against the S&P 500 (26,620 trades). Did not pass.",
+    "ti_money_flow_short": "held 10 sessions, the average trade lost 0.5%, 47% gained, level with the S&P 500 (41,524 trades). Did not pass.",
+    "ti_band_return_buy": "held 10 sessions, the average trade made 0.4%, 54% gained, -0.1 points against the S&P 500 (86,745 trades). Did not pass.",
+    "ti_band_return_short": "held 10 sessions, the average trade lost 0.3%, 48% gained, level with the S&P 500 (103,428 trades). Did not pass.",
+    "ti_squeeze_buy": "held 10 sessions, the average trade made 0.2%, 52% gained, -0.1 points against the S&P 500 (13,262 trades). Did not pass.",
+    "ti_squeeze_short": "held 10 sessions, the average trade lost 0.5%, 48% gained, +0.1 points against the S&P 500 (12,134 trades). Did not pass.",
+    "ti_adx_buy": "held 10 sessions, the average trade made 0.3%, 53% gained, -0.1 points against the S&P 500 (38,351 trades). Did not pass.",
+    "ti_adx_short": "held 10 sessions, the average trade lost 0.5%, 45% gained, level with the S&P 500 (30,757 trades). Did not pass.",
+    "ti_aroon_buy": "held 10 sessions, the average trade made 0.5%, 54% gained, level with the S&P 500 (70,771 trades). Did not pass.",
+    "ti_aroon_short": "held 10 sessions, the average trade lost 0.4%, 47% gained, +0.1 points against the S&P 500 (71,692 trades). Did not pass.",
+    "ti_donchian_buy": "held 10 sessions, the average trade made 0.4%, 53% gained, -0.1 points against the S&P 500 (98,809 trades). Did not pass.",
+    "ti_donchian_short": "held 10 sessions, the average trade lost 0.5%, 47% gained, +0.1 points against the S&P 500 (95,286 trades). Did not pass.",
+    "ti_supertrend_buy": "held 10 sessions, the average trade made 0.3%, 53% gained, -0.1 points against the S&P 500 (61,233 trades). Did not pass.",
+    "ti_supertrend_short": "held 10 sessions, the average trade lost 0.5%, 47% gained, +0.1 points against the S&P 500 (63,637 trades). Did not pass.",
+    "ti_ichimoku_buy": "held 10 sessions, the average trade made 0.4%, 53% gained, -0.1 points against the S&P 500 (44,945 trades). Did not pass.",
+    "ti_ichimoku_short": "held 10 sessions, the average trade lost 0.4%, 47% gained, +0.1 points against the S&P 500 (44,853 trades). Did not pass.",
+    "ti_vwap_buy": "held 10 sessions, the average trade made 0.3%, 53% gained, -0.2 points against the S&P 500 (69,661 trades). Did not pass.",
+    "ti_vwap_short": "held 10 sessions, the average trade lost 0.4%, 47% gained, +0.1 points against the S&P 500 (83,916 trades). Did not pass.",
+    "ti_thrust_buy": "held 10 sessions, the average trade made 0.3%, 50% gained, -0.2 points against the S&P 500 (10,718 trades). Did not pass.",
+    "ti_thrust_short": "held 10 sessions, the average trade lost 0.3%, 49% gained, +0.2 points against the S&P 500 (8,149 trades). Did not pass.",
+    "ti_volume_leads_buy": "held 10 sessions, the average trade made 0.4%, 52% gained, -0.1 points against the S&P 500 (25,755 trades). Did not pass.",
+    "ti_volume_leads_short": "held 10 sessions, the average trade lost 0.7%, 46% gained, level with the S&P 500 (22,692 trades). Did not pass.",
+}
 
 
 def _wilder(x: pd.DataFrame, n: int) -> pd.DataFrame:

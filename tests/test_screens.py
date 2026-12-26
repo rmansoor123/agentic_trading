@@ -108,7 +108,7 @@ def test_fetching_keeps_to_the_allowance_and_carries_on(tmp_path, monkeypatch):
 
 def test_the_file_and_the_log_are_written_once_a_day(tmp_path, monkeypatch):
     w = _world()
-    x = S.table(*w).join(J.A.latest(w[0])[0])
+    x = S.table(*w).join(J.A.latest(w[0])[0]).join(J.T.latest(w[0])[0])
     monkeypatch.setattr(J, "build", lambda d: ("2026-12-24", x, S.run(x), {"stocks": 4, "with_facts": 4, "left_out": []}))
     J.run(str(tmp_path)); d = J.run(str(tmp_path))
     log = pd.read_parquet(tmp_path / "screens_log.parquet")

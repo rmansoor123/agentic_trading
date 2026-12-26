@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from barstore import averages as A, screens as S, splits          # noqa: E402
+from barstore import averages as A, screens as S, splits, technicals as T   # noqa: E402
 from barstore.lab import fast_bars                                # noqa: E402
 
 SHOW = 50
@@ -35,11 +35,12 @@ def build(data_dir: str) -> tuple[str, pd.DataFrame, dict[str, pd.DataFrame], di
     a = read("corporate_actions.parquet", filters=[("ticker", "in", keep)])
     x = S.table(w, spy, read("securities.parquet", columns=["ticker", "name", "sector", "industry", "market_cap"]).drop_duplicates("ticker").set_index("ticker"), read("fundamentals/facts.parquet").set_index("ticker"),
                 read("fundamentals/quarters.parquet"), read("earnings.parquet"), split_adjusted(a))
-    far, today = A.latest(w)
-    x = x.join(far)
+    (far, crossed), (reads, signalled) = A.latest(w), T.latest(w)
+    x = x.join(far).join(reads)
     hits = S.run(x)
-    for (k, side), on in today.items():              # strongest trend first for buys, weakest first for shorts
-        hits[f"ma_{k}_{'buy' if side > 0 else 'short'}"] = x[on.reindex(x.index).fillna(False).astype(bool)].sort_values("gap", ascending=side < 0)
+    for tag, by, today in (("ma", "gap", crossed), ("ti", "t_score", signalled)):
+        for (k, side), on in today.items():          # strongest first for buys, weakest first for shorts, then the most traded
+            hits[f"{tag}_{k}_{'buy' if side > 0 else 'short'}"] = x[on.reindex(x.index).fillna(False).astype(bool)].sort_values([by, "money"], ascending=[side < 0, False])
     return days[-1], x, hits, {"stocks": len(names), "with_facts": int(x["fetched"].notna().sum()), "left_out": sorted(bad)}
 
 
@@ -83,13 +84,15 @@ def run(data_dir: str) -> dict:
     out = []
     base = ["name", "sector", "industry", "close", "cap", "money"]
     listed = [(k, *v[:4], "Ideas") for k, v in S.SCREENS.items()]
-    for k in A.ORDER:
-        up, up_rule, down, down_rule = A.WORDS[k]
-        listed += [(f"ma_{k}_buy", up, "buy", up_rule, A.COLUMNS, "Moving averages"), (f"ma_{k}_short", down, "short", down_rule, A.COLUMNS, "Moving averages")]
+    for tag, group, B in (("ma", "Averages", A), ("ti", "Indicators", T)):
+        for k in B.ORDER:
+            up, up_rule, down, down_rule = B.WORDS[k]
+            listed += [(f"{tag}_{k}_buy", up, "buy", up_rule, B.COLUMNS, group), (f"{tag}_{k}_short", down, "short", down_rule, B.COLUMNS, group)]
+    results = A.TESTED | T.TESTED
     for k, name, side, rule, cols, group in listed:
         h = hits.get(k, x.iloc[:0])
         top = h.head(SHOW)
-        out.append({"id": k, "name": name, "side": side, "rule": rule, "group": group, "tested": A.TESTED.get(k), "columns": cols, "count": len(h), "tickers": list(top.index)})
+        out.append({"id": k, "name": name, "side": side, "rule": rule, "group": group, "tested": results.get(k), "columns": cols, "count": len(h), "tickers": list(top.index)})
         for t, r in zip(top.index, top[list(dict.fromkeys(base + cols))].to_dict("records")):
             rows.setdefault(t, {}).update({c: cell(v) for c, v in r.items()})
     in_both = pd.Series([t for h in hits.values() for t in h.index]).value_counts()

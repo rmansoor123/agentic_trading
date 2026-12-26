@@ -25,8 +25,8 @@ _GROUPS: list[tuple[str, list[tuple]]] = [
         ("Fade big one-day moves", "Buy panics and short euphoria after an outsized day.", "Contrarian traders, event desks", "1–21 days", "Chan 2003; Savor 2012", *FADE),
         ("Lottery stocks", "Buyers overpay for stocks with occasional huge up days.", "Quant equity funds (short side)", "Days to a month", "Bali, Cakici & Whitelaw 2011", "passed", "Shorting them passes at 2 days, and at 5 for the skew version."),
         ("Long-term reversal", "Losers of the past 3–5 years beat past winners.", "Deep-value investors", "1–5 years", "De Bondt & Thaler 1985", "failed", "Past losers did slightly worse, not better (t -0.7)."),
-        ("Oversold bounce (RSI)", "Buy a sharp dip in a stock showing extreme weakness.", "Swing traders", "1–5 days", "Connors & Alvarez 2009", "failed", "RSI does not pass in the lab, and our oversold-bounce setup has been flat."),
-        ("Bollinger-band reversion", "Trade back to the average after a stretch outside the bands.", "Retail and swing traders", "Days", "Bollinger 2001", "can_test", "Not tested as a rule by itself. Closely related reversal signals pass on the short side only."),
+        ("Oversold bounce (RSI)", "Buy a sharp dip in a stock showing extreme weakness.", "Swing traders", "1–5 days", "Connors & Alvarez 2009", "failed", "RSI does not pass in the lab, nor do 107 other tests of RSI, MACD, stochastic and similar indicators, 2014 to 2026."),
+        ("Bollinger-band reversion", "Trade back to the average after a stretch outside the bands.", "Retail and swing traders", "Days", "Bollinger 2001", "failed", "Buying the close back inside the lower band trailed the S&P 500; shorting the upper one lost money. 0 of 6 tests passed."),
     ]),
     ("Trend and momentum", [
         ("12-month momentum", "Winners of the past year keep winning.", "AQR and most quant equity funds", "1–12 months", "Jegadeesh & Titman 1993", "failed", "No pass at any hold (best t 1.5)."),
