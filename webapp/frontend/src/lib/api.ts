@@ -485,7 +485,7 @@ export interface PracticeResponse {
   available: boolean; updated: string; stake: number; hold: number; lists_needed: number; tracks: PracticeTrack[]
 }
 export type ScreenRow = Record<string, number | string | null>
-export interface BuiltInScreen { id: string; name: string; side: 'buy' | 'short'; rule: string; columns: string[]; count: number; tickers: string[] }
+export interface BuiltInScreen { id: string; name: string; side: 'buy' | 'short'; rule: string; group: string; tested: string | null; columns: string[]; count: number; tickers: string[] }
 export interface ScreensResponse {
   available: boolean; as_of: string; generated_at: string; stocks: number; with_facts: number; left_out: string[]; screens: BuiltInScreen[]; rows: Record<string, ScreenRow>
 }

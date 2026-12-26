@@ -1659,3 +1659,14 @@ forecasts still in pre-split dollars (SNDK); company-value ratios for financials
 **Fixed the same day.** `metrics.parquet` was computed on prices not adjusted for splits: 47 of 2,655 stocks had a 6-month return more than 10% wrong (SNDK, CRWD, HON, APH, MNST,
 CTVA), feeding Trending and All ideas. `barstore/splits.py` now puts older bars in today's shares, but only for splits the prices show: 5 of 85 recent ones do not match on the
 recorded day (LILAK, MSGK, ALM, SPGI, J). The screens leave out stocks whose recorded split is on the wrong day or not visible.
+
+## 2026-12-26 — Moving averages: 16 screens live, 0 of 80 tests pass
+
+Spec `docs/superpowers/specs/2026-12-26-moving-averages-design.md` (rules committed before the run), `scripts/run_moving_average_study.py`, 2014-2026, $20M+ a day. The user's eight
+lengths (5 to 252 sessions). Screens and study share `src/barstore/averages.py`; the page shows each screen's own result.
+
+- **Setups (48 tests):** best is buying the snap-back (2.5+ ATR under the 20-day, still in an uptrend): +0.77% in 10 sessions, +0.19 against SPY, 55% win, t 1.3. All 24 shorts lost as
+  traded; the mirror snap-back did best against the average stock (+0.46, t 1.7) but still -0.11% a trade.
+- **Lengths (32 tests):** buying the first close above an average after 20 closes below it did worse than the average stock at every length (20-day t -2.5, 60-day t -2.7).
+  Closest to passing: shorting the first close below the 180-day after 20 closes above, t 2.8, 5 of 5 periods, but -0.20% a trade as traded and nothing in the second half.
+- Nothing reached the 2003-2013 check, so it stays unseen. No setup becomes a tested signal; daily picks go to `screens_log.parquet`.

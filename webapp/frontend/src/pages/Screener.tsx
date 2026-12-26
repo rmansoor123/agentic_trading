@@ -122,6 +122,8 @@ const COLUMNS: Record<string, [string, Kind, string?]> = {
   cash_yield: ['Cash flow yield', 'share', 'Free cash flow over 12 months against company value'], roe: ['Return on equity', 'share'], upside: ['Analyst upside', 'move', 'Average analyst target against the price'],
   yield: ['Yield', 'share'], payout: ['Paid out', 'share', 'Share of earnings paid as dividends'], raises: ['Raises in a row', 'count', 'Years. 25 means 25 or more'], no_cut: ['Years without a cut', 'count', '25 means 25 or more'], growth5: ['Dividend growth', 'move', 'A year, over five years'],
   covered: ['Covered', 'times', 'Operating cash flow against dividends paid, 12 months'], kind: ['Type', 'text'], sales_growth: ['Sales growth', 'move', 'Last quarter against a year earlier'], eps_ahead: ['Next-year earnings', 'move', 'Analysts, next year against this year'],
+  a5: ['5d', 'move', 'Price against its 5-day average'], a10: ['10d', 'move', 'Price against its 10-day average'], a20: ['20d', 'move', 'Price against its 20-day average'], a30: ['30d', 'move', 'Price against its 30-day average'],
+  a60: ['60d', 'move', 'Price against its 60-day average'], a90: ['90d', 'move', 'Price against its 90-day average'], a180: ['180d', 'move', 'Price against its 180-day average'], a252: ['1Y', 'move', 'Price against its one-year average'],
   eps_growth_q: ['Earnings growth', 'move', 'Last quarter against a year earlier'], eps_growth_prev: ['Quarter before', 'move'], beats: ['Beats of 4', 'count'], short_float: ['Sold short', 'share', 'Share of the freely traded stock'],
 }
 const GREEN_LOW = new Set(['pe_vs', 'pe_next_vs', 'ev_ebitda_vs', 'ps_vs'])
@@ -135,9 +137,12 @@ function cell(key: string, v: number | string | null | undefined) {
 }
 
 function BuiltIn({ d }: { d: ScreensResponse }) {
+  const groups = [...new Set(d.screens.map((x) => x.group))]
+  const [group, setGroup] = useState(groups[0])
   const [id, setId] = useState(d.screens[0].id)
   const [sort, setSort] = useState<{ key: string; down: boolean } | null>(null)
-  const s = d.screens.find((x) => x.id === id) ?? d.screens[0]
+  const inGroup = d.screens.filter((x) => x.group === group)
+  const s = inGroup.find((x) => x.id === id) ?? inGroup[0]
   const cols = ['close', ...(s.columns.includes('cap') ? [] : ['cap']), ...s.columns]
   const tickers = useMemo(() => {
     if (!sort) return s.tickers
@@ -155,13 +160,16 @@ function BuiltIn({ d }: { d: ScreensResponse }) {
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[250px_minmax(0,1fr)]">
       <Card className="p-3">
-        <div className="px-3 pb-1 text-xs font-semibold text-emerald-800">To buy</div>{d.screens.filter((x) => x.side === 'buy').map(pick)}
-        <div className="mt-3 px-3 pb-1 text-xs font-semibold text-red-800">To short</div>{d.screens.filter((x) => x.side === 'short').map(pick)}
+        <div className="mb-3 flex rounded-lg border border-gray-200 p-0.5 text-xs">{groups.map((g) => <button key={g} type="button" aria-pressed={g === group} onClick={() => { setGroup(g); setSort(null) }} className={`flex-1 rounded-md px-2 py-1 ${g === group ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>{g}</button>)}</div>
+        <div className="px-3 pb-1 text-xs font-semibold text-emerald-800">To buy</div>{inGroup.filter((x) => x.side === 'buy').map(pick)}
+        <div className="mt-3 px-3 pb-1 text-xs font-semibold text-red-800">To short</div>{inGroup.filter((x) => x.side === 'short').map(pick)}
       </Card>
       <Card className="min-w-0">
         <div className="p-5 pb-3">
           <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold text-gray-900">{s.name}</h2><Badge tone={s.side === 'buy' ? 'green' : 'red'}>{s.count} stocks</Badge></div>
           <p className="mt-1 max-w-3xl text-sm text-gray-600">{s.rule}</p>
+          {s.tested && <p className="mt-2 max-w-3xl rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700"><span className="font-medium">Tested 2014 to 2026:</span> {s.tested}</p>}
+          {s.group === 'Moving averages' && <p className="mt-2 text-xs text-gray-500">The columns show how far the price is above or below each average.</p>}
         </div>
         {s.tickers.length === 0 ? <div className="px-5 pb-5 text-sm text-gray-500">No stock passes today.</div> : (
           <div className="overflow-x-auto">
@@ -172,7 +180,7 @@ function BuiltIn({ d }: { d: ScreensResponse }) {
                   <th key={k} className="px-2 align-bottom font-medium" title={COLUMNS[k]?.[2]} aria-sort={sort?.key === k ? (sort.down ? 'descending' : 'ascending') : undefined}>
                     <button type="button" className="hover:text-indigo-700" onClick={() => setSort(sort?.key === k ? (sort.down ? { key: k, down: false } : null) : { key: k, down: true })}>{COLUMNS[k]?.[0] ?? k}{sort?.key === k ? (sort.down ? ' ↓' : ' ↑') : ''}</button>
                   </th>))}
-                <th className="pl-2 pr-5 font-medium" title="How many of the 16 screens this stock is on">Screens</th>
+                <th className="pl-2 pr-5 font-medium" title="How many of all the screens this stock is on">Screens</th>
               </tr></thead>
               <tbody>{tickers.map((t) => { const r = d.rows[t]; return (
                 <tr key={t} className="border-t border-gray-100 text-right">

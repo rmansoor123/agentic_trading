@@ -80,3 +80,14 @@ def test_only_eligible_stocks_and_nothing_from_the_future():
         for k in b:
             assert a[k]["A"].iloc[:400].tolist() == b[k]["A"].tolist(), k
         assert not any(v.to_numpy().any() for v in f(cut, cut["close"].isna()).values())
+
+
+def test_every_setup_has_words_and_a_result_on_both_sides():
+    keys = {k for k, _ in A.setups(_w(UP), _w(UP)["close"].notna())}
+    assert keys == set(A.WORDS) == set(A.ORDER) and set(A.TESTED) == {f"ma_{k}_{s}" for k in keys for s in ("buy", "short")}
+
+
+def test_the_latest_row_for_the_page():
+    w = _w(UP) | {"raw_close": _w(UP)["close"], "volume": _w(UP)["close"] * 0 + 1e7}
+    x, today = A.latest(w)
+    assert x.loc["A", "a5"] < x.loc["A", "a252"] and bool(today["lined_up", 1]["A"]) and not bool(today["lined_up", -1]["A"])
