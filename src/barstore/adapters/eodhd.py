@@ -44,6 +44,7 @@ class EODHDAdapter(DataSourceAdapter):
     def __init__(self, api_token: str, http_get=requests.get):
         self.api_token = api_token
         self._get = http_get
+        self.news_sink = None          # called with (ticker, articles) for every news answer
 
     def _json(self, path: str, **params):
         params.update({"api_token": self.api_token, "fmt": "json"})
@@ -251,8 +252,12 @@ class EODHDAdapter(DataSourceAdapter):
         """Articles naming `ticker` since `start`, newest first: date (UTC), title, link.
         5 API calls a request."""
         data = self._json("news", s=f"{ticker}.US", limit=limit, **{"from": start}) or []
-        return [{"date": str(a.get("date") or ""), "title": html.unescape(str(a.get("title") or "")),
-                 "link": str(a.get("link") or "")} for a in data if a.get("title")]
+        out = [{"date": str(a.get("date") or ""), "title": html.unescape(str(a.get("title") or "")),
+                "link": str(a.get("link") or "")} for a in data if a.get("title")]
+        if self.news_sink:
+            more = [{"symbols": a.get("symbols"), "polarity": (a.get("sentiment") or {}).get("polarity")} for a in data if a.get("title")]
+            self.news_sink(ticker, [{**x, **m} for x, m in zip(out, more)])
+        return out
 
     def fetch_economic_events(self, start: str, end: str, country: str = "US") -> pd.DataFrame:
         """Scheduled and released economic events in [start, end] (one request): date

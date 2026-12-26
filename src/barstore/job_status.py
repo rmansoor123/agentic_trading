@@ -20,6 +20,7 @@ POLL_MINUTES = 5
 STALLED = dt.timedelta(minutes=35)      # longer than two rounds at the poller's slow pace
 MIN_ROUNDS = 0.9
 LOGIN_WARN_DAYS = 2.0
+NEWS_STALE = dt.timedelta(hours=3)
 
 
 def record(data_dir: str, job: str, payload: dict) -> None:
@@ -166,6 +167,18 @@ def _finished(name: str, due):
     return check
 
 
+def _news(data_dir, now):
+    s = _load(data_dir, "jobs", "news.json")
+    if not s:
+        return "unknown", "No run recorded yet", None
+    done = _time(s["finished_at"])
+    if now - done > NEWS_STALE:
+        return "problem", f"No headlines saved since {done:%b %-d}, {_pt(done)}", done.date().isoformat()
+    if s["answered"] < 0.7 * s["feeds"]:
+        return "problem", f"Only {s['answered']} of {s['feeds']} news feeds answered", done.date().isoformat()
+    return "ok", f"Last at {_pt(done)}, {s['answered']} of {s['feeds']} feeds", done.date().isoformat()
+
+
 def _last_sunday(now: dt.datetime) -> dt.date:
     d = now.date() - dt.timedelta(days=(now.weekday() + 1) % 7)
     return d if _at(d, 13) <= now else d - dt.timedelta(days=7)
@@ -192,6 +205,7 @@ JOBS = [
      _finished("nightly", lambda now: last_due(now, lambda d: _at(d, 11)))),
     ("Backup", "After the evening and morning runs",
      _finished("backup", lambda now: last_due(now, lambda d: _at(d, 11)))),
+    ("News headlines", "Every 30 minutes while the Mac is awake", _news),
     ("Weekly signal tests", "Sundays 5:00 AM", _finished("weekly", _last_sunday)),
     ("Schwab login", "Renew every 7 days", _login),
 ]

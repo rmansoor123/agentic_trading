@@ -33,6 +33,8 @@ def _good(d, day="2026-12-22", leads="2026-12-22", rounds=79):
 
 
 def _states(d, now):
+    # the headline collector runs around the clock (its own checks: tests/test_news_store.py)
+    _put(d, "jobs/news.json", {"finished_at": (now - dt.timedelta(minutes=20)).isoformat(), "answered": 41, "feeds": 41})
     return {r["job"]: r["state"] for r in J.report(d, now)["jobs"]}
 
 
@@ -100,6 +102,6 @@ def test_a_stalled_poller_shows_during_the_session(tmp_path):
 def test_no_records_is_unknown_and_a_broken_one_is_a_problem(tmp_path):
     d = str(tmp_path)
     assert _states(d, _at(22, 21))["Live quotes"] == "unknown"
-    os.makedirs(os.path.join(d, "jobs"))
+    os.makedirs(os.path.join(d, "jobs"), exist_ok=True)
     _put(d, "jobs/live_quotes.json", {"day": None})
     assert _states(d, _at(22, 21))["Live quotes"] == "problem"

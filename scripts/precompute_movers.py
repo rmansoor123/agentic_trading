@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from barstore import movers as M, sessions, watchlist as W       # noqa: E402
+from barstore import news_store                                   # noqa: E402
 from barstore.adapters.eodhd import EODHDAdapter                 # noqa: E402
 from precompute_focus import _TAIL                               # noqa: E402
 
@@ -78,4 +79,8 @@ def run(data_dir: str, adapter=None) -> dict:
 
 if __name__ == "__main__":
     token = os.environ.get("EODHD_API_TOKEN", "")
-    run(os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data")), EODHDAdapter(token) if token else None)
+    data = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
+    adapter = EODHDAdapter(token) if token else None
+    if adapter:
+        adapter.news_sink = news_store.stock_sink(data)
+    run(data, adapter)

@@ -26,7 +26,7 @@ import pandas as pd
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
-from barstore import market_news as N, movers as M                # noqa: E402
+from barstore import market_news as N, movers as M, news_store     # noqa: E402
 from barstore.adapters.eodhd import EODHDAdapter                  # noqa: E402
 from barstore.briefing import ET, confirmed                       # noqa: E402
 from barstore.lab.panel import load_adjusted_bars                 # noqa: E402
@@ -367,6 +367,7 @@ def main(argv: list[str]) -> int:
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
     adapter = EODHDAdapter(os.environ["EODHD_API_TOKEN"])
+    adapter.news_sink = news_store.stock_sink(data_dir)
     if "--once" in argv:
         out = run(data_dir, adapter, only=EVENING if "--macro-only" in argv else ("industries",) if "--industries-only" in argv else SECTIONS)
     else:

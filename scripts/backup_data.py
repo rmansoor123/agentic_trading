@@ -6,7 +6,7 @@
   daily/<date>.zip   the trade log, lead history, Daily Book record and settings. The last 14
                      days are kept, plus the first of every month.
   archive/           files that only accumulate (option chains, research runs, off-exchange
-                     volume, macro history). Copied when changed, never deleted.
+                     volume, macro history, headlines). Copied when changed, never deleted.
 
 Destination: BARSTORE_BACKUP_DIR, default ~/AgenticTradingBackups. Every new zip is reopened and
 its tables read before older ones are pruned. --verify re-checks the newest zip only.
@@ -40,7 +40,7 @@ DAILY = [IDEAS, "Opportunity List.xlsx", "live_watchlist.json", "lead_journal.pa
          "book/journal.parquet", "book/track.parquet", "book/live_meta.json",
          "options/summary.parquet", "health/profiles.parquet", "eod_arrival.jsonl"]
 ARCHIVE = ["options/chains", "options/oi", "book/runs", "lab", "lab_large",
-           "flow/offexchange_weekly.parquet", "flow/runs",
+           "flow/offexchange_weekly.parquet", "flow/runs", "news",
            "macro/markets.parquet", "macro/cds.parquet", "macro/company_cds.parquet", "macro/mornings"]
 REQUIRED = [IDEAS, "lead_journal.parquet"]
 KEEP_DAILY = 14

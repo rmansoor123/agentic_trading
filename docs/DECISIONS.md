@@ -1553,3 +1553,11 @@ Under the lab's bar of t 3, and +0.04% over 21 sessions since 2021. The split by
 reversal in falling markets, but it was looked at together with the unsplit result, so it is not a clean test. The page
 uses it only to say where to look, and says "does not count now" below the average. Leading, weakening, improving and
 lagging quadrants (1- and 3-month strength) were also measured: no effect (all t under 1.3), so they are not shown.
+
+## 2026-12-25 — Every headline is kept
+
+`data/news/<YYYY-MM>.jsonl` (`barstore.news_store`): when we first saw it, when it was published, source, title, link and
+where it came from (market, world, a sector, a stock). `scripts/collect_news.py` reads the 41 public feeds every 30 minutes
+(launchd `com.agentictrading.news`), because they only hold their newest 10 to 30 stories. Stock articles from EODHD are
+kept whenever a job asks for them, with its symbols and sentiment score; EODHD serves older ones on request.
+`seen_at` is what a test may use: a headline counts from then, not from its published time. Purge by deleting a month.

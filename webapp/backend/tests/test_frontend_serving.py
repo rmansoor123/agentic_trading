@@ -67,4 +67,4 @@ def test_options_status_endpoint(tmp_path):
 def test_jobs_endpoint(tmp_path):
     c = TestClient(create_app(str(tmp_path / "data"), dist_dir=str(tmp_path / "missing")))
     r = c.get("/api/jobs").json()
-    assert {"checked_at", "problems", "jobs"} <= set(r) and len(r["jobs"]) == 9
+    assert {"checked_at", "problems", "jobs"} <= set(r) and len(r["jobs"]) == 10
