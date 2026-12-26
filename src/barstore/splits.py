@@ -43,3 +43,16 @@ def adjust(g: pd.DataFrame, splits: pd.DataFrame) -> tuple[pd.DataFrame, list[st
         g[k] = g[k] * factor
     g["volume"] = g["volume"] / factor
     return g, unseen
+
+
+def dividends_as_traded(actions: pd.DataFrame) -> pd.DataFrame:
+    """The vendor states every dividend in today's shares (Apple's $0.77 of 2019 is stored as 0.1925). Prices are stored as traded, so
+    a dividend is put back into the shares of its day before the two are set against each other."""
+    a = actions.assign(ex_date=actions["ex_date"].astype(str), value=actions["value"].astype(float))
+    pay = a["type"].eq("dividend")
+    for t, g in a[a["type"].eq("split") & (a["value"] > 0)].groupby("ticker"):
+        mine = pay & a["ticker"].eq(t)
+        if mine.any():
+            for ex, v in zip(g["ex_date"], g["value"]):
+                a.loc[mine & (a["ex_date"] < ex), "value"] *= v
+    return a

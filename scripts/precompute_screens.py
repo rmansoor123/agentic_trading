@@ -34,7 +34,7 @@ def build(data_dir: str) -> tuple[str, pd.DataFrame, dict[str, pd.DataFrame], di
     w = {k: v[keep] for k, v in w.items()}
     a = read("corporate_actions.parquet", filters=[("ticker", "in", keep)])
     x = S.table(w, spy, read("securities.parquet", columns=["ticker", "name", "sector", "industry", "market_cap"]).drop_duplicates("ticker").set_index("ticker"), read("fundamentals/facts.parquet").set_index("ticker"),
-                read("fundamentals/quarters.parquet"), read("earnings.parquet"), split_adjusted(a))
+                read("fundamentals/quarters.parquet"), read("earnings.parquet"), a[a["type"] == "dividend"].assign(ex_date=lambda d: d["ex_date"].astype(str)))    # stored in today's shares
     (far, crossed), (reads, signalled) = A.latest(w), T.latest(w)
     x = x.join(far).join(reads)
     hits = S.run(x)
@@ -59,18 +59,6 @@ def mismatched(read, names: list[str], days: list[str]) -> set[str]:
             if at is None or at != int(g[t]["date"].astype(str).searchsorted(ex)):
                 out.add(t)
     return out
-
-
-def split_adjusted(a: pd.DataFrame) -> pd.DataFrame:
-    """Dividends in today's shares."""
-    a = a.assign(ex_date=a["ex_date"].astype(str))
-    d = a[a["type"] == "dividend"].copy()
-    for t, g in a[a["type"] == "split"].groupby("ticker"):
-        m = d["ticker"] == t
-        for ex, v in zip(g["ex_date"], g["value"]):
-            if v > 0:
-                d.loc[m & (d["ex_date"] < ex), "value"] /= v
-    return d
 
 
 def run(data_dir: str) -> dict:

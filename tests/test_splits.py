@@ -33,3 +33,8 @@ def test_a_split_the_prices_do_not_show_is_reported_and_not_applied():
 def test_future_and_old_splits_are_ignored():
     b = _bars([10.0] * 10)
     assert S.adjust(b, _split("2026-07-01", 2))[0].equals(b) and S.adjust(b, _split("2020-01-01", 2)) [1] == []
+
+
+def test_dividends_go_back_into_the_shares_of_their_day():
+    a = pd.DataFrame({"ticker": ["A"] * 4 + ["B"], "ex_date": ["2019-08-09", "2020-08-31", "2020-11-06", "2022-01-03", "2019-08-09"], "type": ["dividend", "split", "dividend", "split", "dividend"], "value": [0.1925, 4.0, 0.205, 0.5, 1.0]})
+    assert S.dividends_as_traded(a)["value"].tolist() == pytest.approx([0.385, 4.0, 0.1025, 0.5, 1.0])

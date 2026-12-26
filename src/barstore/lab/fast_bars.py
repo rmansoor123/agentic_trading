@@ -24,8 +24,9 @@ def factors(dates: np.ndarray, closes: np.ndarray, actions: list[tuple[str, str,
     return f
 
 
-def tables(data_dir: str, tickers, start: str, end: str, sessions: list[str]) -> dict[str, pd.DataFrame]:
-    """open/high/low/close adjusted as of `end`, plus raw_close and volume as traded."""
+def tables(data_dir: str, tickers, start: str, end: str, sessions: list[str], true_dividends: bool = False) -> dict[str, pd.DataFrame]:
+    """open/high/low/close adjusted as of `end`, plus raw_close and volume as traded. `true_dividends`: dividends in the shares of their
+    day (splits.dividends_as_traded); off by default so finished studies can be repeated."""
     want = sorted(set(tickers))
     b = pd.read_parquet(os.path.join(data_dir, "bars.parquet"), columns=["ticker", "date", *FIELDS, "volume"],
                         filters=[("date", ">=", start), ("date", "<=", end), ("ticker", "in", want)])
@@ -33,6 +34,9 @@ def tables(data_dir: str, tickers, start: str, end: str, sessions: list[str]) ->
     b = b.sort_values(["ticker", "date"], kind="stable").reset_index(drop=True)
     a = pd.read_parquet(os.path.join(data_dir, "corporate_actions.parquet"))
     a = a[a["ticker"].isin(set(want)) & (a["ex_date"].astype(str) <= end)].sort_values("ex_date", kind="stable")
+    if true_dividends:
+        from barstore.splits import dividends_as_traded
+        a = dividends_as_traded(a).sort_values("ex_date", kind="stable")
     acts: dict = {}
     for t, d, k, v in zip(a["ticker"], a["ex_date"].astype(str), a["type"], a["value"]):
         acts.setdefault(t, []).append((d, k, float(v)))

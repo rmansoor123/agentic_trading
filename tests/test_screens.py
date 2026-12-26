@@ -82,11 +82,6 @@ def test_unadjusted_splits_are_left_out():
     assert S.suspicious({"close": c}) == ["B"]
 
 
-def test_dividends_are_put_in_todays_shares():
-    a = pd.DataFrame({"ticker": "A", "ex_date": ["2025-01-01", "2026-01-01", "2026-06-01"], "type": ["dividend", "split", "dividend"], "value": [4.0, 4.0, 1.0]})
-    assert J.split_adjusted(a)["value"].tolist() == [1.0, 1.0]
-
-
 class Vendor:
     def __init__(self, used=0, bad=()): self.used, self.bad, self.asked = used, bad, []
     def api_usage(self): return self.used, 1000

@@ -21,7 +21,7 @@ def load(data_dir: str):
     """(theme fund closes with dividends, dollars traded, SPY, first real day of each fund)."""
     days = sorted(pd.read_parquet(os.path.join(data_dir, "bars.parquet"), columns=["date"], filters=[("ticker", "==", "SPY"), ("date", ">=", "1998-12-01")])["date"].astype(str).unique())
     funds = [t.fund for t in T.THEMES if t.fund and t.fund != "BTC"]
-    w = fast_bars.tables(data_dir, [*funds, "SPY"], days[0], days[-1], days)
+    w = fast_bars.tables(data_dir, [*funds, "SPY"], days[0], days[-1], days, true_dividends=True)
     c = w["close"]
     for t in T.THEMES:
         if t.since:
