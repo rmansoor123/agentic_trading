@@ -5,14 +5,15 @@ the market's headlines since the last close, and the stocks moving before the op
     BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_morning.py [--once] [--macro-only | --industries-only]
 
 Runs next to the briefing (scripts/run_briefing.sh, weekdays 5:45 and 6:15 AM PT) and once each
-evening on the closing prices: the macro view (--once --macro-only), then the industries once the
-night's indicators exist (--once --industries-only). Each section stands alone: one
+evening on the closing prices: the macro view (--once --macro-only), then the industries and the
+trending stocks once the night's indicators exist (--once --industries-only). Each section stands alone: one
 that fails is retried every 5 minutes until the open, and never replaces a good one from the same
-morning. EODHD calls: about 2,200 a run of 100,000 a day.
+morning. EODHD calls: about 2,800 a run of 100,000 a day.
 """
 from __future__ import annotations
 
 import datetime as dt
+import glob
 import json
 import logging
 import os
@@ -26,7 +27,7 @@ import pandas as pd
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
-from barstore import market_news as N, movers as M, news_store     # noqa: E402
+from barstore import market_news as N, movers as M, news_store, trending as T   # noqa: E402
 from barstore.adapters.eodhd import EODHDAdapter                  # noqa: E402
 from barstore.briefing import ET, confirmed                       # noqa: E402
 from barstore.lab.panel import load_adjusted_bars                 # noqa: E402
@@ -49,8 +50,10 @@ INDEXES = {"N225.INDX": "Japan (Nikkei)", "HSI.INDX": "Hong Kong (Hang Seng)", "
            "EURUSD.FOREX": "Euro vs dollar", "BTC-USD.CC": "Bitcoin"}
 EARLY = {"SPY": "S&P 500", "QQQ": "Nasdaq 100", "IWM": "Small caps", "TLT": "Long Treasury bonds",
          "GLD": "Gold", "USO": "Oil", "UUP": "Dollar"}
-SECTIONS = ("macro", "board", "company_cds", "fx", "countries", "industries", "news", "movers")
+SECTIONS = ("macro", "board", "company_cds", "fx", "countries", "industries", "news", "movers", "trending")
 EVENING = ("macro", "board", "company_cds", "fx", "countries")
+AFTER_INDICATORS = ("industries", "trending")
+MAX_ARTICLES = 100
 COUNTRY_NEWS_DAYS, CALENDAR_DAYS = 4, 7
 
 
@@ -300,6 +303,63 @@ def movers_section(adapter, uni: pd.DataFrame, q: pd.DataFrame, early: pd.Series
     return {"up": up, "down": down, "scanned": int(len(uni)), "traded": int(early.index.isin(uni.index).sum())}
 
 
+def trending_section(data_dir: str, adapter, last: str, uni: pd.DataFrame, early: pd.Series, industries: dict | None, cds: dict | None) -> dict:
+    """Stocks with a large move since the close, in the last session or over a week, and the story behind each."""
+    cols = {"ret_1d": "1D", "ret_5d": "5D", "mom_21": "1M", "mom_126": "6M", "ma200": "ma200"}
+    m = pd.read_parquet(os.path.join(data_dir, "metrics.parquet"), columns=["ticker", "as_of", *cols]).drop_duplicates("ticker").set_index("ticker")
+    if str(m["as_of"].max())[:10] != last:
+        raise RuntimeError(f"stock indicators are from {str(m['as_of'].max())[:10]}, not {last}")
+    b = pd.read_parquet(os.path.join(data_dir, "bars.parquet"), columns=["ticker", "date", "volume"],
+                        filters=[("date", ">=", (dt.date.fromisoformat(last) - dt.timedelta(days=45)).isoformat())])
+    b["date"] = b["date"].astype(str)
+    days = pd.read_parquet(os.path.join(data_dir, "benchmark.parquet"), columns=["date"])["date"].astype(str).drop_duplicates().sort_values().tolist()[-6:]
+    past = b[b["date"] < last].sort_values("date").groupby("ticker")["volume"].apply(lambda v: v.tail(20).median())
+    s = uni.join(m[list(cols)].rename(columns=cols))
+    s["now"] = early.reindex(s.index) / s["close"] - 1
+    s["volume_x"] = b[b["date"] == last].drop_duplicates("ticker").set_index("ticker")["volume"].reindex(s.index) / past.reindex(s.index)
+    eps = T.surprise(pd.read_parquet(os.path.join(data_dir, "earnings.parquet"), filters=[("report_date", ">=", days[0])]), days)
+
+    def utc(day):
+        return close_time(day).astimezone(dt.timezone.utc).isoformat()[:19]
+    since = {"now": utc(last), "1D": utc(days[-2]), "5D": utc(days[0])}
+    rank = {r["name"]: r.get("rank") for r in (industries or {}).get("industries", [])}
+    credit = {r["ticker"]: {"spread": r["spread"], "month": r["month"], "worse": r["worse"]} for r in (cds or {}).get("rows", []) if r.get("ticker")}
+    found = T.in_play(s)
+
+    def num(x):
+        return float(x) if pd.notna(x) else None
+
+    def one(item):
+        t, r = item
+        name = _TAIL.sub("", str(r["name"] or t)).strip(" ,-")
+        price = r["close"] if pd.isna(r["now"]) else r["close"] * (1 + r["now"])
+        row = {"ticker": t, "name": name, "sector": r["sector"] or None, "industry": r["industry"] or None, "industry_rank": rank.get(r["industry"]),
+               "market_cap": num(r["market_cap"]), "price": float(price), "side": int(r["side"]), "over": r["over"],
+               "moves": {k: num(r[k]) for k in ("now", "1D", "5D", "1M", "6M")}, "volume_x": num(r["volume_x"]),
+               "trend": T.trend(r["close"], num(r["ma200"]), num(r["6M"])), "cds": credit.get(t)}
+        reported = {"1D": eps[(t, last)]} if (t, last) in eps else {}
+        week = [eps[(t, d)] for d in days[1:] if (t, d) in eps]
+        if week:
+            reported["5D"] = week[-1]
+        try:
+            arts = adapter.fetch_news(t, since["5D"][:10], MAX_ARTICLES)
+        except Exception as e:                       # noqa: BLE001 — the move is still worth showing
+            log.warning("no news for %s: %s", t, type(e).__name__)
+            return {**row, "news_ok": False, "grade": "none", "why": None, "label": "News feed unavailable", "headline": None, "eps": None, "check_price": False, "tested_short": False}
+        got = T.story(arts, t, name, row["side"], row["over"], since, reported, r["sector"] == "Healthcare")
+        full = str(r["name"] or "")                  # the study matched on the full name
+        big = max((row["moves"][p] for p in row["over"]), key=abs)
+        return {**row, "news_ok": True, **got, "check_price": M.unconfirmed(big, got["why"]),
+                "tested_short": T.tested_short(row["moves"]["1D"], (t, last) in eps, arts, t, full, f"{days[-2]}T20:00", f"{last}T23:59:59")}
+    with ThreadPoolExecutor(4) as ex:
+        rows = list(ex.map(one, found.iterrows()))
+    if rows and not any(r["news_ok"] for r in rows):
+        raise RuntimeError("no stock news answered")
+    groups = T.with_industry(rows)
+    studies = sorted(glob.glob(os.path.join(data_dir, "lab", "runs", "*_trending_news.json")))
+    return {"rows": rows, "groups": groups, "scanned": int(len(uni)), "evidence": T.evidence(_load(studies[-1])) if studies else []}
+
+
 def _load(path: str) -> dict:
     try:
         with open(path) as f:
@@ -316,8 +376,8 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
     path = os.path.join(data_dir, "morning.json")
     old = _load(path)
     live = now >= since and last < today
-    uni = universe(data_dir, last) if {"movers", "industries"} & set(only) else pd.DataFrame()
-    q = quotes(adapter, sorted({*uni.index, *V.TICKERS, *K.FUNDS, *I.FUNDS.values()})) if live and {"macro", "board", "movers", "industries"} & set(only) else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
+    uni = universe(data_dir, last) if {"movers", "industries", "trending"} & set(only) else pd.DataFrame()
+    q = quotes(adapter, sorted({*uni.index, *V.TICKERS, *K.FUNDS, *I.FUNDS.values()})) if live and {"macro", "board", "movers", "industries", "trending"} & set(only) else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
     early = early_prices(q, since, uni["close"] if len(uni) else pd.Series(dtype="float64"))
     at = now.isoformat(timespec="minutes")
     build = {"macro": lambda: macro_section(data_dir, adapter, today, last, early),
@@ -325,7 +385,8 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
              "company_cds": lambda: company_cds_section(data_dir, today),
              "fx": lambda: fx_section(adapter, today), "countries": lambda: countries_section(data_dir, adapter, now, last),
              "industries": lambda: industries_section(data_dir, last, uni, early, now),
-             "news": lambda: news_section(since), "movers": lambda: movers_section(adapter, uni, q, early, since)}
+             "news": lambda: news_section(since), "movers": lambda: movers_section(adapter, uni, q, early, since),
+             "trending": lambda: trending_section(data_dir, adapter, last, uni, early, out.get("industries"), out.get("company_cds"))}
     out = {"today": today, "last_session": last}
     failed = []
     for k in SECTIONS:
@@ -338,7 +399,7 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
         except Exception as e:                       # noqa: BLE001 — each section stands alone
             log.warning("%s failed: %s %s", k, type(e).__name__, e if isinstance(e, RuntimeError) else "")
             failed.append(k)
-            out[k] = {**prev, "failed_at": at} if prev and prev.get("today") == today else prev if k in EVENING or k == "industries" else None
+            out[k] = {**prev, "failed_at": at} if prev and prev.get("today") == today else prev if k in EVENING + AFTER_INDICATORS else None
     out["failed"] = failed
     with open(path + ".tmp", "w") as f:
         json.dump(out, f, allow_nan=False)
@@ -369,7 +430,7 @@ def main(argv: list[str]) -> int:
     adapter = EODHDAdapter(os.environ["EODHD_API_TOKEN"])
     adapter.news_sink = news_store.stock_sink(data_dir)
     if "--once" in argv:
-        out = run(data_dir, adapter, only=EVENING if "--macro-only" in argv else ("industries",) if "--industries-only" in argv else SECTIONS)
+        out = run(data_dir, adapter, only=EVENING if "--macro-only" in argv else AFTER_INDICATORS if "--industries-only" in argv else SECTIONS)
     else:
         out = run_until_ok(data_dir, adapter)
     return 1 if out["failed"] else 0

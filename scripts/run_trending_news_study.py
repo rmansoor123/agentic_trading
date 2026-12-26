@@ -25,15 +25,13 @@ from barstore import sessions                                     # noqa: E402
 from barstore.lab import bad_prices as B                          # noqa: E402
 from barstore.lab.panel import load_adjusted_bars, load_benchmark, market_regime  # noqa: E402
 from barstore.lab.verdict import judge                            # noqa: E402
-from barstore.movers import earnings_sessions                     # noqa: E402
 from barstore.news_reason import reason                           # noqa: E402
 from barstore.store.barstore import BarStore                      # noqa: E402
+from barstore.trending import SOLID_DOWN, SOLID_UP, surprise      # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
 HOLDS, SEED, MIN_DOLLARS = (5, 21, 63), 7, 20e6
-SOLID_UP = {"deal", "drug", "analyst", "management"}
-SOLID_DOWN = SOLID_UP | {"share_sale", "legal_short"}
 FIELDS = ("open", "close", "raw_close", "volume")
 
 
@@ -99,16 +97,6 @@ def drop_bad(m: pd.DataFrame, w: dict) -> pd.DataFrame:
     return m
 
 
-def surprise(days: list[str]) -> dict:
-    """(ticker, session) -> +1 beat, -1 miss, 0 in line or no estimate."""
-    e = pd.read_parquet(os.path.join(DATA, "earnings.parquet"))
-    out = {}
-    for sign, g in ((1, e[e["actual"] > e["estimate"]]), (-1, e[e["actual"] < e["estimate"]]), (0, e[~(e["actual"] != e["estimate"]) | e["estimate"].isna()])):
-        for k in earnings_sessions(g, days):
-            out[k] = sign if out.get(k, sign) == sign else 0
-    return out
-
-
 def result(g: pd.DataFrame, side: int, h: int, regime: pd.Series) -> dict:
     x = g.dropna(subset=[f"x_{h}", f"s_{h}"])
     out = {"n": int(len(x))}
@@ -152,7 +140,7 @@ def main() -> int:
     w = tables(a.cache)
     days = list(w["close"].index)
     m = moves(w)
-    eps = surprise(days)
+    eps = surprise(pd.read_parquet(os.path.join(DATA, "earnings.parquet")), days)
     m["reported"] = [k in eps for k in zip(m["ticker"], m["date"])]
     print(f"{len(m):,} moves ({time.time() - t0:.0f}s)", flush=True)
     if a.fetch:

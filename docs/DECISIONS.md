@@ -1561,3 +1561,26 @@ where it came from (market, world, a sector, a stock). `scripts/collect_news.py`
 (launchd `com.agentictrading.news`), because they only hold their newest 10 to 30 stories. Stock articles from EODHD are
 kept whenever a job asks for them, with its symbols and sentiment score; EODHD serves older ones on request.
 `seen_at` is what a test may use: a headline counts from then, not from its published time. Purge by deleting a month.
+
+## 2026-12-25 — Trending stocks with solid news: no edge in the news, one short setup passes
+
+Spec `docs/superpowers/specs/2026-12-25-trending-news-design.md`, written before the run. `scripts/run_trending_news_study.py`, results
+`data/lab/runs/2026-12-24_trending_news.json`. $20M+ a day stocks, entry at the next open. After 21 sessions:
+
+| Setup | Trades | vs average stock | vs SPY | Won vs SPY | t |
+|---|---|---|---|---|---|
+| Buy: beat, jump, uptrend | 5,231 | +0.03% | -0.06% | 49% | -0.2 |
+| Buy: other solid news, jump, uptrend | 354 | -2.1% | -1.9% | 42% | -0.6 |
+| Short: miss, drop, downtrend | 1,870 | -0.1% | -0.3% | 52% | 0.1 |
+| Short: other solid news, drop, downtrend | 225 | -3.6% | -4.7% | 41% | -1.1 |
+| **Short: 10%+ jump, no story, not earnings** | 3,992 | +2.5% | +1.3% | 59% | 3.1, 5 of 5 |
+| Short: 10%+ drop, no story, not earnings | 2,941 | +1.4% | -0.2% | 56% | 2.2 |
+
+1 of 18 tests (six setups, 5/21/63 sessions) passed, barely above the bar. **Verdict:** knowing the news, with or without the trend, does not
+say what a stock does next, for buys or shorts. The no-story jump was known from the earlier study, so it was also checked on the 3,069 moves
+not used there: +2.5%, t 2.99. Its limits: against SPY it lost in 2023 (-0.5%) and 2025 (-1.5%), and the worst trade lost over nine times its size.
+
+**Change.** New page "Trending with news" (`/trending`, `barstore.trending`, section `trending` of data/morning.json): stocks in play both ways, the
+reason, volume, trend, industry rank and CDS, and the table above. No lead or rule changed. `barstore.headline_grade` is a stricter reading used
+for the page only: the study's keyword rules let in market-size reports and opinion. It is untested as a signal, and analyst calls do not count
+as solid there although they did in the study. The "tested short" mark keeps the study's own reading.

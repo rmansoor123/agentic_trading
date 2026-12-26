@@ -56,6 +56,7 @@ def stubbed(tmp_path, monkeypatch):
     monkeypatch.setattr(pm, "macro_section", lambda *a: {"score": 0.5})
     monkeypatch.setattr(pm, "company_cds_section", lambda *a: {"rows": []})
     monkeypatch.setattr(pm, "industries_section", lambda *a: {"industries": []})
+    monkeypatch.setattr(pm, "trending_section", lambda *a: {"rows": [], "industries": a[5]})
     monkeypatch.setattr(pm, "board_section", lambda *a: {"groups": []})
     monkeypatch.setattr(pm, "fx_section", lambda *a: {"pairs": []})
     monkeypatch.setattr(pm, "countries_section", lambda *a: {"countries": []})
@@ -121,3 +122,28 @@ def test_the_brief_read_before_the_open_is_kept(stubbed):
     assert os.listdir(kept) == ["2026-12-28.json"]
     with open(os.path.join(kept, "2026-12-28.json")) as f:
         assert json.load(f)["macro"]["generated_at"].endswith("08:45-05:00")
+
+
+def test_trending_stocks_see_the_industries_built_in_the_same_run(stubbed):
+    d, _ = stubbed
+    out = pm.run(d, Adapter(), NOW, only=pm.AFTER_INDICATORS)
+    assert out["trending"]["industries"]["generated_at"].endswith("08:45-05:00") and out["news"] is None
+
+
+def test_a_trending_row_carries_its_move_its_news_and_its_backdrop(tmp_path):
+    days = ["2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]
+    pd.DataFrame({"date": days}).to_parquet(tmp_path / "benchmark.parquet")
+    names = ["GOOD", "BAD", "FLAT"]
+    pd.DataFrame([{"ticker": t, "as_of": days[-1], "ret_1d": r, "ret_5d": r, "mom_21": r, "mom_126": r, "ma200": 90.0} for t, r in zip(names, (0.12, -0.12, 0.0))]).to_parquet(tmp_path / "metrics.parquet")
+    pd.DataFrame([{"ticker": t, "date": x, "volume": 300.0 if x == days[-1] else 100.0} for t in names for x in days]).to_parquet(tmp_path / "bars.parquet")
+    pd.DataFrame({"ticker": ["X"], "report_date": [days[-1]], "timing": ["Before"], "actual": [1.0], "estimate": [1.0]}).to_parquet(tmp_path / "earnings.parquet")
+    u = _uni([["GOOD", 100.0, "Good Corp", "Tech", 1e9], ["BAD", 80.0, "Bad", "Tech", 1e9], ["FLAT", 80.0, "Flat", "Tech", 1e9]]).assign(industry="Chips")
+    ind, cds = {"industries": [{"name": "Chips", "rank": 0.4}]}, {"rows": [{"ticker": "GOOD", "spread": 90.0, "month": 5.0, "worse": False}]}
+    out = pm.trending_section(str(tmp_path), Adapter(), days[-1], u, pd.Series({"GOOD": 104.0}), ind, cds)
+    json.dumps(out, allow_nan=False)
+    good, bad = (next(r for r in out["rows"] if r["ticker"] == t) for t in ("GOOD", "BAD"))
+    assert len(out["rows"]) == 2 and good["grade"] == "solid" and good["over"] == ["now", "1D", "5D"] and good["trend"] == "up"
+    assert good["volume_x"] == 3 and good["industry_rank"] == 0.4 and good["cds"]["spread"] == 90 and round(good["price"]) == 104
+    assert bad["label"] == "News feed unavailable" and not bad["tested_short"]
+    with pytest.raises(RuntimeError):
+        pm.trending_section(str(tmp_path), Adapter(), "2026-12-28", u, pd.Series(dtype=float), ind, cds)

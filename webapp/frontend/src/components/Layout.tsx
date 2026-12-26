@@ -12,6 +12,7 @@ const NAV: { title: string; items: Item[]; note?: string }[] = [
     { to: '/industries', label: 'Industry view', icon: '▦' },
   ] },
   { title: '3. Trending and news', items: [
+    { to: '/trending', label: 'Trending with news', icon: '⇅' },
     { to: '/morning', label: 'Morning brief', icon: '☀' },
     { to: '/running', label: 'Running now', icon: '↗' },
     { to: '/movers', label: 'News movers', icon: '⚡' },

@@ -606,11 +606,22 @@ export interface EarlyMover {
   ticker: string; name: string; sector: string | null; gap: number; price: number; prev_close: number; dollars: number
   giant: boolean; label: string; headline: { date: string; title: string; link: string } | null
 }
+export interface TrendingStock {
+  ticker: string; name: string; sector: string | null; industry: string | null; industry_rank: number | null; market_cap: number | null; price: number
+  side: 1 | -1; over: string[]; moves: Record<'now' | '1D' | '5D' | '1M' | '6M', number | null>; volume_x: number | null; trend: 'up' | 'down' | 'mixed' | null
+  cds: { spread: number; month: number | null; worse: boolean } | null; news_ok: boolean; grade: 'solid' | 'explained' | 'industry' | 'other' | 'none'
+  label: string; eps: 'beat' | 'missed' | null; headline: { date: string; title: string; link: string } | null; check_price: boolean; tested_short: boolean
+}
+export interface Trending {
+  rows: TrendingStock[]; groups: { industry: string; side: 1 | -1; count: number; tickers: string[] }[]; scanned: number
+  evidence: { side: 'buy' | 'short'; label: string; n: number; vs_average: number; vs_spy: number; win: number; t: number; periods: number; passed: boolean }[]
+}
 export interface MorningResponse {
   available: boolean; today?: string; last_session?: string; failed?: string[]
   macro?: MacroView | null
   board?: (SectionInfo & Board) | null
   industries?: (SectionInfo & Industries) | null
+  trending?: (SectionInfo & Trending) | null
   company_cds?: (SectionInfo & { rows: CompanyCds[]; as_of: string | null; contradictory: number }) | null
   fx?: (SectionInfo & { pairs: FxPair[]; summary: { month?: FxSummary; quarter?: FxSummary } }) | null
   countries?: (SectionInfo & { countries: Country[] }) | null
