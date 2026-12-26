@@ -13,7 +13,7 @@ DAYS = ["2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2
 
 def _bars(open_, close, high=None, days=DAYS):
     n = len(days)
-    return pd.DataFrame({"open": [open_] * n, "close": close[:n], "high": (high or close)[:n]}, index=days, dtype=float)
+    return pd.DataFrame({"open": [open_] * n, "close": close[:n], "high": (high or close)[:n], "low": close[:n]}, index=days, dtype=float)
 
 
 def test_a_list_is_logged_once_and_only_before_it_trades():
@@ -49,7 +49,7 @@ def test_totals_keep_open_trades_apart_and_follow_the_shortable_marks():
     rows = [{**base, "ticker": "A", "status": "closed", "ret": 0.2}, {**base, "ticker": "B", "status": "closed", "ret": -0.5},
             {**base, "ticker": "C", "status": "open", "ret": 0.1}]
     v = P.view(rows, {"2026-12-24|A": True, "2026-12-24|B": False})
-    v, other = v["tracks"]
+    other, v, _ = v["tracks"]
     assert other["totals"]["closed"] == 0 and other["trades"] == []
     t = v["totals"]
     assert (t["closed"], t["dollars"], t["worst"], t["win"], t["open_dollars"]) == (2, pytest.approx(-300), -0.5, 0.5, pytest.approx(100))
@@ -71,3 +71,12 @@ def test_bigger_names_are_scored_among_all_and_picked_among_the_liquid():
     from barstore.lab.catalog import full_registry
     x = P.bigger(p, [full_registry().get("reversal_5d")])
     assert x["ticker"].tolist() == [f"T{i:02d}" for i in range(58, 38, -2)]
+    b = P.bigger(p, [full_registry().get("reversal_5d")], "long")
+    assert b["ticker"].tolist() == [f"T{i:02d}" for i in range(0, 20, 2)]           # the biggest fallers
+
+
+def test_a_buy_gains_when_the_stock_rises():
+    log = P.record(EMPTY, "buys", FOCUS, dt.datetime(2026, 12, 26, tzinfo=UTC), "2026-12-28")
+    spy = _bars(100.0, [100, 100, 101, 101, 101, 102, 150])
+    a = P.trades(log, {"A": _bars(10.0, [10, 9, 9, 9, 9, 12, 50])}, spy)[0]
+    assert a["ret"] == pytest.approx(0.2) and a["vs_spy"] == pytest.approx(0.18) and a["worst"] == pytest.approx(-0.1)

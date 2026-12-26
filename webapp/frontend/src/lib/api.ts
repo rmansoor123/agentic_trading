@@ -478,7 +478,7 @@ export interface PracticeTrade {
   ret: number | null; vs_spy: number | null; worst: number | null; can_short: boolean | null
 }
 export interface PracticeTrack {
-  key: string; label: string; rule: string; past: { vs_spy: number; win: number; worst: number; worst_list: number }
+  key: string; side: 'long' | 'short'; proven: boolean; label: string; rule: string; past: { vs_spy: number; win: number; worst: number; worst_list: number }
   lists: number; totals: PracticeTotals; shortable: { checked: number; yes: number; totals: PracticeTotals }; trades: PracticeTrade[]
 }
 export interface PracticeResponse {
@@ -489,7 +489,7 @@ export interface FocusSummary {
   win?: number; beat?: number; worst?: number; first?: string; last?: string
 }
 export interface FocusResponse {
-  available: boolean; as_of: string | null; hold: number; top: number; leads: FocusLead[]
+  available: boolean; as_of: string | null; hold: number; top: number; leads: FocusLead[]; buys: FocusLead[]
   record: {
     live: FocusSummary; replayed: FocusSummary; open: number
     frozen_from: string; sessions_used: number; sessions: number

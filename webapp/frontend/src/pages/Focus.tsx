@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type FocusLead, type FocusResponse, type Headline } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
@@ -44,7 +45,7 @@ function Record({ f }: { f: FocusResponse }) {
   return (
     <Card className="mb-5 p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="text-sm font-semibold text-gray-900">How this exact list has done</div>
+        <div className="text-sm font-semibold text-gray-900">How the short list has done</div>
         <div className="text-xs text-gray-500">Rule frozen from {day(frozen_from)} · session {sessions_used} of {sessions}</div>
       </div>
       {s.n === 0 ? <div className="mt-2 text-sm text-gray-500">No finished picks yet.</div> : (
@@ -85,41 +86,54 @@ function Record({ f }: { f: FocusResponse }) {
   )
 }
 
+function Ideas({ title, badge, note, leads, news, empty }: { title: string; badge: ReactNode; note: string; leads: FocusLead[]; news: { [ticker: string]: Headline }; empty: string }) {
+  return (
+    <Card className="mb-5 overflow-x-auto">
+      <div className="px-5 pb-1 pt-4">
+        <div className="flex items-center gap-2"><h2 className="text-sm font-semibold text-gray-900">{title}</h2>{badge}</div>
+        <p className="mt-1 text-sm text-gray-600">{note}</p>
+      </div>
+      {leads.length === 0 ? <Empty message={empty} /> : (
+        <table className="w-full">
+          <thead>
+            <tr className="text-left text-xs text-gray-500">
+              <th className="py-3 pl-5 pr-2 font-medium">#</th><th className="px-2 font-medium">Stock</th>
+              <th className="px-2 font-medium">30 sessions</th><th className="px-2 font-medium">Why it&apos;s here</th>
+              <th className="whitespace-nowrap px-2 text-right font-medium">Last close</th><th className="px-2 text-right font-medium">Stop</th>
+              <th className="pl-2 pr-5 text-right font-medium">Target</th>
+            </tr>
+          </thead>
+          <tbody>{leads.map((l) => <Row key={l.ticker} l={l} news={news[l.ticker]} />)}</tbody>
+        </table>
+      )}
+    </Card>
+  )
+}
+
 export default function Focus() {
   const { data, loading, error } = useAsync(() => api.focus(), [])
   const news = useAsync(() => api.running(), [])
   return (
     <div>
       <PageHeader title="Today's list" subtitle={data?.available && data.as_of
-        ? `The ${data.leads.length} strongest tested shorts after ${day(data.as_of)}'s close, each held up to ${data.hold} sessions`
-        : 'The strongest tested shorts'}>
-        <Badge tone="red">Short ideas</Badge>
-      </PageHeader>
+        ? `The strongest buys and shorts after ${day(data.as_of)}'s close, each held up to ${data.hold} sessions`
+        : 'The strongest buys and shorts'} />
       {loading && <Spinner />}
       {error && <ErrorBanner message={String(error)} />}
       {data && !data.available && <Empty message="The list is built after the next evening run." />}
       {data?.available && (
         <>
-          <Card className="mb-5 overflow-x-auto">
-            {data.leads.length === 0 ? <Empty message="No tested short qualified in the latest session." /> : (
-              <table className="w-full">
-                <thead>
-                  <tr className="text-left text-xs text-gray-500">
-                    <th className="py-3 pl-5 pr-2 font-medium">#</th><th className="px-2 font-medium">Stock</th>
-                    <th className="px-2 font-medium">30 sessions</th><th className="px-2 font-medium">Why it&apos;s here</th>
-                    <th className="whitespace-nowrap px-2 text-right font-medium">Last close</th><th className="px-2 text-right font-medium">Stop</th>
-                    <th className="pl-2 pr-5 text-right font-medium">Target</th>
-                  </tr>
-                </thead>
-                <tbody>{data.leads.map((l) => <Row key={l.ticker} l={l} news={news.data?.available ? news.data.list_headlines[l.ticker] : undefined} />)}</tbody>
-              </table>
-            )}
-          </Card>
+          <Ideas title="Buy ideas" badge={<Badge tone="amber">Not proven yet</Badge>} leads={data.buys} news={news.data?.available ? news.data.list_headlines : {}}
+            note="Stocks that fell sharply but have good earnings. Over 13 years this list gained in every period, but did not reliably beat the S&P. Use it for practice."
+            empty="No buys for this session." />
+          <Ideas title="Short ideas" badge={<Badge tone="green">Passed testing</Badge>} leads={data.leads} news={news.data?.available ? news.data.list_headlines : {}}
+            note="Stocks that ran up fast. Over 13 years this list beat the S&P when held 5 sessions without a stop. A squeeze can cost more than you put in."
+            empty="No tested short qualified in the latest session." />
           <Record f={data} />
           <div className="text-xs leading-relaxed text-gray-500">
-            Stocks that have just run up, or missed on earnings, tend to lag over the next week: this passed a 13-year test, with a
-            small average edge. The record assumes selling short at the next open and buying back at the close {data.hold} sessions
-            after the list date, without the stop or target. Longs and everything unproven are under{' '}
+            The record assumes selling short at the next open and buying back at the close {data.hold} sessions after the list date,
+            without the stop or target. Stops limit a big loss, but in testing they cost about half the shorts&apos; edge. The buys&apos;
+            results are on <Link to="/practice" className="font-medium text-indigo-600 hover:underline">Practice trades</Link>. More ideas are under{' '}
             <Link to="/horizons" className="font-medium text-indigo-600 hover:underline">All ideas</Link>.
           </div>
         </>

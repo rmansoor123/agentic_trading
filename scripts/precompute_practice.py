@@ -33,7 +33,7 @@ def run(data_dir: str, now: dt.datetime | None = None) -> list[dict]:
     path = os.path.join(data_dir, "practice_log.parquet")
     log = P.load(pd.read_parquet(path)) if os.path.exists(path) else pd.DataFrame(columns=P.COLUMNS)
     new = log
-    for track, name in (("strongest", "focus.json"), ("bigger", "practice_bigger.json")):
+    for track, name in (("buys", "practice_buys.json"), ("strongest", "focus.json"), ("bigger", "practice_bigger.json")):
         src = os.path.join(data_dir, name)
         if os.path.exists(src):
             with open(src) as f:

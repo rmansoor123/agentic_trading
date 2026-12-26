@@ -30,12 +30,13 @@ from barstore import sessions                                      # noqa: E402
 from barstore.events.tables import EventStore                     # noqa: E402
 from barstore.lab.catalog import TABLE_FAMILY, full_registry      # noqa: E402
 from barstore.lab.event_signals import EVENT_COLUMNS, load_event_tables  # noqa: E402
-from barstore.lab.lab_leads import LAB_LEAD_COLUMNS, build_lab_leads  # noqa: E402
+from barstore.lab.lab_leads import LAB_LEAD_COLUMNS, _bands, build_lab_leads, trade_levels  # noqa: E402
 from barstore.lab.leader_signals import load_leader_context        # noqa: E402
+from barstore.lab.legs import signal_ranks                         # noqa: E402
 from barstore.lab.live import lab_version, latest_run_date, live_signals  # noqa: E402
 from barstore.lab.panel import build_lab_panel, load_adjusted_bars, load_benchmark  # noqa: E402
 from barstore.lab.universes import UNIVERSES, Universe, universe  # noqa: E402
-from barstore import practice                                      # noqa: E402
+from barstore import focus, practice                                      # noqa: E402
 from barstore.leads import RiskBudget                              # noqa: E402
 from barstore.store.barstore import BarStore                       # noqa: E402
 
@@ -129,18 +130,40 @@ def _live_set(data_dir: str, uni: Universe, complete: set[str], progress):
     return live, lab_version(results, latest_run_date(lab_dir))
 
 
-def _write_bigger(today: pd.DataFrame, as_of: str, store, data_dir: str) -> None:
-    """The second practice list (barstore.practice): the frozen short score, $20M+ a day."""
-    reg = full_registry()
-    x = practice.bigger(today, [reg.get(n) for n in practice.SIGNALS])
+def _write_lists(today: pd.DataFrame, as_of: str, store, data_dir: str, levels: dict | None) -> None:
+    """The buys (home page and practice) and the bigger-names shorts (practice): barstore.practice."""
+    sigs = [full_registry().get(n) for n in practice.SIGNALS]
     from precompute_focus import _TAIL
     names = store._read_table("securities").drop_duplicates("ticker").set_index("ticker")["name"].fillna("")
-    leads = [{"rank": i, "ticker": r["ticker"], "name": _TAIL.sub("", names.get(r["ticker"]) or r["ticker"]).strip(" ,-"),
-              "strength": float(r["strength"]), "close": float(r["close"])} for i, r in enumerate(x.to_dict("records"), 1)]
-    path = os.path.join(data_dir, "practice_bigger.json")
-    with open(path + ".tmp", "w") as f:
-        json.dump({"as_of": as_of, "leads": leads}, f, allow_nan=False)
-    os.replace(path + ".tmp", path)
+    ranks = pd.DataFrame({s.name: signal_ranks(today, s.column, s.orientation, MIN_NAMES) for s in sigs})
+    path = os.path.join(data_dir, "earnings_upcoming.parquet")
+    due: dict = {}
+    if os.path.exists(path):
+        u = pd.read_parquet(path, columns=["ticker", "report_date"])
+        u = u[u["report_date"] > as_of].sort_values("report_date").drop_duplicates("ticker")
+        due = dict(zip(u["ticker"], u["report_date"]))
+    since = (pd.Timestamp(as_of) - pd.Timedelta(days=60)).strftime("%Y-%m-%d")
+    stop_mult, reward_mult = _bands(focus.BUCKET, levels)
+    for side, stem in (("long", "practice_buys"), ("short", "practice_bigger")):
+        x = practice.bigger(today, sigs, side)
+        rank_of = ranks.set_index(today["ticker"])
+        leads = []
+        for i, r in enumerate(x.to_dict("records"), 1):
+            t, close = r["ticker"], float(r["close"])
+            row = {"rank": i, "ticker": t, "name": _TAIL.sub("", names.get(t) or t).strip(" ,-"),
+                   "strength": float(r["strength"]), "close": close}
+            if side == "long":
+                past = store.history(t, since, as_of, as_of=as_of).drop_duplicates("date").set_index("date")["close"].tail(30)
+                stop, target = trade_levels(close, float(r["atr_pct"]) * close, "long", stop_mult, reward_mult)
+                row |= {"sector": r["sector"] if isinstance(r["sector"], str) else None, "market_cap": focus._num(r["market_cap"]),
+                        "dollar_volume": focus._num(r["dollar_volume"]), "stop": float(stop), "target": float(target),
+                        "why": focus.buy_reasons(past, rank_of.loc[t].to_dict()), "also": [],
+                        "report_date": focus._soon(due.get(t), as_of), "chart": [round(float(v), 4) for v in past]}
+            leads.append(row)
+        path = os.path.join(data_dir, f"{stem}.json")
+        with open(path + ".tmp", "w") as f:
+            json.dump({"as_of": as_of, "leads": leads}, f, allow_nan=False)
+        os.replace(path + ".tmp", path)
 
 
 def _budget(cfg: dict) -> RiskBudget:
@@ -191,15 +214,15 @@ def run(data_dir: str, progress=print,
     store = BarStore(data_dir)
     frozen = {full_registry().get(n).column for n in practice.SIGNALS} & producible
     as_of, today = today_frame(store, data_dir, sorted({*columns, *frozen}), events)
-    if "all" in sets and events is not None:
-        try:
-            _write_bigger(today, as_of, store, data_dir)
-        except Exception as e:                       # noqa: BLE001 — practice only: the leads come first
-            progress(f"WARNING: bigger-names practice list failed: {type(e).__name__}: {e}")
     cfg = _config()
     budget = _budget(cfg)
     lab_cfg = cfg.get("lab", {}) or {}
     levels = {int(k): tuple(v) for k, v in (lab_cfg.get("levels") or {}).items()}
+    if "all" in sets and events is not None:
+        try:
+            _write_lists(today, as_of, store, data_dir, levels or None)
+        except Exception as e:                       # noqa: BLE001 — the lab leads must still be written
+            progress(f"WARNING: buy and bigger-names lists failed: {type(e).__name__}: {e}")
     for name, (live, version) in sets.items():
         uni = universe(name)
         frame = today if uni.min_market_cap <= 0 else \

@@ -265,7 +265,13 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         if not os.path.exists(path):
             return {"available": False}
         with open(path) as f:
-            return {"available": True, **json.load(f)}
+            out = json.load(f)
+        buys_path, buys = os.path.join(data_dir, "practice_buys.json"), {}
+        if os.path.exists(buys_path):
+            with open(buys_path) as f:
+                buys = json.load(f)
+        # never show buys from another day beside today's shorts
+        return {"available": True, **out, "buys": buys.get("leads", []) if buys.get("as_of") == out.get("as_of") else []}
 
     @app.get("/api/data-health")
     def data_health():

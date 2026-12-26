@@ -82,6 +82,21 @@ def reasons(ticker: str, closes: pd.DataFrame, signals: str | list) -> list[str]
     return out or ["ranks high on the tested short signals"]
 
 
+def buy_reasons(closes: pd.Series, ranks: dict[str, float]) -> list[str]:
+    """Why a stock is on the buy list, biggest fall first. `ranks`: signal -> percentile, 1 best."""
+    c = closes.dropna()
+    moves = [(n, float(c.iloc[-1] / c.iloc[-1 - n] - 1)) for n in (1, 5, 10) if len(c) > n]
+    out = [f"down {-m:.0%} in {n} {'session' if n == 1 else 'sessions'}"
+           for n, m in sorted(moves, key=lambda x: x[1]) if m <= -0.03][:2]
+    if ranks.get("earnings_surprise", 0) >= 0.90:
+        out.append("strong earnings against estimates")
+    if ranks.get("return_skew", 0) >= 0.90:
+        out.append("no history of wild jumps")
+    if ranks.get("mfi_reversal", 0) >= 0.90:
+        out.append("heavy recent selling")
+    return out or ["ranks high on the mix of signals"]
+
+
 def build(playbook: pd.DataFrame, journal: pd.DataFrame, opens: pd.DataFrame, closes: pd.DataFrame,
           names: dict | None = None, upcoming: dict | None = None) -> dict:
     """The page's data. `upcoming`: ticker -> next report date."""

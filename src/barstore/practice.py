@@ -1,7 +1,8 @@
-"""Practice trades: every name on a list, sold short at the next open and bought back at the close
-HOLD sessions after the list. No real money, no orders. Two lists (TRACKS), both frozen:
-`strongest` is the home page's (barstore.focus); `bigger` is the same score among stocks trading
-$20M+ a day, which kept the edge over 13 years and should be easier to short.
+"""Practice trades: every name on a list, bought or sold short at the next open and closed at the
+close HOLD sessions after the list. No real money, no orders. Three lists (TRACKS), all frozen:
+`buys` turns the short score round among stocks trading $20M+ a day (not proven: it gained in every
+period but did not reliably beat SPY, scripts/run_buy_list_study.py); `strongest` is the home page's
+shorts (barstore.focus); `bigger` is the short score among stocks trading $20M+ a day.
 
 The log only grows. A list is written down before the session it trades in, or not at all, so no
 trade can be added after its result is known. Results are worked out again each night from prices.
@@ -17,10 +18,13 @@ from barstore.focus import FREEZE_SESSIONS, HOLD
 
 FIRST_LIST = "2026-12-24"                 # traded at the open of Monday 2026-12-28
 STAKE = 1000.0                            # the same amount in every trade, only to show dollars
-TRACKS = {                                # past: 13-year replay, scripts/run_stop_study.py
-    "strongest": {"label": "Today's list", "rule": "The 10 strongest shorts of any size",
+TRACKS = {                                # past: 13-year replays, run_buy_list_study.py and run_stop_study.py
+    "buys": {"side": "long", "proven": False, "label": "Buys",
+             "rule": "The 10 strongest buys among stocks trading $20M or more a day: a sharp dip with good earnings",
+             "past": {"vs_spy": 0.0013, "win": 0.52, "worst": -0.62, "worst_list": -0.30}},
+    "strongest": {"side": "short", "proven": True, "label": "Shorts", "rule": "The 10 strongest shorts of any size",
                   "past": {"vs_spy": 0.0080, "win": 0.54, "worst": -8.60, "worst_list": -0.97}},
-    "bigger": {"label": "Bigger names", "rule": "The 10 strongest shorts among stocks trading $20M or more a day",
+    "bigger": {"side": "short", "proven": True, "label": "Shorts, bigger names", "rule": "The 10 strongest shorts among stocks trading $20M or more a day",
                "past": {"vs_spy": 0.0073, "win": 0.52, "worst": -5.05, "worst_list": -0.54}},
 }
 BIGGER_DOLLAR_VOLUME, TOP = 20e6, 10
@@ -40,11 +44,11 @@ def load(log: pd.DataFrame) -> pd.DataFrame:
     return log if "track" in log.columns else log.assign(track="strongest")[COLUMNS]
 
 
-def bigger(today: pd.DataFrame, signals: list) -> pd.DataFrame:
-    """The second list from the lab's panel of one day: scored among all stocks, then the TOP of
-    those trading enough, at most 3 a sector, as in the replay."""
+def bigger(today: pd.DataFrame, signals: list, side: str = "short") -> pd.DataFrame:
+    """A list from the lab's panel of one day: scored among all stocks, then the TOP of those
+    trading enough, at most 3 a sector, as in the replays."""
     from barstore.lab.increment import side_score, top_n
-    score = side_score(today, signals, "short")
+    score = side_score(today, signals, side)
     q = today[today["dollar_volume"] >= BIGGER_DOLLAR_VOLUME]
     out = q.loc[top_n(q, score[q.index], q["sector"])].assign(strength=score)
     return out.sort_values(["strength", "ticker"], ascending=[False, True]).head(TOP).reset_index(drop=True)
@@ -63,9 +67,9 @@ def record(log: pd.DataFrame, track: str, focus: dict, now: dt.datetime, next_se
 
 
 def trades(log: pd.DataFrame, bars: dict[str, pd.DataFrame], spy: pd.DataFrame) -> list[dict]:
-    """Every logged trade with its result so far. `bars` and `spy`: adjusted open/high/close by date.
+    """Every logged trade with its result so far. `bars` and `spy`: adjusted open/high/low/close by date.
     status: waiting (its session has not traded), open, closed, or no_fill (it did not trade at the
-    open it needed). A short's gain is entry / exit in its favour: +0.10 is 10% made."""
+    open it needed). Results are in the trade's direction: +0.10 is 10% made, bought or short."""
     days = list(spy.index)
     out = []
     for r in log.to_dict("records"):
@@ -82,12 +86,13 @@ def trades(log: pd.DataFrame, bars: dict[str, pd.DataFrame], spy: pd.DataFrame) 
             row["status"] = "no_fill"
             continue
         entry, last = float(b.loc[after[0], "open"]), float(b["close"].iloc[-1])
-        ret = 1 - last / entry
+        long = TRACKS[r["track"]]["side"] == "long"
+        ret = last / entry - 1 if long else 1 - last / entry
         market = float(spy.loc[after[-1], "close"] / spy.loc[after[0], "open"] - 1)
         closed = len(after) == HOLD
         row.update(status="closed" if closed else "open", days=len(after), entry_date=after[0], entry=entry,
-                   exit_date=after[-1] if closed else None, last=last, ret=ret, vs_spy=ret + market,
-                   worst=min(0.0, 1 - float(b["high"].max()) / entry))
+                   exit_date=after[-1] if closed else None, last=last, ret=ret, vs_spy=ret - market if long else ret + market,
+                   worst=min(0.0, float(b["low"].min()) / entry - 1 if long else 1 - float(b["high"].max()) / entry))
     return out
 
 

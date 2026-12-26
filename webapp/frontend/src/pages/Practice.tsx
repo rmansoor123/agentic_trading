@@ -34,7 +34,7 @@ function Totals({ t, stake }: { t: PracticeTotals; stake: number }) {
   )
 }
 
-function Row({ t, save }: { t: PracticeTrade; save: (t: PracticeTrade, v: boolean | null) => void }) {
+function Row({ t, short, save }: { t: PracticeTrade; short: boolean; save: (t: PracticeTrade, v: boolean | null) => void }) {
   const status = { waiting: 'Waiting for the open', open: `Day ${t.days} of 5`, closed: `Closed ${day(t.exit_date)}`, no_fill: 'Did not trade' }[t.status]
   return (
     <tr className="border-t border-gray-100 text-sm">
@@ -46,7 +46,7 @@ function Row({ t, save }: { t: PracticeTrade; save: (t: PracticeTrade, v: boolea
       <td className={`tnum px-2 text-right font-medium ${tone(t.ret)}`}>{t.ret == null ? '—' : signedPct(t.ret)}</td>
       <td className={`tnum px-2 text-right ${tone(t.vs_spy)}`}>{t.vs_spy == null ? '—' : signedPct(t.vs_spy)}</td>
       <td className="tnum px-2 text-right text-gray-600">{t.worst == null ? '—' : signedPct(t.worst, 0)}</td>
-      <td className="py-2 pl-4 pr-5">
+      {short && <td className="py-2 pl-4 pr-5">
         <div className="flex gap-1" role="group" aria-label={`Can you short ${t.ticker} at your broker?`}>
           {([['Yes', true], ['No', false]] as [string, boolean][]).map(([label, v]) => (
             <button key={label} type="button" aria-pressed={t.can_short === v} onClick={() => save(t, t.can_short === v ? null : v)}
@@ -55,14 +55,14 @@ function Row({ t, save }: { t: PracticeTrade; save: (t: PracticeTrade, v: boolea
                 : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'}`}>{label}</button>
           ))}
         </div>
-      </td>
+      </td>}
     </tr>
   )
 }
 
 export default function Practice() {
   const { data, loading, error, reload } = useAsync(() => api.practice(), [])
-  const [pick, setPick] = useState('strongest')
+  const [pick, setPick] = useState('buys')
   const [problem, setProblem] = useState<string | null>(null)
   async function save(t: PracticeTrade, v: boolean | null) {
     setProblem(null)
@@ -77,7 +77,7 @@ export default function Practice() {
   const lists = [...new Set(t?.trades.map((x) => x.as_of) ?? [])]
   return (
     <div>
-      <PageHeader title="Practice trades" subtitle="Every name on the list, shorted at the next open and closed after 5 sessions. No real money.">
+      <PageHeader title="Practice trades" subtitle="Every name on each list, traded at the next open and closed after 5 sessions. No real money.">
         {data?.available && t && <Badge tone="gray">List {t.lists} of {data.lists_needed}</Badge>}
       </PageHeader>
       {loading && !data && <Spinner />}
@@ -95,19 +95,20 @@ export default function Practice() {
           <div role="note" className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <span className="font-semibold">{t.rule}. </span>
             Replayed over 13 years: {signedPct(t.past.vs_spy)} against the S&amp;P per list, {Math.round(t.past.win * 100)}% of trades gained.
-            The worst trade lost {Math.round(-t.past.worst * 100)}% and the worst list {Math.round(-t.past.worst_list * 100)}%, because a stock you short can rise without limit.
+            The worst trade lost {Math.round(-t.past.worst * 100)}% and the worst list {Math.round(-t.past.worst_list * 100)}%{t.side === 'short' ? ', because a stock you short can rise without limit' : ''}.
+            {!t.proven && ' Not proven: it gained in every period, but did not reliably beat the S&P.'}
           </div>
           <Card className="mb-5 p-5">
             <h2 className="text-sm font-semibold text-gray-900">All practice trades</h2>
             <Totals t={t.totals} stake={data.stake} />
           </Card>
-          <Card className="mb-5 p-5">
+          {t.side === 'short' && <Card className="mb-5 p-5">
             <h2 className="text-sm font-semibold text-gray-900">Only the ones you could really short</h2>
             {t.shortable.checked === 0
               ? <p className="mt-2 text-sm text-gray-600">Look each name up at your broker and mark Yes or No below. A result you could not have traded does not count.</p>
               : <><p className="mt-1 text-sm text-gray-600">{t.shortable.yes} of {t.shortable.checked} names you checked can be shorted.</p>
                 {t.shortable.yes > 0 && <Totals t={t.shortable.totals} stake={data.stake} />}</>}
-          </Card>
+          </Card>}
           {lists.map((d) => (
             <Card key={d} className="mb-5 overflow-x-auto">
               <h2 className="px-5 pb-1 pt-4 text-sm font-semibold text-gray-900">List of {day(d)}</h2>
@@ -115,12 +116,12 @@ export default function Practice() {
                 <thead>
                   <tr className="text-xs text-gray-500">
                     <th className="py-2 pl-5 pr-2 text-left font-medium">Stock</th><th className="px-2 text-left font-medium">Status</th>
-                    <th className="px-2 text-right font-medium">Shorted at</th><th className="px-2 text-right font-medium">Now / closed at</th>
+                    <th className="px-2 text-right font-medium">{t.side === 'long' ? 'Bought at' : 'Shorted at'}</th><th className="px-2 text-right font-medium">Now / closed at</th>
                     <th className="px-2 text-right font-medium">Gain</th><th className="px-2 text-right font-medium">Against S&amp;P</th>
-                    <th className="px-2 text-right font-medium">Worst point</th><th className="pl-4 pr-5 text-left font-medium">Can you short it?</th>
+                    <th className="px-2 text-right font-medium">Worst point</th>{t.side === 'short' && <th className="pl-4 pr-5 text-left font-medium">Can you short it?</th>}
                   </tr>
                 </thead>
-                <tbody>{t.trades.filter((x) => x.as_of === d).map((x) => <Row key={x.ticker} t={x} save={save} />)}</tbody>
+                <tbody>{t.trades.filter((x) => x.as_of === d).map((x) => <Row key={x.ticker} t={x} short={t.side === 'short'} save={save} />)}</tbody>
               </table>
             </Card>
           ))}

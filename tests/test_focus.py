@@ -60,3 +60,9 @@ def test_company_names_lose_the_share_class_and_nothing_else():
     names = {"Cloudflare Inc": "Cloudflare Inc", "Widepoint C": "Widepoint", "Fold Holdings, Inc. - Class A Common Stock": "Fold Holdings, Inc.",
              "Radware Ltd. - Ordinary Shares": "Radware Ltd."}
     assert {k: _TAIL.sub("", k).strip(" ,-") for k in names} == names
+
+
+def test_buy_reasons_name_the_fall_and_the_strengths():
+    c = pd.Series([10.0] * 11 + [8.0])
+    assert focus.buy_reasons(c, {"earnings_surprise": 0.95, "mfi_reversal": 0.5}) == ["down 20% in 1 session", "down 20% in 5 sessions", "strong earnings against estimates"]
+    assert focus.buy_reasons(pd.Series([10.0] * 12), {}) == ["ranks high on the mix of signals"]
