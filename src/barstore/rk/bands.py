@@ -1,4 +1,4 @@
-"""RK Large, Mid and Small: company statements as they were public on the day, a four-part score, one index per size band.
+"""RK-LRG, RK-MID and RK-SML: company statements as they were public on the day, a four-part score, one index per size band.
 Spec docs/superpowers/specs/2026-12-26-rk-bands-design.md. Timing, seats, buffer and index arithmetic are barstore.rk.index's."""
 from __future__ import annotations
 
@@ -16,13 +16,13 @@ class Band:
     name: str
     low: float
     high: float
-    n: int
+    sizes: tuple[int, ...]
     fund: str
     dollars: float
     price: float
 
 
-BANDS = (Band("RK Large 45", 20e9, np.inf, 45, "SPY", 20e6, 5.0), Band("RK Mid 45", 5e9, 20e9, 45, "MDY", 10e6, 5.0), Band("RK Small 99", 1e9, 5e9, 99, "IWM", 5e6, 3.0))
+BANDS = (Band("RK-LRG", 15e9, np.inf, (99, 54, 27), "SPY", 20e6, 5.0), Band("RK-MID", 3e9, 15e9, (99, 54, 27), "MDY", 10e6, 5.0), Band("RK-SML", 5e8, 3e9, (99, 54, 27), "IWM", 3e6, 3.0))
 PARTS = ("quality", "value", "growth", "momentum")
 FLOWS = ("revenue", "gross_profit", "ebitda", "net_income", "free_cash")
 STOCKS = ("assets", "equity", "net_debt", "shares")

@@ -39,7 +39,7 @@ def test_bands_do_not_overlap_and_move_with_the_market():
     big = pd.Series(1e9, index=cap.index)
     pick = lambda b, scale=1.0: list(B.in_band(b, cap, big * 0 + 50, big, scale))
     assert [pick(b) for b in B.BANDS] == [["L"], ["M"], ["S"]]
-    assert pick(B.BANDS[0], 0.1) == ["L", "M", "S"][:3] and pick(B.BANDS[2], 0.1) == ["T"]
+    assert pick(B.BANDS[0], 0.1) == ["L", "M", "S"] and pick(B.BANDS[2], 0.1) == ["T"]
 
 
 def test_the_score_prefers_good_cheap_growing_companies_and_skips_what_banks_lack():
