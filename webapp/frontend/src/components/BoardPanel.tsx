@@ -5,10 +5,10 @@ import { pct, tone } from '../lib/macro'
 import { Missing } from './GlobalPanel'
 import { Badge, Card } from './ui'
 
-const PERIODS = ['1D', '3D', '5D', '10D', '1M', '3M', '6M', '1Y', 'YTD']
+export const PERIODS = ['1D', '3D', '5D', '10D', '1M', '3M', '6M', '1Y', 'YTD']
 type Row = BoardRow & { note?: string | null }
 
-function move(v: number | null | undefined, unit: BoardRow['unit']): string {
+export function move(v: number | null | undefined, unit: BoardRow['unit']): string {
   if (v == null) return '—'
   if (unit === 'pct') return pct(v)
   const x = Number(v.toFixed(unit === 'pts' ? 1 : 0))
@@ -21,7 +21,7 @@ function level(r: BoardRow): string {
   return r.level.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })
 }
 /** Colour = direction; depth = how unusual the move is for this market. */
-function heat(v: number | null | undefined, z: number | null | undefined, worseUp: boolean): string {
+export function heat(v: number | null | undefined, z: number | null | undefined, worseUp: boolean): string {
   if (v == null || v === 0) return 'text-gray-500'
   const good = (v > 0) !== worseUp
   const d = z == null ? 0 : Math.abs(z)
@@ -30,7 +30,7 @@ function heat(v: number | null | undefined, z: number | null | undefined, worseU
   return good ? 'text-emerald-700' : 'text-red-700'
 }
 
-function Range({ v }: { v: number | null }) {
+export function Range({ v }: { v: number | null }) {
   if (v == null) return <span className="text-gray-300">—</span>
   return (
     <span className="relative ml-auto block h-1.5 w-16 rounded bg-gray-200" role="img" aria-label={`${Math.round(v * 100)}% of the way from the year's low to its high`} title={`${Math.round(v * 100)}% of the way from the year's low to its high`}>
@@ -54,9 +54,9 @@ export function MovesTable({ groups, noteTitle }: { groups: { name: string; rows
         <tbody>
           {groups.map((g) => (
             <Fragment key={g.name}>
-              <tr><th colSpan={cols} scope="colgroup" className="pb-1 pt-4 text-left text-xs font-semibold text-gray-700">
+              {g.name && <tr><th colSpan={cols} scope="colgroup" className="pb-1 pt-4 text-left text-xs font-semibold text-gray-700">
                 {g.name}{g.rows[0] && g.rows[0].unit !== 'pct' && <span className="font-normal text-gray-400"> changes in {g.rows[0].unit === 'pts' ? 'points' : 'basis points'}</span>}
-              </th></tr>
+              </th></tr>}
               {g.rows.map((r) => (
                 <tr key={r.id} className="border-t border-gray-100 text-right">
                   <td className="sticky left-0 whitespace-nowrap bg-white py-1 pr-3 text-left text-gray-800">{r.name}</td>
@@ -65,7 +65,7 @@ export function MovesTable({ groups, noteTitle }: { groups: { name: string; rows
                   {PERIODS.map((p) => <td key={p} className={`px-2 ${heat(r.moves[p], r.z[p], r.worse_up)}`} title={r.z[p] != null ? `${Math.abs(r.z[p]!).toFixed(1)} times its normal ${p} move` : undefined}>{move(r.moves[p], r.unit)}</td>)}
                   <td className="px-2"><Range v={r.range} /></td>
                   {noteTitle && <td className="whitespace-nowrap pl-3 text-left text-gray-600">{r.note}</td>}
-                  <td className={`pl-2 text-xs ${r.stale ? 'font-medium text-amber-700' : 'text-gray-400'}`}>{r.date.slice(5)}{r.stale && ' old'}</td>
+                  <td className={`whitespace-nowrap pl-2 text-xs ${r.stale ? 'font-medium text-amber-700' : 'text-gray-400'}`}>{r.date.slice(5)}{r.stale && ' old'}</td>
                 </tr>
               ))}
             </Fragment>

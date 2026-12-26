@@ -1534,3 +1534,22 @@ by judgement, not tested against stock returns. Country CDS trade too rarely to 
 
 **History**: `data/macro/markets.parquet` (value and first-seen time), `cds.parquet`, `company_cds.parquet`, and each
 pre-open brief in `data/macro/mornings/`, which was overwritten before.
+
+## 2026-12-25 — Industry view (step 2), one rule
+
+`/industries` (`barstore.macro.industry`): the 11 sector funds and about 127 industries (own equal-weight indexes) over the board's nine periods, the strongest
+and weakest stocks above $2B inside each, and sector headlines. Built each morning, and each evening after the indicators.
+
+**Rule**: industries ranked by return from 126 to 21 sessions ago (chosen from the 2026-12-19 lab: the ranking already
+used by the promoted Daily Book). Strongest fifth against weakest fifth, entered at the next close, 2000–2026
+(`scripts/run_industry_view_study.py`):
+
+| Average industry is | Next 21 sessions | Next 63 sessions |
+|---|---|---|
+| Above its 200-day average (79% of days) | +0.7% (t 2.4) | +1.7% (t 2.6), 5 of 5 periods |
+| Below it | -1.1% (t -1.3) | -2.0% (t -1.0) |
+
+Under the lab's bar of t 3, and +0.04% over 21 sessions since 2021. The split by market direction is the known momentum
+reversal in falling markets, but it was looked at together with the unsplit result, so it is not a clean test. The page
+uses it only to say where to look, and says "does not count now" below the average. Leading, weakening, improving and
+lagging quadrants (1- and 3-month strength) were also measured: no effect (all t under 1.3), so they are not shown.

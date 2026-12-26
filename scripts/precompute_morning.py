@@ -2,10 +2,11 @@
 """What moves the market this morning -> data/morning.json: the macro view with pre-market prices,
 the market's headlines since the last close, and the stocks moving before the open with their news.
 
-    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_morning.py [--once]
+    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_morning.py [--once] [--macro-only | --industries-only]
 
 Runs next to the briefing (scripts/run_briefing.sh, weekdays 5:45 and 6:15 AM PT) and once each
-evening for the macro view on the closing prices (--once --macro-only). Each section stands alone: one
+evening on the closing prices: the macro view (--once --macro-only), then the industries once the
+night's indicators exist (--once --industries-only). Each section stands alone: one
 that fails is retried every 5 minutes until the open, and never replaces a good one from the same
 morning. EODHD calls: about 2,200 a run of 100,000 a day.
 """
@@ -29,7 +30,7 @@ from barstore import market_news as N, movers as M                # noqa: E402
 from barstore.adapters.eodhd import EODHDAdapter                  # noqa: E402
 from barstore.briefing import ET, confirmed                       # noqa: E402
 from barstore.lab.panel import load_adjusted_bars                 # noqa: E402
-from barstore.macro import board as K, cds as C, company_cds as CC, series as S, view as V, world as G   # noqa: E402
+from barstore.macro import board as K, cds as C, company_cds as CC, industry as I, series as S, view as V, world as G   # noqa: E402
 from barstore.market_calendar import session_close                # noqa: E402
 from barstore.store.barstore import BarStore                      # noqa: E402
 from barstore.watchlist import _FILLER                            # noqa: E402
@@ -48,7 +49,7 @@ INDEXES = {"N225.INDX": "Japan (Nikkei)", "HSI.INDX": "Hong Kong (Hang Seng)", "
            "EURUSD.FOREX": "Euro vs dollar", "BTC-USD.CC": "Bitcoin"}
 EARLY = {"SPY": "S&P 500", "QQQ": "Nasdaq 100", "IWM": "Small caps", "TLT": "Long Treasury bonds",
          "GLD": "Gold", "USO": "Oil", "UUP": "Dollar"}
-SECTIONS = ("macro", "board", "company_cds", "fx", "countries", "news", "movers")
+SECTIONS = ("macro", "board", "company_cds", "fx", "countries", "industries", "news", "movers")
 EVENING = ("macro", "board", "company_cds", "fx", "countries")
 COUNTRY_NEWS_DAYS, CALENDAR_DAYS = 4, 7
 
@@ -68,7 +69,7 @@ def universe(data_dir: str, last: str) -> pd.DataFrame:
     since = (dt.date.fromisoformat(last) - dt.timedelta(days=30)).isoformat()
     b = pd.read_parquet(os.path.join(data_dir, "bars.parquet"), columns=["ticker", "date", "close", "volume"],
                         filters=[("date", ">=", since)])
-    s = pd.read_parquet(os.path.join(data_dir, "securities.parquet"), columns=["ticker", "name", "type", "sector", "market_cap"])
+    s = pd.read_parquet(os.path.join(data_dir, "securities.parquet"), columns=["ticker", "name", "type", "sector", "industry", "market_cap"])
     s = s[s["type"] == "common"].drop_duplicates("ticker").set_index("ticker")
     dollars = (b["close"] * b["volume"]).groupby(b["ticker"]).median()
     u = b[b["date"].astype(str) == last].drop_duplicates("ticker", keep="last").set_index("ticker")[["close"]]
@@ -190,6 +191,26 @@ def company_cds_section(data_dir: str, today: str) -> dict:
     return CC.companies(q, s, px.pivot(index="date", columns="ticker", values="close"))
 
 
+def industries_section(data_dir: str, last: str, uni: pd.DataFrame, early: pd.Series, now: dt.datetime) -> dict:
+    ind = pd.read_parquet(os.path.join(data_dir, "macro", "industries.parquet"),
+                          columns=["level", "group", "date", "n", "breadth_50", "index_ew"],
+                          filters=[("date", ">=", (dt.date.fromisoformat(last) - dt.timedelta(days=800)).isoformat())])
+    cols = ["ret_1d", "ret_5d", "mom_21", "mom_63", "ma200"]
+    m = pd.read_parquet(os.path.join(data_dir, "metrics.parquet"), columns=["ticker", "as_of", *cols]).drop_duplicates("ticker").set_index("ticker")
+    if str(m["as_of"].max())[:10] != last:
+        raise RuntimeError(f"stock indicators are from {str(m['as_of'].max())[:10]}, not {last}")
+    stocks = uni[uni["industry"].fillna("").str.strip().ne("")].join(m[cols])
+    px = load_adjusted_bars(BarStore(data_dir), sorted(I.FUNDS.values()), (dt.date.fromisoformat(last) - dt.timedelta(days=800)).isoformat(), last)
+    out = I.assess(ind, stocks, px.pivot(index="date", columns="ticker", values="close"), early, last)
+    feeds = [(s, f) for s, fs in I.FEEDS.items() for f in fs]
+    with ThreadPoolExecutor(5) as ex:
+        got = list(ex.map(N._get, [f for _, f in feeds]))
+    arts = {s: [a for (k, _), g in zip(feeds, got) if k == s for a in g or []] for s in I.FEEDS}
+    answered = sum(g is not None for g in got)
+    out["news"], out["news_ok"] = I.news(arts, now), answered >= I.MIN_FEEDS
+    return out
+
+
 def fx_section(adapter, today: str) -> dict:
     """The main currency pairs: today, a week, a month, three months, and the 200-day average."""
     start = (dt.date.fromisoformat(today) - dt.timedelta(days=420)).isoformat()
@@ -295,14 +316,15 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
     path = os.path.join(data_dir, "morning.json")
     old = _load(path)
     live = now >= since and last < today
-    uni = universe(data_dir, last) if "movers" in only else pd.DataFrame()
-    q = quotes(adapter, sorted({*uni.index, *V.TICKERS, *K.FUNDS})) if live and {"macro", "board", "movers"} & set(only) else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
+    uni = universe(data_dir, last) if {"movers", "industries"} & set(only) else pd.DataFrame()
+    q = quotes(adapter, sorted({*uni.index, *V.TICKERS, *K.FUNDS, *I.FUNDS.values()})) if live and {"macro", "board", "movers", "industries"} & set(only) else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
     early = early_prices(q, since, uni["close"] if len(uni) else pd.Series(dtype="float64"))
     at = now.isoformat(timespec="minutes")
     build = {"macro": lambda: macro_section(data_dir, adapter, today, last, early),
              "board": lambda: board_section(data_dir, adapter, today, last, early, at),
              "company_cds": lambda: company_cds_section(data_dir, today),
              "fx": lambda: fx_section(adapter, today), "countries": lambda: countries_section(data_dir, adapter, now, last),
+             "industries": lambda: industries_section(data_dir, last, uni, early, now),
              "news": lambda: news_section(since), "movers": lambda: movers_section(adapter, uni, q, early, since)}
     out = {"today": today, "last_session": last}
     failed = []
@@ -316,12 +338,12 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
         except Exception as e:                       # noqa: BLE001 — each section stands alone
             log.warning("%s failed: %s %s", k, type(e).__name__, e if isinstance(e, RuntimeError) else "")
             failed.append(k)
-            out[k] = {**prev, "failed_at": at} if prev and prev.get("today") == today else None if k not in EVENING else prev
+            out[k] = {**prev, "failed_at": at} if prev and prev.get("today") == today else prev if k in EVENING or k == "industries" else None
     out["failed"] = failed
     with open(path + ".tmp", "w") as f:
         json.dump(out, f, allow_nan=False)
     os.replace(path + ".tmp", path)
-    if now.time() < OPEN and set(only) != set(EVENING):     # what could be read before that open, kept for good
+    if now.time() < OPEN and "news" in only:     # what could be read before that open, kept for good
         os.makedirs(os.path.join(data_dir, "macro", "mornings"), exist_ok=True)
         shutil.copyfile(path, os.path.join(data_dir, "macro", "mornings", f"{today}.json"))
     log.info("morning %s: score %s, %d stories, %d movers%s", today, (out["macro"] or {}).get("score"),
@@ -346,7 +368,7 @@ def main(argv: list[str]) -> int:
     data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
     adapter = EODHDAdapter(os.environ["EODHD_API_TOKEN"])
     if "--once" in argv:
-        out = run(data_dir, adapter, only=EVENING if "--macro-only" in argv else SECTIONS)
+        out = run(data_dir, adapter, only=EVENING if "--macro-only" in argv else ("industries",) if "--industries-only" in argv else SECTIONS)
     else:
         out = run_until_ok(data_dir, adapter)
     return 1 if out["failed"] else 0

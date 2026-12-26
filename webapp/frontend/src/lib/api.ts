@@ -576,6 +576,13 @@ export interface Board {
   periods: string[]; missing: string[]; groups: { name: string; rows: BoardRow[] }[]
   unusual: { name: string; group: string; worse_up: boolean; unit: BoardRow['unit']; period: string; move: number; z: number }[]
 }
+export interface IndustryStock { ticker: string; name: string; market_cap: number | null; now: number | null; '1D': number | null; '5D': number | null; '1M': number | null; '3M': number | null; above_200: boolean | null }
+export interface GroupRow extends BoardRow { members: number; breadth: number | null }
+export interface IndustryRow extends GroupRow { sector: string | null; rank: number | null; side: 'strong' | 'weak' | null; best: IndustryStock[]; worst: IndustryStock[] }
+export interface Industries {
+  tide: number; tilt: boolean; sectors: (GroupRow & { fund: string })[]; industries: IndustryRow[]; rising: number; counted: number; unusual: Board['unusual']
+  news: Record<string, { title: string; link: string; at: string; source: string }[]>; news_ok: boolean
+}
 export interface CompanyCds {
   name: string; ticker: string | null; spread: number; month: number | null; month_pct: number | null; quarter: number | null; quarter_pct: number | null
   quotes: number; last: string; stock_month: number | null; worse: boolean; better: boolean; quiet_stock: boolean
@@ -603,6 +610,7 @@ export interface MorningResponse {
   available: boolean; today?: string; last_session?: string; failed?: string[]
   macro?: MacroView | null
   board?: (SectionInfo & Board) | null
+  industries?: (SectionInfo & Industries) | null
   company_cds?: (SectionInfo & { rows: CompanyCds[]; as_of: string | null; contradictory: number }) | null
   fx?: (SectionInfo & { pairs: FxPair[]; summary: { month?: FxSummary; quarter?: FxSummary } }) | null
   countries?: (SectionInfo & { countries: Country[] }) | null

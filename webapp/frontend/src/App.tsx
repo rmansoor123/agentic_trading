@@ -17,6 +17,7 @@ import Backtest from './pages/Backtest'
 import Scorecard from './pages/Scorecard'
 import Paper from './pages/Paper'
 import Strategies from './pages/Strategies'
+import Industries from './pages/Industries'
 import Market from './pages/Market'
 import Ideas from './pages/Ideas'
 import Jobs from './pages/Jobs'
@@ -34,6 +35,7 @@ export default function App() {
           <Route path="running" element={<Running />} />
           <Route path="screener" element={<Screener />} />
           <Route path="ideas" element={<Ideas />} />
+          <Route path="industries" element={<Industries />} />
           <Route path="market" element={<Market />} />
           <Route path="horizons" element={<Horizons />} />
           <Route path="reports" element={<Reports />} />

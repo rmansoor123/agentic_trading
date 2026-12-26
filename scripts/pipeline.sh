@@ -20,6 +20,9 @@ PIPELINE_FAILED=
 .venv/bin/python scripts/update_ideas.py          >> "$LOG" 2>&1
 # horizon-declared metrics for buckets 2-7 (setup detection + composite input)
 .venv/bin/python scripts/precompute_metrics.py    >> "$LOG" 2>&1 || PIPELINE_FAILED=1
+# the industry view: needs tonight's industry indexes and stock indicators
+.venv/bin/python scripts/precompute_morning.py --once --industries-only >> "$LOG" 2>&1 \
+  || echo "WARNING: industry view failed (page keeps the previous one)" >> "$LOG"
 # data health (src/barstore/health.py): a critical shift in a metric stops here — yesterday's
 # leads, ledger and book stay up, the run is not marked done and the 6 AM run retries.
 # A real shift is accepted with: scripts/check_health.py --accept

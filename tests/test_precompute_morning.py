@@ -55,6 +55,7 @@ def stubbed(tmp_path, monkeypatch):
     monkeypatch.setattr(pm, "quotes", lambda *a: _q([["GOOD", 100, 110, NOW.timestamp(), 1e5, 109.9, 110.1]]))
     monkeypatch.setattr(pm, "macro_section", lambda *a: {"score": 0.5})
     monkeypatch.setattr(pm, "company_cds_section", lambda *a: {"rows": []})
+    monkeypatch.setattr(pm, "industries_section", lambda *a: {"industries": []})
     monkeypatch.setattr(pm, "board_section", lambda *a: {"groups": []})
     monkeypatch.setattr(pm, "fx_section", lambda *a: {"pairs": []})
     monkeypatch.setattr(pm, "countries_section", lambda *a: {"countries": []})
