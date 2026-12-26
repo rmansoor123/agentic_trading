@@ -39,12 +39,12 @@ def merge(path: str, new: pd.DataFrame) -> pd.DataFrame:
     return new
 
 
-def run(data_dir: str, adapter, days: int = 5, reserve: int = 8000, today: dt.date | None = None, sleep=time.sleep) -> int:
+def run(data_dir: str, adapter, days: int = 5, reserve: int = 8000, today: dt.date | None = None, sleep=time.sleep, names: list[str] | None = None) -> int:
     today = today or dt.date.today()
     folder = os.path.join(data_dir, "fundamentals")
     os.makedirs(folder, exist_ok=True)
     fpath, qpath = os.path.join(folder, "facts.parquet"), os.path.join(folder, "quarters.parquet")
-    want = screens.universe(data_dir)
+    want = names or screens.universe(data_dir)
     when = pd.read_parquet(fpath, columns=["ticker", "fetched"]).set_index("ticker")["fetched"].to_dict() if os.path.exists(fpath) else {}
     fresh = (today - dt.timedelta(days=days)).isoformat()
     todo = sorted((t for t in want if when.get(t, "") < fresh), key=lambda t: when.get(t, ""))
@@ -86,10 +86,12 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=5)
     ap.add_argument("--reserve", type=int, default=8000)
+    ap.add_argument("--names", help="a text file of tickers to fetch instead of the stocks the screens cover")
     a = ap.parse_args()
+    names = open(a.names).read().split() if a.names else None
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    run(os.environ.get("BARSTORE_DATA_DIR", os.path.join(root, "data")), EODHDAdapter(os.environ["EODHD_API_TOKEN"]), a.days, a.reserve)
+    run(os.environ.get("BARSTORE_DATA_DIR", os.path.join(root, "data")), EODHDAdapter(os.environ["EODHD_API_TOKEN"]), a.days, a.reserve, names=names)
     return 0
 
 
