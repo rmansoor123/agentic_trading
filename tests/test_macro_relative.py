@@ -55,6 +55,12 @@ def test_pairs_name_the_cheap_side_as_the_buy():
     assert V.stretched(c[list(etfs.ETFS)], pd.Series(1e6, index=list(etfs.ETFS))) == []
 
 
+def test_the_order_of_the_columns_does_not_change_the_pairs():
+    c, m = _closes()[list(etfs.ETFS)], pd.Series(1e9, index=list(etfs.ETFS))
+    c.loc[DAYS[-3]:, "KRE"] *= 0.93
+    assert V.stretched(c, m) == V.stretched(c[c.columns[::-1]], m)
+
+
 def test_the_timeline_uses_minutes_for_days_and_days_for_months():
     c, rng = _closes(), np.random.default_rng(7)
     t = pd.DatetimeIndex([pd.Timestamp(f"{d} 14:30", tz="UTC") + pd.Timedelta(minutes=5 * i) for d in ("2026-06-10", "2026-06-11") for i in range(78)])

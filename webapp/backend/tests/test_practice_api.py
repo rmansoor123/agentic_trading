@@ -14,3 +14,12 @@ def test_practice_trades_and_the_shortable_note(tmp_path):
     for v in (True, False, None):
         assert c.post("/api/practice/borrow", json={"as_of": "2026-12-24", "ticker": "A", "can_short": v}).json() == {"saved": True}
         assert c.get("/api/practice").json()["tracks"][0]["trades"][0]["can_short"] is v
+
+
+def test_the_practice_plans(tmp_path):
+    c = TestClient(create_app(data_dir=str(tmp_path)))
+    assert c.get("/api/practice/plans").json() == {"available": False}
+    t = {"track": "pairs", "as_of": "2026-12-24", "buy": "SMH", "short": "XLK", "status": "waiting", "ret": None, "vs_spy": None}
+    (tmp_path / "practice_plans.json").write_text(json.dumps({"updated": "x", "as_of": "2026-12-24", "trades": [t]}))
+    d = c.get("/api/practice/plans").json()
+    assert [x["totals"]["waiting"] for x in d["tracks"]] == [0, 1]

@@ -58,7 +58,8 @@ SHOW, EACH, MIN_MONEY = 8, 2, 10e6
 def stretched(close: pd.DataFrame, money: pd.Series) -> list[dict]:
     """Pairs of funds OPEN_Z or more apart today, widest first, no fund more than EACH times. `money`: dollars a day."""
     from barstore.macro.etfs import ETFS
-    names = [t for t in close if money.get(t, 0) >= MIN_MONEY and close[t].tail(YEAR + 1).notna().all()]
+    # alphabetical, as in the study: beta of A on B is not one over beta of B on A, so the order decides borderline pairs
+    names = [t for t in sorted(close) if money.get(t, 0) >= MIN_MONEY and close[t].tail(YEAR + 1).notna().all()]
     c = close[names].tail(2 * YEAR)
     found = []
     for i, a in enumerate(names):

@@ -484,6 +484,15 @@ export interface PracticeTrack {
 export interface PracticeResponse {
   available: boolean; updated: string; stake: number; hold: number; lists_needed: number; tracks: PracticeTrack[]
 }
+export interface PlanTrade {
+  track: string; as_of: string; buy: string; short: string; buy_name: string; short_name: string; status: PracticeTrade['status']; days: number
+  exit_date: string | null; legs: { entry: number; last: number; ret: number }[]; ret: number | null; vs_spy: number | null
+}
+export interface PlanTrack {
+  key: string; label: string; rule: string; past: { since: number; ret: number; vs_spy: number | null; win: number; worst: number }
+  totals: Omit<PracticeTotals, 'vs_spy'> & { vs_spy?: number | null }; trades: PlanTrade[]
+}
+export interface PlansResponse { available: boolean; updated: string; as_of: string; stake: number; hold: number; tracks: PlanTrack[] }
 export interface FocusSummary {
   n: number; lists: number; lists_won?: number; ret?: number; vs_spy?: number; vs_spy_median?: number
   win?: number; beat?: number; worst?: number; first?: string; last?: string
@@ -857,6 +866,7 @@ export const api = {
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
   focus: () => get<FocusResponse>('/focus'),
   practice: () => get<PracticeResponse>('/practice'),
+  practicePlans: () => get<PlansResponse>('/practice/plans'),
   practiceBorrow: (as_of: string, ticker: string, can_short: boolean | null) => post<{ saved: boolean }>('/practice/borrow', { as_of, ticker, can_short }),
   movers: () => get<MoversResponse>('/movers'),
   library: () => get<LibraryResponse>('/library'),

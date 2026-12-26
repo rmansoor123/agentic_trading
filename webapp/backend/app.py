@@ -243,6 +243,17 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
             d = json.load(f)
         return {"available": True, "updated": d["updated"], **practice.view(d["trades"], _borrow())}
 
+    @app.get("/api/practice/plans")
+    def practice_plans_view():
+        """Practice trades on the dip buys and the ETF pairs (scripts/precompute_practice_plans.py)."""
+        from barstore import practice_plans
+        path = os.path.join(data_dir, "practice_plans.json")
+        if not os.path.exists(path):
+            return {"available": False}
+        with open(path) as f:
+            d = json.load(f)
+        return {"available": True, "updated": d["updated"], "as_of": d["as_of"], **practice_plans.view(d["trades"])}
+
     @app.post("/api/practice/borrow")
     def practice_borrow(as_of: str = Body(...), ticker: str = Body(...), can_short: bool | None = Body(None)):
         """The user's own note: could their broker short this name? null clears it."""

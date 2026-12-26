@@ -1626,3 +1626,13 @@ to an ETF that fits them better, chosen on fit and not on returns; the numbers a
 **Change.** `/correlation` now shows stretched ETF pairs (a buy and a short each, marked as unproven), correlation with SPY, QQQ and IWM from 1 day to 1 year for 45 ETFs, each ETF's
 industries with how well it follows them, and Cboe's 3-month implied correlation. 1, 5 and 10 days use 15-minute moves from the vendor's 5-minute bars: one day has a single daily
 move. About 240 more API calls a run. No rule or lead changed.
+
+## 2026-12-26 — Practice trades for the dip buys and the ETF pairs; pair order fixed
+
+The user approved practice trades on the two ideas, unproven as they are: `src/barstore/practice_plans.py`, `scripts/precompute_practice_plans.py`, `/practice`. Rules as tested on 2026-12-25:
+leader dips with the market and industry gates (time plan) and ETF pairs at 2 standard deviations, next open to the close 10 sessions later. Own log (`practice_plans_log.parquet`),
+written before the open or not at all. The two frozen short lists and their log are unchanged. One difference from the tests: a pair is not entered again while its trade is open, and
+at most 8 pairs a day with no ETF in more than 2. A few months of practice trades cannot prove an edge of this size; they show whether live results look like the test.
+
+**Fixed.** `/correlation` listed pairs in the ETF map's order, the study in alphabetical order. Beta of A on B is not one over beta of B on A, so borderline pairs differed (COPX/XME 2.25
+one way, 1.68 the other). `relative.stretched` now always uses the study's order; the study's results are unaffected.

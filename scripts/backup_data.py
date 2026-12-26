@@ -35,7 +35,7 @@ from barstore import job_status                                   # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IDEAS = "ideas.duckdb"
 DAILY = [IDEAS, "Opportunity List.xlsx", "live_watchlist.json", "lead_journal.parquet",
-         "practice_log.parquet", "practice_borrow.json",
+         "practice_log.parquet", "practice_plans_log.parquet", "practice_borrow.json",
          "lead_outcomes.parquet", "backfilled_leads.parquet", "intraday_leads.parquet",
          "book/journal.parquet", "book/track.parquet", "book/live_meta.json",
          "options/summary.parquet", "health/profiles.parquet", "eod_arrival.jsonl"]
