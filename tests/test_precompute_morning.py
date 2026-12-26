@@ -1,0 +1,108 @@
+import datetime as dt
+import json
+import os
+
+import pandas as pd
+import precompute_morning as pm
+import pytest
+from barstore import briefing as B
+from barstore.briefing import ET
+
+NOW = dt.datetime(2026, 12, 28, 8, 45, tzinfo=ET)
+SINCE = dt.datetime(2026, 12, 24, 13, tzinfo=ET)
+
+
+def _q(rows):
+    return pd.DataFrame(rows, columns=["ticker", "last", "eth_price", "eth_time", "eth_volume", "bid", "ask"]).set_index("ticker")
+
+
+def test_a_late_reported_trade_far_from_the_market_is_not_a_move():
+    t = NOW.timestamp()
+    q = _q([["AON", 328.8, 304.61, t, 6e4, 322.39, 330], ["IEX", 231.42, 217.26, t, 6e4, 216, 232.2],
+            ["UUUU", 6.75, 7.0, t, 3e6, 6.98, 7.0], ["JUMP", 10, 15, t, 1e6, 14.2, 15.4], ["OLD", 10, 12, 1.0, 1e6, 12, 12.1]])
+    assert sorted(pm.early_prices(q, SINCE, q["last"]).index) == ["JUMP", "UUUU"]
+    now = B.price_now(q.reset_index(), SINCE.timestamp())
+    assert now["AON"] == 328.8 and now["UUUU"] == 7.0          # the briefing's own prices too
+
+
+class Adapter:
+    def fetch_news(self, t, start, limit):
+        if t == "BAD":
+            raise ConnectionError("api_token=SECRET")
+        return [{"date": "2026-12-28T11:00:00", "title": "Good Corp raises full-year guidance", "link": "https://x"},
+                {"date": "2026-12-20T11:00:00", "title": "Good Corp to be acquired", "link": "https://old"}]
+
+
+def _uni(rows):
+    return pd.DataFrame(rows, columns=["ticker", "close", "name", "sector", "market_cap"]).set_index("ticker")
+
+
+def test_movers_need_a_real_move_on_real_trading(caplog):
+    u = _uni([["GOOD", 100, "Good Corp", "Tech", 1e9], ["THIN", 100, "Thin", "Tech", 1e9], ["FLAT", 100, "Flat", "Tech", 1e9],
+              ["GIANT", 100, "Giant", "Tech", 1e12], ["BAD", 100, "Bad", "Tech", 1e9]])
+    early = pd.Series({"GOOD": 110.0, "THIN": 110.0, "FLAT": 102.0, "GIANT": 98.0, "BAD": 90.0})
+    q = pd.DataFrame({"eth_volume": [1e5, 10, 1e5, 1e5, 1e5]}, index=early.index)
+    out = pm.movers_section(Adapter(), u, q, early, SINCE)
+    assert [r["ticker"] for r in out["up"]] == ["GOOD"] and [r["ticker"] for r in out["down"]] == ["BAD", "GIANT"]
+    assert out["up"][0]["label"] == "Earnings or guidance" and out["up"][0]["headline"]["link"] == "https://x"
+    assert out["down"][0]["label"] == "News feed unavailable" and "SECRET" not in caplog.text
+
+
+@pytest.fixture
+def stubbed(tmp_path, monkeypatch):
+    pd.DataFrame({"date": ["2026-12-24"]}).to_parquet(tmp_path / "benchmark.parquet")
+    monkeypatch.setattr(pm, "universe", lambda *a: _uni([["GOOD", 100, "Good Corp", "Tech", 1e9]]))
+    monkeypatch.setattr(pm, "quotes", lambda *a: _q([["GOOD", 100, 110, NOW.timestamp(), 1e5, 109.9, 110.1]]))
+    monkeypatch.setattr(pm, "macro_section", lambda *a: {"score": 0.5})
+    box = {"news": 0, "fail": 0}
+
+    def news(since):
+        box["news"] += 1
+        if box["news"] <= box["fail"]:
+            raise RuntimeError("down")
+        return {"stories": [box["news"]]}
+    monkeypatch.setattr(pm, "news_section", news)
+    return str(tmp_path), box
+
+
+def _saved(d):
+    with open(os.path.join(d, "morning.json")) as f:
+        return json.load(f)
+
+
+def test_only_the_failed_section_is_retried(stubbed):
+    d, box = stubbed
+    box["fail"] = 1
+    slept = []
+    out = pm.run_until_ok(d, Adapter(), clock=lambda: NOW + dt.timedelta(seconds=sum(slept)), sleep=slept.append)
+    assert slept == [300] and out["failed"] == [] and _saved(d)["news"]["stories"] == [2]
+    assert _saved(d)["movers"]["generated_at"].endswith("08:45-05:00") and _saved(d)["news"]["generated_at"].endswith("08:50-05:00")
+
+
+def test_a_failed_refresh_keeps_this_mornings_news_but_not_yesterdays(stubbed):
+    d, box = stubbed
+    pm.run(d, Adapter(), NOW)
+    box["fail"] = 99
+    assert pm.run(d, Adapter(), NOW + dt.timedelta(minutes=30))["news"]["stories"] == [1]
+    assert _saved(d)["news"]["failed_at"].endswith("09:15-05:00")
+    assert pm.run(d, Adapter(), NOW + dt.timedelta(days=1))["news"] is None
+
+
+def test_retries_stop_at_the_open(stubbed):
+    d, box = stubbed
+    box["fail"] = 99
+    slept = []
+    pm.run_until_ok(d, Adapter(), clock=lambda: NOW + dt.timedelta(seconds=sum(slept)), sleep=slept.append)
+    assert len(slept) == 8                                     # 8:45 to 9:25
+
+
+def test_the_evening_run_refreshes_the_macro_view_only(stubbed):
+    d, box = stubbed
+    pm.run(d, Adapter(), NOW)
+    out = pm.run(d, Adapter(), NOW + dt.timedelta(hours=9), only=("macro",))
+    assert box["news"] == 1 and out["news"]["stories"] == [1] and out["macro"]["generated_at"].startswith("2026-12-28T17:45")
+
+
+def test_too_few_feeds_is_a_failure():
+    with pytest.raises(RuntimeError):
+        pm.news_section(SINCE, fetch=lambda: ([], pm.MIN_FEEDS - 1))

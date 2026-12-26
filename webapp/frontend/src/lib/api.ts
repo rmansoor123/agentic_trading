@@ -553,6 +553,31 @@ export interface BriefingResponse {
   earnings?: { today: BriefingEarning[]; week: BriefingEarning[] }
   economy?: { today: BriefingEvent[]; week: BriefingEvent[] }
 }
+export interface MacroCheck { name: string; sign: number | null; value: string }
+export interface MacroLevel { value: number; date: string }
+export interface MacroView {
+  today: string; last_session: string; generated_at: string; failed_at?: string
+  score: number; at_close: number; pre_market: boolean; label: 'risk-on' | 'mixed' | 'risk-off'; stance: string; cut: number
+  week_ago: number; month_ago: number; history: { date: string; score: number }[]
+  groups: { name: string; score: number; month_ago: number; checks: MacroCheck[] }[]
+  missing: string[]; not_refreshed: string[]
+  oil: { trend: string; vs_50: number; vs_200: number; month: number | null; quarter: number | null; curve: number | null
+    supply: string | null; wti: MacroLevel | null; brent: MacroLevel | null; energy_quarter: number | null }
+  world: { ticker: string; name: string; month: number | null; quarter: number | null; vs_200: number }[]
+  early: { name: string; ticker: string; change: number }[]
+  abroad: { name: string; price: number; change: number; at: string }[]
+}
+export interface MarketStory { title: string; link: string; at: string; topic: string; sources: string[] }
+export interface EarlyMover {
+  ticker: string; name: string; sector: string | null; gap: number; price: number; prev_close: number; dollars: number
+  giant: boolean; label: string; headline: { date: string; title: string; link: string } | null
+}
+export interface MorningResponse {
+  available: boolean; today?: string; last_session?: string; failed?: string[]
+  macro?: MacroView | null
+  news?: { today: string; generated_at: string; failed_at?: string; stories: MarketStory[] } | null
+  movers?: { today: string; generated_at: string; failed_at?: string; up: EarlyMover[]; down: EarlyMover[]; scanned: number } | null
+}
 export interface LabSignalRef { name: string; family: string; t: number }
 export interface LabBucketInfo {
   id: number; name: string; label: string; style: string
@@ -765,6 +790,7 @@ export const api = {
   movers: () => get<MoversResponse>('/movers'),
   library: () => get<LibraryResponse>('/library'),
   running: () => get<RunningResponse>('/watchlist/running'),
+  morning: () => get<MorningResponse>('/morning'),
   briefing: () => get<BriefingResponse>('/briefing'),
   jobs: () => get<JobsResponse>('/jobs'),
   optionsStatus: () => get<OptionsStatus>('/options/status'),

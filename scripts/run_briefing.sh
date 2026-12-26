@@ -7,4 +7,10 @@ caffeinate -is -w $$ &
 set -a; source .env; set +a
 export BARSTORE_DATA_DIR="$(pwd)/data"
 echo "=== $(date) briefing ==="
+# the macro view, market news and pre-market movers, side by side with the briefing
+.venv/bin/python scripts/precompute_morning.py &
+MORNING=$!
 .venv/bin/python scripts/precompute_briefing.py
+STATUS=$?
+wait "$MORNING"
+exit $STATUS

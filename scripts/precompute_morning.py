@@ -1,0 +1,256 @@
+# scripts/precompute_morning.py
+"""What moves the market this morning -> data/morning.json: the macro view with pre-market prices,
+the market's headlines since the last close, and the stocks moving before the open with their news.
+
+    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_morning.py [--once]
+
+Runs next to the briefing (scripts/run_briefing.sh, weekdays 5:45 and 6:15 AM PT) and once each
+evening for the macro view on the closing prices (--once --macro-only). Each section stands alone: one
+that fails is retried every 5 minutes until the open, and never replaces a good one from the same
+morning. EODHD calls: about 2,200 a run of 100,000 a day.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import logging
+import os
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import pandas as pd
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+sys.path.insert(0, os.path.dirname(__file__))
+
+from barstore import market_news as N, movers as M                # noqa: E402
+from barstore.adapters.eodhd import EODHDAdapter                  # noqa: E402
+from barstore.briefing import ET, confirmed                       # noqa: E402
+from barstore.lab.panel import load_adjusted_bars                 # noqa: E402
+from barstore.macro import series as S, view as V                 # noqa: E402
+from barstore.market_calendar import session_close                # noqa: E402
+from barstore.store.barstore import BarStore                      # noqa: E402
+from barstore.watchlist import _FILLER                            # noqa: E402
+from precompute_focus import _TAIL                                # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+log = logging.getLogger("morning")
+RETRY_SECONDS, OPEN = 300, dt.time(9, 30)
+MIN_DAY_DOLLARS, MIN_PRICE = 20e6, 5.0        # stocks one can trade in size
+MIN_GAP, MIN_EARLY_DOLLARS = 0.03, 250_000    # a real move, on real trading
+BIG_COMPANY, BIG_GAP = 50e9, 0.015            # half the move is news in a giant
+EACH_SIDE = 12
+MIN_FEEDS = 6
+INDEXES = {"N225.INDX": "Japan (Nikkei)", "HSI.INDX": "Hong Kong (Hang Seng)", "GDAXI.INDX": "Germany (DAX)",
+           "STOXX50E.INDX": "Europe (Euro Stoxx 50)", "VIX.INDX": "VIX", "USDJPY.FOREX": "Dollar vs yen",
+           "EURUSD.FOREX": "Euro vs dollar", "BTC-USD.CC": "Bitcoin"}
+EARLY = {"SPY": "S&P 500", "QQQ": "Nasdaq 100", "IWM": "Small caps", "TLT": "Long Treasury bonds",
+         "GLD": "Gold", "USO": "Oil", "UUP": "Dollar"}
+SECTIONS = ("macro", "news", "movers")
+
+
+def last_session(data_dir: str) -> str:
+    b = pd.read_parquet(os.path.join(data_dir, "benchmark.parquet"), columns=["date"])
+    return str(b["date"].astype(str).max())
+
+
+def close_time(day: str) -> dt.datetime:
+    d = dt.date.fromisoformat(day)
+    return session_close(d) or dt.datetime.combine(d, dt.time(16), tzinfo=ET)
+
+
+def universe(data_dir: str, last: str) -> pd.DataFrame:
+    """Common stocks trading $20M+ a day, with their last close, name and size."""
+    since = (dt.date.fromisoformat(last) - dt.timedelta(days=30)).isoformat()
+    b = pd.read_parquet(os.path.join(data_dir, "bars.parquet"), columns=["ticker", "date", "close", "volume"],
+                        filters=[("date", ">=", since)])
+    s = pd.read_parquet(os.path.join(data_dir, "securities.parquet"), columns=["ticker", "name", "type", "sector", "market_cap"])
+    s = s[s["type"] == "common"].drop_duplicates("ticker").set_index("ticker")
+    dollars = (b["close"] * b["volume"]).groupby(b["ticker"]).median()
+    u = b[b["date"].astype(str) == last].drop_duplicates("ticker", keep="last").set_index("ticker")[["close"]]
+    u = u.join(s, how="inner")
+    return u[(dollars.reindex(u.index) >= MIN_DAY_DOLLARS) & (u["close"] >= MIN_PRICE)]
+
+
+def quotes(adapter, tickers: list[str]) -> pd.DataFrame:
+    parts = [tickers[i:i + 250] for i in range(0, len(tickers), 250)]
+
+    def one(p):
+        try:
+            return adapter.fetch_extended_quotes(p)
+        except Exception as e:                       # noqa: BLE001 — the other parts still count
+            log.warning("quotes failed: %s", type(e).__name__)
+            return None
+    with ThreadPoolExecutor(3) as ex:
+        got = [q for q in ex.map(one, parts) if q is not None and len(q)]
+    if not got:
+        return pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
+    return pd.concat(got).drop_duplicates("ticker").set_index("ticker")
+
+
+def early_prices(q: pd.DataFrame, since: dt.datetime, close: pd.Series) -> pd.Series:
+    """Trades made after the last close, at prices the bid and ask confirm."""
+    ok = q["eth_price"].gt(0) & q["eth_time"].gt(since.timestamp()) & confirmed(q, close.reindex(q.index))
+    return q.loc[ok, "eth_price"].astype("float64")
+
+
+def fresh_series(data_dir: str) -> tuple[pd.DataFrame, list[str]]:
+    """Stored macro series with today's published values over them (kept in memory: the evening
+    run owns the file). Returns the series that could not be refreshed too."""
+    stored = S.SeriesStore(data_dir).read()
+    token, key = os.environ.get("EODHD_API_TOKEN"), os.environ.get("FRED_API_KEY")
+
+    def one(sid):
+        try:
+            return S.fetch_series(S.SERIES[sid], token, fred_api_key=key, pause=1.0)
+        except Exception as e:                       # noqa: BLE001 — the stored copy stands in
+            log.warning("%s not refreshed: %s", sid, type(e).__name__)
+            return None
+    with ThreadPoolExecutor(4) as ex:
+        got = dict(zip(V.SERIES_USED, ex.map(one, V.SERIES_USED)))
+    new = {k: v for k, v in got.items() if v is not None and len(v)}
+    out = pd.concat([stored[~stored["series"].isin(new)], *new.values()], ignore_index=True)
+    return out, sorted(set(got) - set(new))
+
+
+def macro_section(data_dir: str, adapter, today: str, last: str, early: pd.Series) -> dict:
+    start = (dt.date.fromisoformat(last) - dt.timedelta(days=1000)).isoformat()
+    bars = load_adjusted_bars(BarStore(data_dir), V.TICKERS, start, last)
+    px = bars.pivot(index="date", columns="ticker", values="close")
+    px.index = px.index.astype(str)
+    px = px[px["SPY"].notna()]
+    series, stale = fresh_series(data_dir)
+    breadth = pd.read_parquet(os.path.join(data_dir, "macro", "breadth.parquet"), columns=["date", "pct_above_200"])
+    breadth = pd.Series(breadth["pct_above_200"].to_numpy(), index=breadth["date"].astype(str))
+    live = V.with_live(px, today, early)
+    out = V.assess(live, series, breadth)
+    out["pre_market"] = len(live) > len(px)
+    out["at_close"] = V.assess(px, series, breadth)["score"] if out["pre_market"] else out["score"]
+    out["not_refreshed"] = stale
+    out["early"] = [{"name": n, "ticker": t, "change": float(early[t] / px[t].dropna().iloc[-1] - 1)}
+                    for t, n in EARLY.items() if t in early.index and t in px]
+    abroad = []
+    for sym, name in INDEXES.items():
+        try:
+            q = adapter.fetch_index_quote(sym)
+        except Exception as e:                       # noqa: BLE001
+            log.warning("%s: %s", sym, type(e).__name__)
+            q = None
+        if q:
+            at = dt.datetime.fromtimestamp(q["time"], ET)
+            abroad.append({"name": name, "price": q["price"], "change": q["change"], "at": at.isoformat(timespec="minutes")})
+    out["abroad"] = abroad
+    return out
+
+
+def news_section(since: dt.datetime, fetch=N.fetch) -> dict:
+    articles, answered = fetch()
+    if answered < MIN_FEEDS:
+        raise RuntimeError(f"only {answered} of {len(N.FEEDS)} news feeds answered")
+    return {"stories": N.pick(articles, since.astimezone(dt.timezone.utc).isoformat()),
+            "feeds": answered, "of": len(N.FEEDS)}
+
+
+def movers_section(adapter, uni: pd.DataFrame, q: pd.DataFrame, early: pd.Series, since: dt.datetime) -> dict:
+    if q.empty:
+        raise RuntimeError("no pre-market quotes")
+    d = uni.assign(price=early.reindex(uni.index), volume=q["eth_volume"].reindex(uni.index)).dropna(subset=["price"])
+    d["gap"] = d["price"] / d["close"] - 1
+    big = d["market_cap"].ge(BIG_COMPANY) & d["gap"].abs().ge(BIG_GAP)
+    d = d[(d["gap"].abs().ge(MIN_GAP) | big) & (d["price"] * d["volume"]).ge(MIN_EARLY_DOLLARS)]
+    d["giant"] = d["market_cap"].ge(BIG_COMPANY)
+    utc = since.astimezone(dt.timezone.utc)
+
+    def side(x):                                     # the giants first: they move the index too
+        x = x.sort_values("gap", key=lambda s: -s.abs())
+        keep = pd.concat([x[x["giant"]].head(EACH_SIDE // 2), x]).loc[lambda y: ~y.index.duplicated()].head(EACH_SIDE)
+        return keep.sort_values("gap", key=lambda s: -s.abs())
+
+    def one(item):
+        t, r = item
+        name = _TAIL.sub("", str(r["name"] or t)).strip(" ,-")
+        row = {"ticker": t, "name": name, "sector": r["sector"] or None, "gap": float(r["gap"]), "price": float(r["price"]),
+               "prev_close": float(r["close"]), "dollars": float(r["price"] * r["volume"]), "giant": bool(r["giant"])}
+        try:
+            arts = [a for a in adapter.fetch_news(t, utc.date().isoformat(), 40) if a["date"] >= utc.isoformat()[:19] and not _FILLER.search(a["title"])]
+        except Exception as e:                       # noqa: BLE001 — the move is still worth showing
+            log.warning("no news for %s: %s", t, type(e).__name__)
+            return {**row, "label": "News feed unavailable", "headline": None}
+        why, head = M.reason(arts, t, name)
+        label = "Check the price: extreme move with no story" if M.unconfirmed(row["gap"], why) else M.LABELS[why]
+        return {**row, "label": label, "headline": head}
+    with ThreadPoolExecutor(3) as ex:
+        up, down = (list(ex.map(one, side(x).iterrows())) for x in (d[d["gap"] > 0], d[d["gap"] < 0]))
+    return {"up": up, "down": down, "scanned": int(len(uni)), "traded": int(early.index.isin(uni.index).sum())}
+
+
+def _load(path: str) -> dict:
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -> dict:
+    """Build the sections in `only`; the others are kept from the stored file."""
+    now = (now or dt.datetime.now(ET)).astimezone(ET)
+    today, last = now.date().isoformat(), last_session(data_dir)
+    since = close_time(last)
+    path = os.path.join(data_dir, "morning.json")
+    old = _load(path)
+    live = now >= since and last < today
+    uni = universe(data_dir, last) if "movers" in only else pd.DataFrame()
+    q = quotes(adapter, sorted({*uni.index, *V.TICKERS})) if live else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
+    early = early_prices(q, since, uni["close"] if len(uni) else pd.Series(dtype="float64"))
+    build = {"macro": lambda: macro_section(data_dir, adapter, today, last, early),
+             "news": lambda: news_section(since), "movers": lambda: movers_section(adapter, uni, q, early, since)}
+    at = now.isoformat(timespec="minutes")
+    out = {"today": today, "last_session": last}
+    failed = []
+    for k in SECTIONS:
+        prev = old.get(k)
+        if k not in only:
+            out[k] = prev
+            continue
+        try:
+            out[k] = {**build[k](), "today": today, "last_session": last, "generated_at": at}
+        except Exception as e:                       # noqa: BLE001 — each section stands alone
+            log.warning("%s failed: %s %s", k, type(e).__name__, e if isinstance(e, RuntimeError) else "")
+            failed.append(k)
+            out[k] = {**prev, "failed_at": at} if prev and prev.get("today") == today else None if k != "macro" else prev
+    out["failed"] = failed
+    with open(path + ".tmp", "w") as f:
+        json.dump(out, f, allow_nan=False)
+    os.replace(path + ".tmp", path)
+    log.info("morning %s: score %s, %d stories, %d movers%s", today, (out["macro"] or {}).get("score"),
+             len((out["news"] or {}).get("stories", [])), sum(len((out["movers"] or {}).get(s, [])) for s in ("up", "down")),
+             f", FAILED {failed}" if failed else "")
+    return out
+
+
+def run_until_ok(data_dir: str, adapter, clock=lambda: dt.datetime.now(ET), sleep=time.sleep) -> dict:
+    only = SECTIONS
+    while True:
+        now = clock()
+        out = run(data_dir, adapter, now, only)
+        if not out["failed"] or now + dt.timedelta(seconds=RETRY_SECONDS) >= dt.datetime.combine(now.date(), OPEN, tzinfo=ET):
+            return out
+        only = tuple(out["failed"])
+        sleep(RETRY_SECONDS)
+
+
+def main(argv: list[str]) -> int:
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
+    data_dir = os.environ.get("BARSTORE_DATA_DIR", os.path.join(ROOT, "data"))
+    adapter = EODHDAdapter(os.environ["EODHD_API_TOKEN"])
+    if "--once" in argv:
+        out = run(data_dir, adapter, only=("macro",) if "--macro-only" in argv else SECTIONS)
+    else:
+        out = run_until_ok(data_dir, adapter)
+    return 1 if out["failed"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

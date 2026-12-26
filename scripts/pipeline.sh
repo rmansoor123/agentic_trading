@@ -13,6 +13,9 @@ PIPELINE_FAILED=
 # stored copy and never fails the pipeline.
 .venv/bin/python scripts/update_macro.py all >> "$LOG" 2>&1 \
   || echo "WARNING: macro update failed (stored Market View data kept; next run retries)" >> "$LOG"
+# the macro view on the closing prices (the morning run adds pre-market prices and news)
+.venv/bin/python scripts/precompute_morning.py --once --macro-only >> "$LOG" 2>&1 \
+  || echo "WARNING: macro view failed (page keeps the previous one)" >> "$LOG"
 # idea book: score the user's own ideas at their 1/2/3/5/10-day checkpoints
 .venv/bin/python scripts/update_ideas.py          >> "$LOG" 2>&1
 # horizon-declared metrics for buckets 2-7 (setup detection + composite input)

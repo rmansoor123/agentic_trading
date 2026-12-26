@@ -22,11 +22,23 @@ BIG_GAP = 0.04          # the intraday lab's gap-fade threshold (near-miss, not 
 WEEK_DAYS = 7
 
 
+def confirmed(quotes: pd.DataFrame, before: pd.Series) -> pd.Series:
+    """Is the extended-hours trade one a person could have got? Late-reported trades arrive at prices
+    far from the market, so it must lie within 1% of the bid-ask range, and that range must be
+    narrow: 3%, or half the move from `before` when that is more. True when no bid or ask is given."""
+    if not {"bid", "ask"} <= set(quotes.columns):
+        return pd.Series(True, index=quotes.index)
+    p, bid, ask = (quotes[c].astype("float64") for c in ("eth_price", "bid", "ask"))
+    quoted = bid.gt(0) & ask.gt(0) & ask.ge(bid)
+    wide = (ask / bid - 1) > ((p / before - 1).abs() / 2).clip(lower=0.03)
+    return ~quoted | (p.ge(bid * 0.99) & p.le(ask * 1.01) & ~wide)
+
+
 def price_now(quotes: pd.DataFrame, since_ts: float) -> pd.Series:
     """Per ticker: the extended-hours trade when it is newer than `since_ts` (the last
-    stored close), else the regular-session last trade."""
+    stored close) and `confirmed`, else the regular-session last trade."""
     q = quotes.set_index("ticker")
-    fresh = q["eth_time"].notna() & (q["eth_time"] > since_ts) & q["eth_price"].notna()
+    fresh = q["eth_time"].notna() & (q["eth_time"] > since_ts) & q["eth_price"].notna() & confirmed(q, q["last"])
     return q["eth_price"].where(fresh, q["last"])
 
 

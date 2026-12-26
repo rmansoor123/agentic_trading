@@ -59,6 +59,18 @@ SERIES: dict[str, SeriesSpec] = {s.id: s for s in [
     SeriesSpec("BREAKEVEN_10Y", "T10YIE", "session", None, "10y breakeven inflation"),
     SeriesSpec("NFCI", "NFCI", "5d", None, "Chicago Fed financial conditions (week ending Fri)"),
     SeriesSpec("CLAIMS", "ICSA", "5d", None, "initial jobless claims (week ending Sat)"),
+    # the macro view (barstore.macro.view); monthly lags run from the first of the data month
+    SeriesSpec("BRENT", "DCOILBRENTEU", "7d", None, "Brent spot"),
+    SeriesSpec("REAL_10Y", "DFII10", "session", None, "10-year inflation-protected yield"),
+    SeriesSpec("VIX3M", "VXVCLS", "session", "VIX3M.INDX", "CBOE 3-month VIX"),
+    SeriesSpec("MOVE", None, "session", "MOVE.INDX", "Treasury bond volatility"),
+    SeriesSpec("FED_ASSETS", "WALCL", "2d", None, "Fed balance sheet, $m (Wednesday)"),
+    SeriesSpec("TGA", "WTREGEN", "2d", None, "Treasury cash at the Fed, $m (week to Wednesday)"),
+    SeriesSpec("RRP", "RRPONTSYD", "session", None, "overnight reverse repo, $bn"),
+    SeriesSpec("CLAIMS_4W", "IC4WSA", "5d", None, "initial claims, 4-week mean"),
+    SeriesSpec("SAHM", "SAHMREALTIME", "40d", None, "Sahm recession indicator"),
+    SeriesSpec("CORE_CPI", "CPILFESL", "45d", None, "core CPI index"),
+    SeriesSpec("PERMITS", "PERMIT", "50d", None, "building permits, thousands a year"),
 ]}
 
 

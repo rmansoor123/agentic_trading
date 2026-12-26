@@ -4,6 +4,7 @@ import Focus from './pages/Focus'
 import Library from './pages/Library'
 import Movers from './pages/Movers'
 import Practice from './pages/Practice'
+import Morning from './pages/Morning'
 import Running from './pages/Running'
 import Screener from './pages/Screener'
 import Analyze from './pages/Analyze'
@@ -26,6 +27,7 @@ export default function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<Focus />} />
+          <Route path="morning" element={<Morning />} />
           <Route path="practice" element={<Practice />} />
           <Route path="movers" element={<Movers />} />
           <Route path="library" element={<Library />} />

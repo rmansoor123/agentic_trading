@@ -1,3 +1,4 @@
+import MacroPanel from '../components/MacroPanel'
 import { useMemo, useState } from 'react'
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine,
@@ -421,7 +422,8 @@ export default function Market() {
   return (
     <div className="space-y-10">
       <PageHeader title="Market"
-                  subtitle="Daily ETF returns, and which sectors and stocks drove SPY — from SPY's actual holdings." />
+                  subtitle="The macro view, updated before the open, then what drove SPY, from its actual holdings." />
+      <MacroPanel />
       <DayView />
       <TrendView />
       <Heatmap />

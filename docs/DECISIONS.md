@@ -1483,3 +1483,28 @@ not corrected yet (AIFU 2026-06, SLTE 2026-12 are a session late).
 SPY (+0.04 per trade, t 1.1). Trend following on 8 ETFs: Sharpe 0.82 against 0.66 for holding, but level in the second
 half, so not a pass; worst monthly fall 9% against 35%. Overnight SPY t 2.7. No edge: seasonal pattern (t 0.6),
 turn of the month (t 1.3), long-term reversal (t -0.7).
+
+## 2026-12-25 — A macro view and the news, before the open
+
+The user trades on the morning's information, so both are built by `scripts/precompute_morning.py` with the briefing
+at 5:45 and 6:15 AM PT (and the macro view again each evening on closing prices). `/morning` shows both; `/market`
+opens with the whole macro view. The weekly risk label is no longer shown in the briefing.
+
+**Macro view** (`barstore.macro.view`): 25 checks in 8 groups, rules and the ±0.25 cuts fixed before any result was
+seen. SPY's next 21 sessions (`scripts/run_macro_view_study.py`):
+
+| 2010–2026 | Days | Average return | Closed 5%+ lower at some point |
+|---|---|---|---|
+| Risk-on | 2,316 | +1.0% | 11% |
+| Mixed | 1,468 | +1.4% | 16% |
+| Risk-off | 466 | +1.1% | 41% |
+
+It does not predict direction; it does flag danger, in every period tested. So it sets how careful to be, not the
+side. The rule on the page is step 1 of the user's sequence, not locked yet, and untested on single stocks. Economic
+figures are used from their release dates, but in their latest revised form.
+
+**News**: headlines from public feeds (CNBC, MarketWatch, WSJ, BBC, the Fed) filtered by fixed topic words; stocks up or
+down 3%+ since the close (1.5%+ over $50B) among those trading $20M+ a day, with the headline behind the move.
+
+**Pre-market prices**: late-reported trades arrive far from the market (AON "-7.4%" with a bid of 322 and a trade at
+305). A price now counts only near a narrow bid-ask range, in the briefing's gaps and stop flags too.

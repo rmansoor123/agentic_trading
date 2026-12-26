@@ -285,6 +285,15 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         with open(path) as f:
             return {"available": True, **json.load(f)}
 
+    @app.get("/api/morning")
+    def morning():
+        """The macro view, market news and pre-market movers (scripts/precompute_morning.py)."""
+        path = os.path.join(data_dir, "morning.json")
+        if not os.path.exists(path):
+            return {"available": False}
+        with open(path) as f:
+            return {"available": True, **json.load(f)}
+
     @app.get("/api/jobs")
     def scheduled_jobs():
         """Whether every scheduled job did its latest run."""

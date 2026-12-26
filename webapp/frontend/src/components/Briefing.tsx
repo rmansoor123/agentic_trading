@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type BriefingEvent, type BriefingIdea, type BriefingMove, type BriefingResponse } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
+import MorningNews, { MacroStrip } from './MorningNews'
 import { Card, Badge, Spinner, ErrorBanner, Empty } from './ui'
 
 function pct(x: number | null | undefined, digits = 1): string {
@@ -17,7 +18,6 @@ function Flag({ flag }: { flag: string }) {
   const tone = flag === 'past target' ? 'green' : flag === 'big gap' ? 'amber' : 'red'
   return <Badge tone={tone}>{flag}</Badge>
 }
-const REGIME_TONE: Record<string, 'green' | 'red' | 'gray'> = { 'risk-on': 'green', 'risk-off': 'red', neutral: 'gray' }
 
 function Moves({ title, rows, note }: { title: string; rows: BriefingMove[]; note?: string }) {
   return (
@@ -188,6 +188,7 @@ export default function Briefing() {
   return (
     <div className="space-y-4">
       <StatusNotice b={b} />
+      <MacroStrip />
       <OptionsNotice />
       {sd != null && sd <= 2 && (
         <div className={`rounded-lg border px-4 py-2 text-sm ${sd <= 0 ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
@@ -200,13 +201,6 @@ export default function Briefing() {
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
           <div><span className="text-gray-400">Briefing for </span><span className="font-semibold text-gray-900">{b.today}</span>
             <span className="ml-2 text-xs text-gray-400">built {b.generated_at?.slice(11, 16)} ET · vs close of {b.last_session}</span></div>
-          {b.regime && (
-            <div className="flex items-center gap-2">
-              <span className="text-gray-400">Market View</span>
-              <Badge tone={REGIME_TONE[b.regime.label] ?? 'gray'}>{b.regime.label}</Badge>
-              <span className="tnum text-xs text-gray-500">score {b.regime.composite.toFixed(2)} ({b.regime.date})</span>
-            </div>
-          )}
           {sd != null && sd > 2 && (
             <div className="text-xs text-gray-400">Schwab login {sd.toFixed(1)} days left</div>
           )}
@@ -217,6 +211,8 @@ export default function Briefing() {
           )}
         </div>
       </Card>
+
+      <MorningNews />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-4">

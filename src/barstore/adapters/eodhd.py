@@ -221,7 +221,7 @@ class EODHDAdapter(DataSourceAdapter):
     def fetch_extended_quotes(self, tickers: list[str], batch: int = 50) -> pd.DataFrame:
         """Delayed quotes with extended-hours trades (`us-quote-delayed`, one API call per
         symbol, `batch` symbols per request): ticker, last (regular-session last trade),
-        eth_price / eth_time (latest pre- or after-market trade, epoch seconds)."""
+        eth_price / eth_time (latest pre- or after-market trade, epoch seconds), eth_volume, bid, ask."""
         rows = []
         for i in range(0, len(tickers), batch):
             part = tickers[i:i + batch]
@@ -232,8 +232,20 @@ class EODHDAdapter(DataSourceAdapter):
                 rows.append({"ticker": code.removesuffix(".US"),
                              "last": _num(q.get("lastTradePrice")),
                              "eth_price": _num(q.get("ethPrice")),
-                             "eth_time": float(eth_ms) / 1000 if eth_ms else float("nan")})
-        return pd.DataFrame(rows, columns=["ticker", "last", "eth_price", "eth_time"])
+                             "eth_time": float(eth_ms) / 1000 if eth_ms else float("nan"),
+                             "eth_volume": _num(q.get("ethVolume")),
+                             "bid": _num(q.get("bidPrice")), "ask": _num(q.get("askPrice"))})
+        return pd.DataFrame(rows, columns=["ticker", "last", "eth_price", "eth_time", "eth_volume",
+                                           "bid", "ask"])
+
+    def fetch_index_quote(self, symbol: str) -> dict | None:
+        """Delayed quote of an index, currency or coin (`real-time`, one call): price, change since
+        the previous close, epoch seconds. None when the vendor has no current value."""
+        d = self._json(f"real-time/{symbol}") or {}
+        try:
+            return {"price": float(d["close"]), "change": float(d["change_p"]) / 100, "time": int(d["timestamp"])}
+        except (KeyError, TypeError, ValueError):
+            return None
 
     def fetch_news(self, ticker: str, start: str, limit: int = 20) -> list[dict]:
         """Articles naming `ticker` since `start`, newest first: date (UTC), title, link.
