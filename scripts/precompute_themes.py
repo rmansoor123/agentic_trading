@@ -17,7 +17,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run_themes_study as study                                  # noqa: E402
-from barstore import themes as T                                  # noqa: E402
+from barstore import doublers as D, themes as T                                  # noqa: E402
 from barstore.lab import fast_bars                                # noqa: E402
 
 log = logging.getLogger("themes")
@@ -106,7 +106,11 @@ def build(data_dir: str) -> dict:
             r = json.load(f)
         out["tests"] = [{**x, "name": T.READINGS[x["reading"]]} for x in r["tests"] if x["months"] == 12]
         out["launches"] = r["launches"]
-        out["stocks"] = r.get("stocks")
+    runs = sorted(glob.glob(os.path.join(data_dir, "lab", "runs", "*_doublers.json")))
+    if runs:
+        with open(runs[-1]) as f:
+            r = json.load(f)
+        out["stocks"] = {**{k: r[k] for k in ("from", "to", "stocks")}, "signs": [{k: v for k, v in x.items() if k != "lifts"} | {"name": D.SIGNS[x["sign"]]} for x in r["signs"]]}
     return out
 
 

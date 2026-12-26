@@ -226,6 +226,15 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         with open(path) as f:
             return {"available": True, **json.load(f)}
 
+    @app.get("/api/themes")
+    def market_themes():
+        """Themes by year, what they did next, and where money is moving now (scripts/precompute_themes.py)."""
+        path = os.path.join(data_dir, "themes.json")
+        if not os.path.exists(path):
+            return {"available": False}
+        with open(path) as f:
+            return {"available": True, **json.load(f)}
+
     @app.get("/api/library")
     def strategy_library():
         """Known trading strategies and our own verdict on each."""

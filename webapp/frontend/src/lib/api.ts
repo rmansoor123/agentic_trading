@@ -876,6 +876,7 @@ export const api = {
   focus: () => get<FocusResponse>('/focus'),
   practice: () => get<PracticeResponse>('/practice'),
   screens: () => get<ScreensResponse>('/screens'),
+  themes: () => get<ThemesResponse>('/themes'),
   practicePlans: () => get<PlansResponse>('/practice/plans'),
   practiceBorrow: (as_of: string, ticker: string, can_short: boolean | null) => post<{ saved: boolean }>('/practice/borrow', { as_of, ticker, can_short }),
   movers: () => get<MoversResponse>('/movers'),
@@ -922,4 +923,18 @@ export const api = {
   deleteIdea: (id: number) => del<{ deleted: number }>(`/ideas/${id}`),
   ideaScorecard: (p: { first_only?: boolean; direction?: string } = {}) =>
     get<IdeaScorecard>('/ideas/scorecard' + qs(p)),
+}
+
+export type Ahead = Record<'1' | '2' | '3', number | null>
+export interface ThemeLeader { theme: string; ret: number; stand_in: boolean; next: Ahead; spy_next: Ahead; unfinished: number[]; fall: number | null; stocks: { ticker: string; ret: number }[] }
+export interface ThemeYear { year: number; spy: number; count: number; top: ThemeLeader[]; bottom: { theme: string; ret: number }[] }
+export interface ThemeNow { theme: string; fund: string; group: string; ytd: number | null; m1: number | null; m3: number | null; m6: number | null; y1: number | null; money: number | null; above200: boolean | null; signal: 'in' | 'out' | null; stocks: string[] }
+export interface ThemeTest { reading: string; name: string; end: 'top' | 'bottom'; vs_average: number; vs_spy: number; win: number; t: number; halves: number[]; passed: boolean }
+export interface StockSign { sign: string; name: string; n: number; a_time?: number; double?: number; base_double?: number; halve?: number; base_halve?: number; median?: number; base_median?: number; mean?: number; base_mean?: number; wins?: number; useful: boolean }
+export interface ThemesResponse {
+  available: boolean; as_of: string; years: ThemeYear[]; now: ThemeNow[]; tests?: ThemeTest[]
+  summary: { years: number; n: number; median: number; spy: number; beat: number; lost: number }[]
+  grid: { theme: string; group: string; fund: string; opened: string; years: Record<string, [number, boolean]> }[]
+  launches?: { months: number; funds: number; vs_spy: number; median: number; behind: number }[]
+  stocks?: { from: string; to: string; stocks: number; signs: StockSign[] } | null
 }

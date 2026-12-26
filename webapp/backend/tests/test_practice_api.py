@@ -28,5 +28,6 @@ def test_the_practice_plans(tmp_path):
 def test_the_built_in_screens(tmp_path):
     c = TestClient(create_app(data_dir=str(tmp_path)))
     assert c.get("/api/screens").json() == {"available": False}
+    assert c.get("/api/themes").json() == {"available": False}
     (tmp_path / "screens.json").write_text(json.dumps({"as_of": "2026-12-24", "screens": [], "rows": {}}))
     assert c.get("/api/screens").json()["available"] is True

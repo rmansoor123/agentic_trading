@@ -10,6 +10,7 @@ const NAV: { title: string; items: Item[]; note?: string }[] = [
   ] },
   { title: '2. Industries', items: [
     { to: '/industries', label: 'Industry view', icon: '▦' },
+    { to: '/themes', label: 'Themes', icon: '✦' },
     { to: '/correlation', label: 'Index correlation', icon: '∿' },
   ] },
   { title: '3. Trending and news', items: [
