@@ -70,6 +70,10 @@ SERIES: dict[str, SeriesSpec] = {s.id: s for s in [
     SeriesSpec("CLAIMS_4W", "IC4WSA", "5d", None, "initial claims, 4-week mean"),
     SeriesSpec("SAHM", "SAHMREALTIME", "40d", None, "Sahm recession indicator"),
     SeriesSpec("CORE_CPI", "CPILFESL", "45d", None, "core CPI index"),
+    SeriesSpec("BBB_OAS", "BAMLC0A4CBBB", "session", None, "US BBB corporate spread"),
+    SeriesSpec("CCC_OAS", "BAMLH0A3HYC", "session", None, "US CCC and lower corporate spread"),
+    SeriesSpec("EM_OAS", "BAMLEMCBPIOAS", "session", None, "emerging-market corporate spread"),
+    SeriesSpec("EURO_HY_OAS", "BAMLHE00EHYIOAS", "session", None, "euro high-yield spread"),
     SeriesSpec("PERMITS", "PERMIT", "50d", None, "building permits, thousands a year"),
 ]}
 

@@ -1,6 +1,7 @@
 import { api, type MacroView } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { LABEL_TONE, pct, tone } from '../lib/macro'
+import { BoardPanel, CompanyCdsPanel } from './BoardPanel'
 import { CountryPanel, FxPanel } from './GlobalPanel'
 import { Badge, Card, Empty, ErrorBanner, Spinner } from './ui'
 
@@ -77,6 +78,8 @@ export default function MacroPanel() {
         ))}
       </div>
 
+      <BoardPanel b={m?.board} />
+      <CompanyCdsPanel c={m?.company_cds} />
       <FxPanel fx={m?.fx} />
       <CountryPanel countries={m?.countries} fx={m?.fx} />
 

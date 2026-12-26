@@ -1,12 +1,13 @@
 import type { Country, CountryEvent, FxPair, FxSummary, MorningResponse } from '../lib/api'
 import { pct, tone } from '../lib/macro'
+import { MovesTable } from './BoardPanel'
 import { Badge, Card } from './ui'
 
 function when(iso: string, time = false): string {
   return new Date(iso).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', ...(time ? { hour: 'numeric', minute: '2-digit' } : {}) })
 }
 
-function Missing({ title }: { title: string }) {
+export function Missing({ title }: { title: string }) {
   return <Card className="p-4 text-sm text-gray-500"><span className="font-semibold text-gray-800">{title}</span>: not available yet. It is retried every 5 minutes until the open.</Card>
 }
 
@@ -31,27 +32,8 @@ export function FxPanel({ fx }: { fx: MorningResponse['fx'] }) {
         <span className={`text-xs ${fx.failed_at ? 'text-amber-700' : 'text-gray-400'}`}>{fx.failed_at ? 'refresh failed, from ' : ''}{when(fx.generated_at, true)} PT</span>
       </div>
       <div className="mt-2 space-y-1"><Sentence s={fx.summary.month} span="Past month" /><Sentence s={fx.summary.quarter} span="Past 3 months" /></div>
-      <div className="mt-3 overflow-x-auto">
-        <table className="tnum w-full min-w-[640px] text-sm">
-          <thead><tr className="text-right text-xs text-gray-400">
-            <th className="py-1 text-left font-medium">Pair</th><th className="font-medium">Price</th><th className="font-medium">1 day</th><th className="font-medium">1 week</th>
-            <th className="font-medium">1 month</th><th className="font-medium">3 months</th><th className="font-medium">vs 200-day</th><th className="pl-6 text-left font-medium">Over the month</th>
-          </tr></thead>
-          {GROUPS.map(([g, title]) => (
-            <tbody key={g}>
-              <tr><th colSpan={8} scope="colgroup" className="pb-1 pt-3 text-left text-xs font-semibold text-gray-600">{title}</th></tr>
-              {fx.pairs.filter((p) => p.group === g).map((p) => (
-                <tr key={p.code} className="border-t border-gray-100 text-right">
-                  <td className="py-1 text-left font-medium text-gray-800">{p.pair}</td>
-                  <td className="text-gray-700">{p.price.toFixed(p.price >= 20 ? 2 : 4)}</td>
-                  {[p.day, p.week, p.month, p.quarter, p.vs_200].map((v, i) => <td key={i} className={tone(v)}>{pct(v)}</td>)}
-                  <td className="pl-6 text-left text-gray-600">{p.reading}</td>
-                </tr>
-              ))}
-            </tbody>
-          ))}
-        </table>
-      </div>
+      <MovesTable groups={GROUPS.map(([g, title]) => ({ name: title, rows: fx.pairs.filter((p) => p.group === g).map((p) => (
+        { id: p.code, name: p.pair, unit: 'pct' as const, level: p.price, date: p.date, stale: false, worse_up: false, now: null, moves: p.moves, z: p.z, range: p.range, note: p.reading })) }))} noteTitle="Over the month" />
       <p className="mt-2 text-xs text-gray-400">A pair rises when the currency named first gains. A strong dollar usually hurts emerging markets, commodities and US exporters. AUD/JPY tends to rise when investors take risk.</p>
     </Card>
   )

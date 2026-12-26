@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, type ResearchReport } from '../lib/api'
 import { usd, num } from '../lib/format'
 import { Card, PageHeader, Badge, Button, Spinner, ErrorBanner, Empty } from '../components/ui'
@@ -25,7 +26,8 @@ function Gate({ g }: { g: ResearchReport['setups'][0]['gates'][0] }) {
 }
 
 export default function Research() {
-  const [input, setInput] = useState('')
+  const asked = useSearchParams()[0].get('ticker') ?? ''
+  const [input, setInput] = useState(asked)
   const [report, setReport] = useState<ResearchReport | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -45,6 +47,9 @@ export default function Research() {
       setLoading(false)
     }
   }
+
+  // A ticker link from another page is a request for that report.
+  useEffect(() => { if (asked) void run() }, [])   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>

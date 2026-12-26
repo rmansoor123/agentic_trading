@@ -567,7 +567,21 @@ export interface MacroView {
   early: { name: string; ticker: string; change: number }[]
   abroad: { name: string; price: number; change: number; at: string }[]
 }
+export type Moves = Record<string, number | null>
+export interface BoardRow {
+  id: string; name: string; unit: 'pct' | 'bp' | 'bps' | 'pts'; level: number; date: string; stale: boolean; now: number | null; worse_up: boolean
+  moves: Moves; z: Moves; range: number | null
+}
+export interface Board {
+  periods: string[]; missing: string[]; groups: { name: string; rows: BoardRow[] }[]
+  unusual: { name: string; group: string; worse_up: boolean; unit: BoardRow['unit']; period: string; move: number; z: number }[]
+}
+export interface CompanyCds {
+  name: string; ticker: string | null; spread: number; month: number | null; month_pct: number | null; quarter: number | null; quarter_pct: number | null
+  quotes: number; last: string; stock_month: number | null; worse: boolean; better: boolean; quiet_stock: boolean
+}
 export interface FxPair {
+  moves: Moves; z: Moves; range: number | null
   pair: string; code: string; group: 'Major' | 'Emerging' | 'Cross'; price: number; date: string; reading: string | null
   day: number | null; week: number | null; month: number | null; quarter: number | null; vs_200: number | null
 }
@@ -588,6 +602,8 @@ export interface EarlyMover {
 export interface MorningResponse {
   available: boolean; today?: string; last_session?: string; failed?: string[]
   macro?: MacroView | null
+  board?: (SectionInfo & Board) | null
+  company_cds?: (SectionInfo & { rows: CompanyCds[]; as_of: string | null; contradictory: number }) | null
   fx?: (SectionInfo & { pairs: FxPair[]; summary: { month?: FxSummary; quarter?: FxSummary } }) | null
   countries?: (SectionInfo & { countries: Country[] }) | null
   news?: { today: string; generated_at: string; failed_at?: string; stories: MarketStory[] } | null

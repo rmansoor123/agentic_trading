@@ -1516,3 +1516,21 @@ menu follows it and keeps every page. The industry view is next, once the user c
 
 `barstore.macro.world` adds 16 currency pairs and 13 countries or regions (stock fund, currency, headlines of the past
 4 days from local and world feeds, figures released and due). Information only: none of it enters the macro score.
+
+## 2026-12-25 — Markets board, CDS and stored history
+
+**Board** (`barstore.macro.board`): stocks, yields, curves, CDS, corporate spreads, commodities, dollar, crypto and
+volatility over 1, 3, 5, 10, 21, 63, 126 and 252 sessions and the year to date. Shading = the move divided by that
+market's own normal move for the same number of days (daily changes of the year before it). Information only.
+
+**CDS indexes** (`barstore.macro.cds`): median of the day's new trades in the public swap repository. Changes are
+joined within one maturity, so the March and September switch of series is not a move. High yield and emerging markets
+trade in price; their spreads are approximate.
+
+**Company CDS** (`barstore.macro.company_cds`): only trades that state a spread, near five years, medians over two
+weeks. Spreads worked out of upfront payments matched stated ones (within 15%) only 42% of the time, so they are not
+used. Worsening = up 10+ bp and 10%+ over a month, or over three months without a 5%+ fall in the last one: cuts chosen
+by judgement, not tested against stock returns. Country CDS trade too rarely to follow daily.
+
+**History**: `data/macro/markets.parquet` (value and first-seen time), `cds.parquet`, `company_cds.parquet`, and each
+pre-open brief in `data/macro/mornings/`, which was overwritten before.

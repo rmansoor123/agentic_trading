@@ -54,6 +54,8 @@ def stubbed(tmp_path, monkeypatch):
     monkeypatch.setattr(pm, "universe", lambda *a: _uni([["GOOD", 100, "Good Corp", "Tech", 1e9]]))
     monkeypatch.setattr(pm, "quotes", lambda *a: _q([["GOOD", 100, 110, NOW.timestamp(), 1e5, 109.9, 110.1]]))
     monkeypatch.setattr(pm, "macro_section", lambda *a: {"score": 0.5})
+    monkeypatch.setattr(pm, "company_cds_section", lambda *a: {"rows": []})
+    monkeypatch.setattr(pm, "board_section", lambda *a: {"groups": []})
     monkeypatch.setattr(pm, "fx_section", lambda *a: {"pairs": []})
     monkeypatch.setattr(pm, "countries_section", lambda *a: {"countries": []})
     box = {"news": 0, "fail": 0}
@@ -108,3 +110,13 @@ def test_the_evening_run_refreshes_the_macro_view_only(stubbed):
 def test_too_few_feeds_is_a_failure():
     with pytest.raises(RuntimeError):
         pm.news_section(SINCE, fetch=lambda: ([], pm.MIN_FEEDS - 1))
+
+
+def test_the_brief_read_before_the_open_is_kept(stubbed):
+    d, _ = stubbed
+    kept = os.path.join(d, "macro", "mornings")
+    pm.run(d, Adapter(), NOW)
+    pm.run(d, Adapter(), NOW + dt.timedelta(hours=9), only=pm.EVENING)
+    assert os.listdir(kept) == ["2026-12-28.json"]
+    with open(os.path.join(kept, "2026-12-28.json")) as f:
+        assert json.load(f)["macro"]["generated_at"].endswith("08:45-05:00")

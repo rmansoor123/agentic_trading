@@ -70,7 +70,7 @@ def _briefing(data_dir, now):
         return "problem", "The economic calendar is missing", b["today"]
     m = _load(data_dir, "morning.json")
     if m:                                    # absent only before its first run
-        late = [n for k, n in (("macro", "macro view"), ("fx", "currencies"), ("countries", "country news"),
+        late = [n for k, n in (("macro", "macro view"), ("board", "markets board"), ("company_cds", "company CDS"), ("fx", "currencies"), ("countries", "country news"),
                                  ("news", "market news"), ("movers", "pre-market movers"))
                 if ((m.get(k) or {}).get("today") or "") < day]
         if late:

@@ -15,6 +15,7 @@ import datetime as dt
 import json
 import logging
 import os
+import shutil
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -28,7 +29,7 @@ from barstore import market_news as N, movers as M                # noqa: E402
 from barstore.adapters.eodhd import EODHDAdapter                  # noqa: E402
 from barstore.briefing import ET, confirmed                       # noqa: E402
 from barstore.lab.panel import load_adjusted_bars                 # noqa: E402
-from barstore.macro import series as S, view as V, world as G     # noqa: E402
+from barstore.macro import board as K, cds as C, company_cds as CC, series as S, view as V, world as G   # noqa: E402
 from barstore.market_calendar import session_close                # noqa: E402
 from barstore.store.barstore import BarStore                      # noqa: E402
 from barstore.watchlist import _FILLER                            # noqa: E402
@@ -47,8 +48,8 @@ INDEXES = {"N225.INDX": "Japan (Nikkei)", "HSI.INDX": "Hong Kong (Hang Seng)", "
            "EURUSD.FOREX": "Euro vs dollar", "BTC-USD.CC": "Bitcoin"}
 EARLY = {"SPY": "S&P 500", "QQQ": "Nasdaq 100", "IWM": "Small caps", "TLT": "Long Treasury bonds",
          "GLD": "Gold", "USO": "Oil", "UUP": "Dollar"}
-SECTIONS = ("macro", "fx", "countries", "news", "movers")
-EVENING = ("macro", "fx", "countries")
+SECTIONS = ("macro", "board", "company_cds", "fx", "countries", "news", "movers")
+EVENING = ("macro", "board", "company_cds", "fx", "countries")
 COUNTRY_NEWS_DAYS, CALENDAR_DAYS = 4, 7
 
 
@@ -144,6 +145,49 @@ def macro_section(data_dir: str, adapter, today: str, last: str, early: pd.Serie
             abroad.append({"name": name, "price": q["price"], "change": q["change"], "at": at.isoformat(timespec="minutes")})
     out["abroad"] = abroad
     return out
+
+
+def board_section(data_dir: str, adapter, today: str, last: str, early: pd.Series, at: str) -> dict:
+    """Every asset class over the same periods. Each value goes to data/macro/markets.parquet, and a
+    source that does not answer is shown from there with its date."""
+    start = (dt.date.fromisoformat(last) - dt.timedelta(days=800)).isoformat()
+    key, raw = os.environ.get("FRED_API_KEY"), {}
+
+    def one(a):
+        try:
+            if a in K.FRED:
+                s = S.fetch_series(S.SERIES[a], None, fred_api_key=key, pause=1.0)
+                s = s[s["date"] >= start]
+            else:
+                s = S.fetch_eodhd(a, adapter.api_token, start=start)
+            return a, s.set_index("date")["value"]
+        except Exception as e:                       # noqa: BLE001 — the stored copy stands in
+            log.warning("%s: %s", a, type(e).__name__)
+            return a, None
+    with ThreadPoolExecutor(5) as ex:
+        raw.update({a: s for a, s in ex.map(one, [*K.EOD, *K.FRED]) if s is not None and len(s)})
+    if len(raw) < len(K.EOD) / 2:
+        raise RuntimeError(f"only {len(raw)} markets answered")
+    funds = load_adjusted_bars(BarStore(data_dir), K.FUNDS, start, last)
+    raw.update({t: g.set_index("date")["close"] for t, g in funds.groupby("ticker")})
+    us5 = raw.get("US5Y.GBOND")
+    raw.update(C.five_year(C.update(data_dir, today), rate=float(us5.iloc[-1]) / 100 if us5 is not None else 0.045))
+    own = {a: s for a, s in raw.items() if a not in K.FUNDS and not a.startswith(("CDX", "ITRAXX"))}   # those two have their own tables
+    K.store(data_dir, own, at)
+    stored = K.load(data_dir)
+    return K.build({**{a: stored[a] for a in stored if a not in raw}, **raw}, today, early)
+
+
+def company_cds_section(data_dir: str, today: str) -> dict:
+    """Companies with a quoted CDS spread, the ones getting worse first, next to their stock."""
+    q = C.update(data_dir, today, sessions=135, fetch=CC.fetch_day, name="company_cds", columns=CC.COLUMNS)
+    if q.empty:
+        raise RuntimeError("no company CDS trades")
+    s = pd.read_parquet(os.path.join(data_dir, "securities.parquet"), columns=["ticker", "name", "type", "market_cap"])
+    names = CC.tickers(sorted({CC.key(n) for n in q["name"]} - {""}), s)
+    start = (dt.date.fromisoformat(today) - dt.timedelta(days=60)).isoformat()
+    px = load_adjusted_bars(BarStore(data_dir), sorted(set(names.values())), start, today)
+    return CC.companies(q, s, px.pivot(index="date", columns="ticker", values="close"))
 
 
 def fx_section(adapter, today: str) -> dict:
@@ -252,12 +296,14 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
     old = _load(path)
     live = now >= since and last < today
     uni = universe(data_dir, last) if "movers" in only else pd.DataFrame()
-    q = quotes(adapter, sorted({*uni.index, *V.TICKERS})) if live and {"macro", "movers"} & set(only) else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
+    q = quotes(adapter, sorted({*uni.index, *V.TICKERS, *K.FUNDS})) if live and {"macro", "board", "movers"} & set(only) else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
     early = early_prices(q, since, uni["close"] if len(uni) else pd.Series(dtype="float64"))
+    at = now.isoformat(timespec="minutes")
     build = {"macro": lambda: macro_section(data_dir, adapter, today, last, early),
+             "board": lambda: board_section(data_dir, adapter, today, last, early, at),
+             "company_cds": lambda: company_cds_section(data_dir, today),
              "fx": lambda: fx_section(adapter, today), "countries": lambda: countries_section(data_dir, adapter, now, last),
              "news": lambda: news_section(since), "movers": lambda: movers_section(adapter, uni, q, early, since)}
-    at = now.isoformat(timespec="minutes")
     out = {"today": today, "last_session": last}
     failed = []
     for k in SECTIONS:
@@ -275,6 +321,9 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
     with open(path + ".tmp", "w") as f:
         json.dump(out, f, allow_nan=False)
     os.replace(path + ".tmp", path)
+    if now.time() < OPEN and set(only) != set(EVENING):     # what could be read before that open, kept for good
+        os.makedirs(os.path.join(data_dir, "macro", "mornings"), exist_ok=True)
+        shutil.copyfile(path, os.path.join(data_dir, "macro", "mornings", f"{today}.json"))
     log.info("morning %s: score %s, %d stories, %d movers%s", today, (out["macro"] or {}).get("score"),
              len((out["news"] or {}).get("stories", [])), sum(len((out["movers"] or {}).get(s, [])) for s in ("up", "down")),
              f", FAILED {failed}" if failed else "")

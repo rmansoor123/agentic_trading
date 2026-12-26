@@ -6,6 +6,7 @@ import re
 
 import pandas as pd
 
+from barstore.macro import board
 from barstore.market_news import _DJ, _CNBC, _words
 
 # (pair, group, the currency named first, the second)
@@ -79,6 +80,7 @@ def pair_row(pair: str, history: pd.DataFrame, quote: dict | None, today: str) -
     month = _change(s, 21)
     strong = None if month is None else "little changed" if abs(month) < FLAT else f"{first if month > 0 else second} stronger"
     return {"pair": f"{pair[:3]}/{pair[3:]}", "code": pair, "group": group, "price": float(s.iloc[-1]), "date": str(s.index[-1]),
+            **{k: v for k, v in board.moves(s, "pct").items() if k in ("moves", "z", "range")},
             "day": _change(s, 1), "week": _change(s, 5), "month": month, "quarter": _change(s, 63),
             "vs_200": float(s.iloc[-1] / s.tail(200).mean() - 1) if len(s) >= 200 else None, "reading": strong}
 
