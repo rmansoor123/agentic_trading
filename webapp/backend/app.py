@@ -252,7 +252,7 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
             return {"available": False}
         with open(path) as f:
             d = json.load(f)
-        return {"available": True, "updated": d["updated"], "as_of": d["as_of"], **practice_plans.view(d["trades"])}
+        return {"available": True, "updated": d["updated"], "as_of": d["as_of"], "today": d.get("today"), **practice_plans.view(d["trades"])}
 
     @app.post("/api/practice/borrow")
     def practice_borrow(as_of: str = Body(...), ticker: str = Body(...), can_short: bool | None = Body(None)):

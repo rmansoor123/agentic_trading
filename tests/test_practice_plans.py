@@ -57,6 +57,17 @@ def test_the_job_logs_scores_and_can_run_twice(tmp_path, monkeypatch):
         def benchmark(self, *a, **k): return bars(100, 101, 4).rename_axis("date").reset_index()
         def history(self, t, *a, **k): return bars(100, 105, 4).rename_axis("date").reset_index()
     monkeypatch.setattr(J, "BarStore", Store)
-    pick = lambda now: (DAYS[:1], {"dips": [DIP], "pairs": [PAIR]})
+    pick = lambda now: (DAYS[:1], {"dips": [DIP], "pairs": [PAIR]}, {"buys": []})
     first = J.run(str(tmp_path), EARLY, pick)
     assert J.run(str(tmp_path), EARLY, pick) == first and len(first) == 2 and first[0]["status"] == "open" and first[1]["ret"] == pytest.approx(0)
+
+
+def test_the_home_page_gets_the_reasons_levels_and_only_a_near_report():
+    c = pd.DataFrame({"A": [50.0] * 100 + [110.0] * 29 + [100.0], "B": [50.0] * 129 + [40.0]})
+    w = {"close": c, "raw_close": c, "volume": c * 0 + 1e6}
+    info = pd.DataFrame({"name": ["Aa Inc. - Common Stock"], "industry": ["Software"], "market_cap": [float("nan")]}, index=["A"])
+    a, b = Q.details(["B", "A"], w, pd.Series({"A": 4.0, "B": 0.0}), info, {"A": "2027-01-08", "B": "2027-02-01"}, "2026-12-28")
+    json.dumps([a, b], allow_nan=False)
+    assert (a["ticker"], a["name"], a["stop"], a["target"], a["report_date"]) == ("A", "Aa Inc.", 92.0, 112.0, "2027-01-08")
+    assert a["why"] == ["up 100% in 6 months", "9% below its 20-day high", "strong industry: Software"]
+    assert b["stop"] is None and b["report_date"] is None and len(b["chart"]) == 30

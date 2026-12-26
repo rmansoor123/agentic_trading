@@ -32,14 +32,16 @@ function Stocks({ title, rows }: { title: string; rows: IndustryStock[] }) {
   )
 }
 
-function IndustryTable({ rows }: { rows: IndustryRow[] }) {
+type Fund = { ticker: string; weak: boolean }
+
+function IndustryTable({ rows, funds }: { rows: IndustryRow[]; funds: Record<string, Fund> }) {
   const [open, setOpen] = useState<string | null>(null)
   const early = rows.some((r) => r.now != null)
   return (
     <div className="mt-3 overflow-x-auto">
       <table className="tnum w-full min-w-[1000px] text-[13px]">
         <thead><tr className="text-right text-xs text-gray-500">
-          <th className="py-1 text-left font-medium">Industry</th><th className="px-2 font-medium" title="Place among all industries, by return from six months ago to one month ago">Rank</th>
+          <th className="py-1 text-left font-medium">Industry</th><th className="px-2 text-left font-medium" title="The fund that trades closest to this industry. Grey: it follows it poorly.">ETF</th><th className="px-2 font-medium" title="Place among all industries, by return from six months ago to one month ago">Rank</th>
           {early && <th className="px-2 font-medium">Since close</th>}
           {PERIODS.map((p) => <th key={p} className="px-2 font-medium">{p}</th>)}
           <th className="px-2 font-medium" title="Share of its stocks above their 50-day average">Above 50-day</th><th className="pl-2 font-medium">1-year range</th>
@@ -53,13 +55,14 @@ function IndustryTable({ rows }: { rows: IndustryRow[] }) {
                 </button>
                 <div className="pl-4 text-xs text-gray-400">{r.sector}, {r.members} stocks</div>
               </td>
+              <td className={`px-2 text-left ${funds[r.name]?.weak ? 'text-gray-400' : 'font-semibold text-gray-800'}`} title={funds[r.name]?.weak ? 'Follows this industry poorly' : undefined}>{funds[r.name]?.ticker ?? '—'}</td>
               <td className="px-2 text-gray-700">{r.rank == null ? '—' : Math.round(r.rank * 100)}</td>
               {early && <td className={`px-2 ${tone(r.now)}`}>{r.now == null ? '' : pct(r.now)}</td>}
               {PERIODS.map((p) => <td key={p} className={`px-2 ${heat(r.moves[p], r.z[p], false)}`} title={r.z[p] != null ? `${Math.abs(r.z[p]!).toFixed(1)} times its normal ${p} move` : undefined}>{move(r.moves[p], 'pct')}</td>)}
               <td className="px-2 text-gray-600">{share(r.breadth)}</td><td className="pl-2"><Range v={r.range} /></td>
             </tr>
             {open === r.id && (
-              <tr><td colSpan={PERIODS.length + 5} className="bg-gray-50 p-3">
+              <tr><td colSpan={PERIODS.length + 6} className="bg-gray-50 p-3">
                 {r.best.length + r.worst.length === 0 ? <p className="text-xs text-gray-500">No actively traded stock above $2 billion here.</p> : (
                   <div className="grid gap-6 lg:grid-cols-2">
                     <Stocks title={r.worst.length ? 'Strongest over 3 months' : 'Stocks above $2 billion'} rows={r.best} /><Stocks title="Weakest over 3 months" rows={r.worst} />
@@ -89,6 +92,7 @@ export default function Industries() {
   const weak = d.industries.filter((r) => r.side === 'weak').reverse()
   const shown = (view === 'strong' ? strong : view === 'weak' ? weak : d.industries).filter((r) => !sector || r.sector === sector)
   const tabs: [View, string][] = [['strong', `Strongest (${strong.length})`], ['weak', `Weakest (${weak.length})`], ['all', `All (${d.industries.length})`]]
+  const funds: Record<string, Fund> = Object.fromEntries((data?.correlation?.etfs ?? []).flatMap((e) => e.industries.map((i) => [i.name, { ticker: e.ticker, weak: i.weak }])))
   const names = (rows: IndustryRow[]) => rows.slice(0, 6).map((r) => r.name).join(', ')
   return (
     <div className="space-y-4">
@@ -133,7 +137,7 @@ export default function Industries() {
             </select>
           </div>
         </div>
-        <p className="mt-1 text-xs text-gray-500">Every stock counts the same. Rank runs from 100 (strongest) to 1, by the return from six months ago to one month ago. Click an industry for its stocks.</p>
+        <p className="mt-1 text-xs text-gray-500">Every stock counts the same. Rank runs from 100 (strongest) to 1, by the return from six months ago to one month ago. The ETF is the fund closest to it, in grey when it follows the industry poorly. Click an industry for its stocks.</p>
         {d.unusual.length > 0 && (
           <div className="mt-3 rounded-lg bg-gray-50 p-3">
             <div className="text-xs font-semibold text-gray-700">What stands out</div>
@@ -142,7 +146,7 @@ export default function Industries() {
             </ul>
           </div>
         )}
-        {shown.length ? <IndustryTable rows={shown} /> : <p className="mt-3 text-sm text-gray-500">None in this sector.</p>}
+        {shown.length ? <IndustryTable rows={shown} funds={funds} /> : <p className="mt-3 text-sm text-gray-500">None in this sector.</p>}
       </Card>
 
       <section>

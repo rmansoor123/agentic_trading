@@ -492,7 +492,11 @@ export interface PlanTrack {
   key: string; label: string; rule: string; past: { since: number; ret: number; vs_spy: number | null; win: number; worst: number }
   totals: Omit<PracticeTotals, 'vs_spy'> & { vs_spy?: number | null }; trades: PlanTrade[]
 }
-export interface PlansResponse { available: boolean; updated: string; as_of: string; stake: number; hold: number; tracks: PlanTrack[] }
+export interface BuyIdea {
+  ticker: string; name: string; market_cap: number | null; dollar_volume: number | null; close: number; stop: number | null; target: number | null
+  why: string[]; report_date: string | null; chart: number[]
+}
+export interface PlansResponse { available: boolean; updated: string; as_of: string; today: { as_of: string; spy_vs_200: number; buys: BuyIdea[] } | null; stake: number; hold: number; tracks: PlanTrack[] }
 export interface FocusSummary {
   n: number; lists: number; lists_won?: number; ret?: number; vs_spy?: number; vs_spy_median?: number
   win?: number; beat?: number; worst?: number; first?: string; last?: string

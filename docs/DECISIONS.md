@@ -1636,3 +1636,9 @@ at most 8 pairs a day with no ETF in more than 2. A few months of practice trade
 
 **Fixed.** `/correlation` listed pairs in the ETF map's order, the study in alphabetical order. Beta of A on B is not one over beta of B on A, so borderline pairs differed (COPX/XME 2.25
 one way, 1.68 the other). `relative.stretched` now always uses the study's order; the study's results are unaffected.
+
+## 2026-12-26 — Today shows buys and shorts; Industry view names the ETF
+
+The user's standing request: every list has both sides. The home page now opens with the day's dip buys (same rule and log as the practice trades, 10 strongest over six months, marked
+not proven, stop and target from the tested swing plan: 2 and 3 average daily ranges) above the frozen short list, which is unchanged. When SPY is below its 200-day average the buy
+rule has no names, and the page says so. The Industry view shows the closest ETF for each industry, grey when its one-year correlation is under 0.60.

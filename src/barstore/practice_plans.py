@@ -15,6 +15,7 @@ import pandas as pd
 from barstore.practice import STAKE, in_time
 
 HOLD = 10
+STOP, TARGET = 2.0, 3.0                  # in average daily ranges: the "swing" plan, tested beside the plain 10-session exit
 COLUMNS = ["track", "as_of", "buy", "short", "buy_name", "short_name", "recorded_at"]
 TRACKS = {                                # past: data/lab/runs/2026-12-24_{trade_plans_gated,correlation_strategies}.json
     "dips": {"label": "Dip buys", "rule": "Buy leading stocks 5 to 15% off their 20-day high, in strong industries, while the S&P 500 is above its 200-day average",
@@ -26,6 +27,24 @@ TRACKS = {                                # past: data/lab/runs/2026-12-24_{trad
 
 def key(buy: str, short: str | None) -> frozenset:
     return frozenset(t for t in (buy, short) if isinstance(t, str) and t)
+
+
+def details(hits: list[str], w: dict, atr: pd.Series, info: pd.DataFrame, reports: dict[str, str], as_of: str) -> list[dict]:
+    """Today's dip buys for the home page, strongest six months first. `info` by ticker: name, industry, market_cap."""
+    c = w["close"]
+    money = (w["raw_close"] * w["volume"]).tail(20).mean()
+    limit = (dt.date.fromisoformat(as_of) + dt.timedelta(days=16)).isoformat()      # 10 sessions and a holiday
+    out = []
+    for t in hits:
+        x, px, a = c[t].dropna(), float(c[t].iloc[-1]), float(atr[t])
+        half, off = px / float(c[t].iloc[-127]) - 1, px / float(c[t].tail(20).max()) - 1
+        i = info.loc[t] if t in info.index else {}
+        cap, ind = i.get("market_cap"), i.get("industry")
+        out.append({"ticker": t, "name": str(i.get("name") or t).split(" - ")[0], "market_cap": float(cap) if pd.notna(cap) else None, "dollar_volume": float(money[t]),
+                    "close": px, "stop": px - STOP * a if a > 0 else None, "target": px + TARGET * a if a > 0 else None, "half": half,
+                    "why": [f"up {half:.0%} in 6 months", f"{-off:.0%} below its 20-day high", *([f"strong industry: {ind}"] if isinstance(ind, str) and ind else [])],
+                    "report_date": r if (r := reports.get(t)) and r <= limit else None, "chart": [round(float(v), 4) for v in x.tail(30)]})
+    return sorted(out, key=lambda r: -r["half"])
 
 
 def record(log: pd.DataFrame, track: str, as_of: str, picks: list[dict], sessions: list[str], now: dt.datetime, next_session: str) -> pd.DataFrame:
