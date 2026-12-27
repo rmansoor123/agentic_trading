@@ -1765,3 +1765,9 @@ Spec `docs/superpowers/specs/2026-12-26-rk-bands-design.md`, `scripts/run_rk_ban
 | RK-MID-99 / 54 / 27 | 15.0 / 14.5 / 15.3% | MDY 12.5% | +1.8 (1.3) / +1.3 (0.9) / +2.2 (1.1) | 72 / 72 / 61% |
 | RK-SML-99 / 54 / 27 | 17.9 / 18.5 / 19.6% | IWM 11.3% | +2.7 (1.6) / +3.3 (1.4) / +4.5 (1.7) | 89 / 83 / 67% (flattered) |
 RK-LRG trails SPMO since October 2015 (17.1% a year) by 2.8 to 4.5 points. Closest single part: momentum alone in RK-LRG-27, 19.4% a year, 20.8% against SPMO's 17.1% since 2015, t 1.7 against its pool. The worst 99/54/27 lagged their pools everywhere (t -0.0 to -1.0) but still rose 7 to 13% a year: not shorts on their own.
+
+## 2026-12-26 — Portfolio management page with the RK indices
+
+`/portfolio` (`barstore.rk.portfolio`, `scripts/precompute_portfolio.py`, nightly): the nine RK indices against SPY, MDY and IWM, year by year, holdings, sectors, and the lowest-scoring stocks as the short side. The user asked for it knowing none passed; the page says so.
+- Three versions of each are followed live from the close of 2026-12-24: four-part score, momentum only, lowest scores. Past months in `data/rk/live.parquet` are never rewritten (backed up nightly).
+- Stocks are chosen at each month's last close by `run_rk_bands.Chooser`, the test's own code. Checked: choosing November 30 again gives all 27 lists and weights of the full run exactly.

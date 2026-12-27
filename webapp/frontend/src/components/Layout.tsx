@@ -29,6 +29,9 @@ const NAV: { title: string; items: Item[]; note?: string }[] = [
     { to: '/analyze', label: 'Analyze', icon: '☰' },
     { to: '/practice', label: 'Practice trades', icon: '$' },
   ] },
+  { title: '5. Portfolio', items: [
+    { to: '/portfolio', label: 'Portfolio management', icon: '◫' },
+  ] },
   { title: 'Testing and records', items: [
     { to: '/library', label: 'Strategy library', icon: '❏' },
     { to: '/strategies', label: 'Strategies', icon: '⚙' },

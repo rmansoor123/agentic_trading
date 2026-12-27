@@ -877,6 +877,7 @@ export const api = {
   practice: () => get<PracticeResponse>('/practice'),
   screens: () => get<ScreensResponse>('/screens'),
   themes: () => get<ThemesResponse>('/themes'),
+  portfolio: () => get<PortfolioResponse>('/portfolio'),
   practicePlans: () => get<PlansResponse>('/practice/plans'),
   practiceBorrow: (as_of: string, ticker: string, can_short: boolean | null) => post<{ saved: boolean }>('/practice/borrow', { as_of, ticker, can_short }),
   movers: () => get<MoversResponse>('/movers'),
@@ -938,3 +939,13 @@ export interface ThemesResponse {
   launches?: { months: number; funds: number; vs_spy: number; median: number; behind: number }[]
   stocks?: { from: string; to: string; stocks: number; signs: StockSign[] } | null
 }
+
+export type RkKind = 'index' | 'momentum' | 'worst'
+type Pair = { ret: number | null; fund: number | null }
+export interface RkMember { ticker: string; name: string; sector: string; weight: number; since: number; new: boolean }
+export interface RkVersion {
+  annual: number; fund_annual: number; years_ahead: number; years_counted: number; fall: number; fund_fall: number; years: (Pair & { year: number })[]
+  ytd: Pair; month: Pair; live: Pair; t: number; passed: boolean; curve: Record<string, number>; members: RkMember[]; left: string[]
+}
+export interface RkIndex { id: string; band: string; stocks: number; fund: string; low: number; high: number | null; flattered: boolean; versions: Record<RkKind, RkVersion> }
+export interface PortfolioResponse { available: boolean; as_of: string; decided: string; live_from: string; versions: Record<RkKind, string>; indexes: RkIndex[]; funds: Record<string, Record<string, number>> }

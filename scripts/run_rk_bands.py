@@ -27,7 +27,7 @@ RIVALS = {"RK-LRG": "SPMO"}                    # a fund that already picks by mo
 FLATTERED = 0.03                               # a pool this far ahead of its fund a year holds stocks nobody could have known to hold
 
 
-def load(data_dir: str):
+def load(data_dir: str, since: str = LOAD_FROM):
     def read(name, **k):
         return pd.read_parquet(os.path.join(data_dir, name), **k)
     secs = read("securities.parquet").drop_duplicates("ticker").set_index("ticker")
@@ -35,7 +35,7 @@ def load(data_dir: str):
     home = homes.reindex(facts.index).fillna("")
     mine = facts.index[facts["currency"].eq("USD") & (home.str.startswith("Domestic") | (home.eq("") & facts["country"].eq("US")))]
     secs = secs.loc[secs.index.isin(mine) & secs["type"].eq("common") & P.is_common(secs["name"])]
-    dates = read("bars.parquet", columns=["ticker", "date"], filters=[("date", ">=", LOAD_FROM)])
+    dates = read("bars.parquet", columns=["ticker", "date"], filters=[("date", ">=", since)])
     cov = sessions.session_coverage(dates)
     days = sorted(cov[cov >= sessions.MIN_COVERAGE].index.astype(str))
     names = [t for t in secs.index if t not in P.EXCLUDED]
@@ -52,41 +52,59 @@ def load(data_dir: str):
     return p, fund, spy, secs, B.statements(read("fundamentals/quarters.parquet"))
 
 
-def build(p, spy, secs, known, check: bool) -> tuple[pd.DataFrame, dict, dict]:
-    """(stock returns, {(band, variant): {row: weights}}, {band: {day: stocks in the pool}})."""
-    ret = P.clean_returns(p)
-    level, days = P.levels(p, ret), list(p.close.index)
-    dollars = p.dollar_volume.rolling(63, min_periods=42).median()
-    old = p.close.notna().rolling(P.MIN_HISTORY, min_periods=1).sum() >= P.MIN_HISTORY * 0.98
-    company, sector = P.company_of(secs.reset_index()), secs["sector"].replace("", np.nan).fillna("(none)")
-    first = P.month_ends([d for d in days if d < START])[-1]
-    plans: dict = {}
-    sizes: dict = {b.name: {} for b in B.BANDS}
-    for d in (x for x in P.month_ends(days) if x >= first and x != days[-1]):
-        i = days.index(d)
-        x = B.public_at(known, d)
+class Chooser:
+    """Everything a month's choice needs, so the test and the live record choose by the same code."""
+
+    def __init__(self, p, spy, secs, known):
+        self.p, self.spy, self.known = p, spy, known
+        self.ret = P.clean_returns(p)
+        self.level, self.days = P.levels(p, self.ret), list(p.close.index)
+        self.dollars = p.dollar_volume.rolling(63, min_periods=42).median()
+        self.old = p.close.notna().rolling(P.MIN_HISTORY, min_periods=1).sum() >= P.MIN_HISTORY * 0.98
+        self.company, self.sector = P.company_of(secs.reset_index()), secs["sector"].replace("", np.nan).fillna("(none)")
+
+    def pools(self, i: int) -> dict:
+        """{band: (names, statements, market cap, sector)} at the close of row i."""
+        p, x = self.p, B.public_at(self.known, self.days[i])
         x = x[x.index.isin(p.close.columns)]
         price = p.split_close.iloc[i].reindex(x.index)
-        cap, dv = price * x["shares"], dollars.iloc[i].reindex(x.index)
-        fine = old.iloc[i].reindex(x.index) & level.iloc[i - 252].reindex(x.index).notna() & (p.close.iloc[i].reindex(x.index) > 0)
-        best = dv.where(fine).groupby(company.reindex(x.index)).rank(ascending=False, method="first") == 1    # one share class a company
+        cap, dv = price * x["shares"], self.dollars.iloc[i].reindex(x.index)
+        fine = self.old.iloc[i].reindex(x.index) & self.level.iloc[i - 252].reindex(x.index).notna() & (p.close.iloc[i].reindex(x.index) > 0)
+        best = dv.where(fine).groupby(self.company.reindex(x.index)).rank(ascending=False, method="first") == 1    # one share class a company
+        out = {}
         for b in B.BANDS:
-            names = B.in_band(b, cap.where(fine & best), price, dv, spy.iloc[i] / spy.iloc[-1])
-            sizes[b.name][d] = len(names)
-            c, s = cap[names], sector.reindex(names)
+            names = B.in_band(b, cap.where(fine & best), price, dv, self.spy.iloc[i] / self.spy.iloc[-1])
+            out[b.name] = (names, x, cap[names], self.sector.reindex(names))
+        return out
 
+    def scores(self, i: int, names, x, c, s) -> list[tuple[str, pd.Series, str]]:
+        """(kind, score, weighting) of every version of an index."""
+        part = B.parts(x.loc[names], c, X.scores_at(self.level, self.ret, i, names)["momentum"], s)
+        total = part[list(B.PARTS)].mean(axis=1)
+        return [("index", total, "cap"), ("equal weights", total, "equal"), ("worst", 1 - total, "cap"), *[(k, part[k], "cap") for k in B.PARTS]]
+
+
+def build(p, spy, secs, known, check: bool) -> tuple[pd.DataFrame, dict, dict]:
+    """(stock returns, {(band, variant): {row: weights}}, {band: {day: stocks in the pool}})."""
+    ch = Chooser(p, spy, secs, known)
+    first = P.month_ends([d for d in ch.days if d < START])[-1]
+    plans: dict = {}
+    sizes: dict = {b.name: {} for b in B.BANDS}
+    for d in (x for x in P.month_ends(ch.days) if x >= first and x != ch.days[-1]):
+        i = ch.days.index(d)
+        pools = ch.pools(i)
+        for b in B.BANDS:
+            names, x, c, s = pools[b.name]
+            sizes[b.name][d] = len(names)
             plans.setdefault((b.name, "pool", 0), {})[i] = B.pool_weights(c)
             if check:
                 continue
-            momentum = X.scores_at(level, ret, i, names)["momentum"]
-            part = B.parts(x.loc[names], c, momentum, s)
-            total = part[list(B.PARTS)].mean(axis=1)
-            for kind, score, weighting in [("index", total, "cap"), ("equal weights", total, "equal"), ("worst", 1 - total, "cap"), *[(k, part[k], "cap") for k in B.PARTS]]:
+            for kind, score, weighting in ch.scores(i, names, x, c, s):
                 for n in b.sizes:
                     before = plans.setdefault((b.name, kind, n), {})
                     held = set(before[max(before)].index) if before else set()
                     before[i] = B.hold(score, c, s, n, held, weighting)
-    return ret, plans, sizes
+    return ch.ret, plans, sizes
 
 
 def main() -> int:
@@ -110,7 +128,7 @@ def main() -> int:
         return 0
     if not ok:
         raise SystemExit("a pool does not follow its fund: fix the data first")
-    out = {"end": p.close.index[-1], "check": checks, "indexes": {}}
+    out = {"end": p.close.index[-1], "check": checks, "decided": p.close.index[max(plans[B.BANDS[0].name, "pool", 0])], "indexes": {}}
     for b in B.BANDS:
         f, pool = funds[b.fund], series[b.name, "pool", 0]
         flattered = checks[b.name]["pool"] - checks[b.name]["fund"] > FLATTERED
@@ -130,12 +148,12 @@ def main() -> int:
                       f"halves {s['halves'][0]:+.1%} {s['halves'][1]:+.1%} | fall {s['drawdown']:.0%} vs {s['spy_drawdown']:.0%} {'PASS' if s['passed'] else ''}{' flattered' if flattered else ''}"
                       + (f" | since {s['rival']['from'][:7]} {s['rival']['annual']:+.1%} vs {s['rival']['fund']} {s['rival']['rival_annual']:+.1%}" if "rival" in s else ""))
 
-            def now(kind):
+            def now(kind, back=1):
                 x = plans[b.name, kind, n]
-                return x[max(x)].sort_values(ascending=False).round(5).to_dict()
-            out["indexes"][f"{b.name}-{n}"] = {"band": b.name, "stocks": n, "fund": b.fund, "flattered": flattered, "results": mine, "members": now("index"), "worst": now("worst")}
+                return x[sorted(x)[-back]].sort_values(ascending=False).round(6).to_dict()
+            out["indexes"][f"{b.name}-{n}"] = {"band": b.name, "stocks": n, "fund": b.fund, "flattered": flattered, "results": mine, "members": {k: now(k) for k in B.LIVE}, "before": {k: list(now(k, 2)) for k in B.LIVE}}
     stem = os.path.join(data_dir, "rk", f"{out['end']}_bands")
-    pd.DataFrame({f"{k[0]}-{k[2]}|{k[1]}": v for k, v in series.items()} | {b.fund: funds[b.fund] for b in B.BANDS}).loc[START:].to_parquet(stem + "_daily.parquet")
+    pd.DataFrame({f"{k[0]}-{k[2]}|{k[1]}": v for k, v in series.items()} | {f: funds[f] for f in funds}).loc[START:].to_parquet(stem + "_daily.parquet")
     with open(stem + ".json", "w") as f:
         json.dump(out, f, indent=1)
     print(f"done {time.time() - t0:.0f}s")

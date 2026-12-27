@@ -41,7 +41,7 @@ DAILY = [IDEAS, "Opportunity List.xlsx", "live_watchlist.json", "lead_journal.pa
          "options/summary.parquet", "health/profiles.parquet", "eod_arrival.jsonl"]
 ARCHIVE = ["options/chains", "options/oi", "book/runs", "lab", "lab_large",
            "flow/offexchange_weekly.parquet", "flow/runs", "news",
-           "macro/markets.parquet", "macro/cds.parquet", "macro/company_cds.parquet", "macro/mornings"]
+           "macro/markets.parquet", "macro/cds.parquet", "macro/company_cds.parquet", "macro/mornings", "rk/live.parquet"]
 REQUIRED = [IDEAS, "lead_journal.parquet"]
 KEEP_DAILY = 14
 

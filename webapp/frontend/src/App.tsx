@@ -19,6 +19,7 @@ import Paper from './pages/Paper'
 import Strategies from './pages/Strategies'
 import Industries from './pages/Industries'
 import Themes from './pages/Themes'
+import Portfolio from './pages/Portfolio'
 import Correlation from './pages/Correlation'
 import Trending from './pages/Trending'
 import Market from './pages/Market'
@@ -40,6 +41,7 @@ export default function App() {
           <Route path="ideas" element={<Ideas />} />
           <Route path="industries" element={<Industries />} />
           <Route path="themes" element={<Themes />} />
+          <Route path="portfolio" element={<Portfolio />} />
           <Route path="correlation" element={<Correlation />} />
           <Route path="trending" element={<Trending />} />
           <Route path="market" element={<Market />} />

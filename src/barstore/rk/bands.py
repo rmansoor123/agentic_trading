@@ -28,6 +28,7 @@ FLOWS = ("revenue", "gross_profit", "ebitda", "net_income", "free_cash")
 STOCKS = ("assets", "equity", "net_debt", "shares")
 SOONEST, USUAL_LAG, STALE = 15, 60, 270       # days
 FINANCIAL = "Financial Services"
+LIVE = ("index", "momentum", "worst")          # versions followed live on the Portfolio page
 
 
 def statements(q: pd.DataFrame) -> pd.DataFrame:

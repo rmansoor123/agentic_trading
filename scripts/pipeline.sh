@@ -28,6 +28,8 @@ PIPELINE_FAILED=
   || echo "WARNING: screens failed (page keeps the previous ones)" >> "$LOG"
 .venv/bin/python scripts/precompute_themes.py     >> "$LOG" 2>&1 \
   || echo "WARNING: themes failed (page keeps the previous one)" >> "$LOG"
+.venv/bin/python scripts/precompute_portfolio.py  >> "$LOG" 2>&1 \
+  || echo "WARNING: portfolio failed (page keeps the previous one)" >> "$LOG"
 # data health (src/barstore/health.py): a critical shift in a metric stops here — yesterday's
 # leads, ledger and book stay up, the run is not marked done and the 6 AM run retries.
 # A real shift is accepted with: scripts/check_health.py --accept
