@@ -1755,3 +1755,13 @@ Dollars traded doubled misses it by one check (9.5% double, 9.3% halve). Fallen 
 "already doubled" as disastrous; both were wrong. Live price adjustment (`BarStore.history`) still has both dividend problems: not changed, needs the user's OK.
 
 **Vendor call counter.** EODHD's counter keeps yesterday's total until the first call after 00:00 UTC; `budget.used_today` reads an older date as zero (a load at 4:03 PM had refused to start).
+
+## 2026-12-26 — RK-LRG, RK-MID, RK-SML (99/54/27): none of the nine passes
+
+Spec `docs/superpowers/specs/2026-12-26-rk-bands-design.md`, `scripts/run_rk_bands.py`, 3,193 companies, 2009-2026, monthly. Pools follow their funds (0.997, 0.983, 0.975); the small pool runs 3.8 points a year ahead of IWM, over the 3-point limit, so no small index can pass.
+| Index | A year | Fund | Ahead of its own pool (t) | Years ahead of the fund |
+|---|---|---|---|---|
+| RK-LRG-99 / 54 / 27 | 14.5 / 13.7 / 14.5% | SPY 14.3% | +0.1 (0.1) / -0.7 (-0.5) / 0.0 (0.1) | 50 / 39 / 56% |
+| RK-MID-99 / 54 / 27 | 15.0 / 14.5 / 15.3% | MDY 12.5% | +1.8 (1.3) / +1.3 (0.9) / +2.2 (1.1) | 72 / 72 / 61% |
+| RK-SML-99 / 54 / 27 | 17.9 / 18.5 / 19.6% | IWM 11.3% | +2.7 (1.6) / +3.3 (1.4) / +4.5 (1.7) | 89 / 83 / 67% (flattered) |
+RK-LRG trails SPMO since October 2015 (17.1% a year) by 2.8 to 4.5 points. Closest single part: momentum alone in RK-LRG-27, 19.4% a year, 20.8% against SPMO's 17.1% since 2015, t 1.7 against its pool. The worst 99/54/27 lagged their pools everywhere (t -0.0 to -1.0) but still rose 7 to 13% a year: not shorts on their own.
