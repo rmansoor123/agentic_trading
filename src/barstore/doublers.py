@@ -13,7 +13,7 @@ SMALL = 2e9
 SIGNS = {
     "strong": "Up most over 6 months (top tenth)", "near_high": "Within 10% of its one-year high", "doubled": "Already doubled in the past year", "fallen": "50% or more below its one-year high",
     "money": "Dollars traded doubled", "sales30": "Sales up 30% or more", "speeding": "Sales growth speeding up", "margin": "Gross margin higher than a year ago", "turned": "Just turned profitable", "losing": "Losing money",
-    "small": "Worth under $2 billion", "industry": "In a leading industry", "sales30_speeding": "Sales up 30%+ and speeding up", "sales30_speeding_high": "The same, and near its one-year high", "sales30_speeding_industry": "The same, and in a leading industry"}
+    "small": "Worth under $2 billion", "industry": "In a leading industry", "sales30_speeding": "Sales up 30%+ and speeding up", "sales30_speeding_high": "Sales up 30%+, speeding up, near its high", "sales30_speeding_industry": "Sales up 30%+, speeding up, leading industry"}
 
 
 def growth(q: pd.DataFrame) -> pd.DataFrame:
