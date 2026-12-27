@@ -1747,3 +1747,11 @@ the controls were not eligible. Only a live record can say whether it continues.
 
 **Dividend units.** The vendor states dividends in today's shares while prices are stored as traded, so adjusting one by the other was wrong around splits (OIH showed +125% for 2012). `splits.dividends_as_traded` puts them back; `fast_bars.tables(true_dividends=True)` uses it, off by default so finished studies repeat exactly.
 The Screener had adjusted dividends for splits twice; fixed. Effect on earlier stock studies since 2013: 147 of 2.4 million stock-days off by more than 2%, so their verdicts are not reopened. `run_rk_bands.py` uses the corrected dividends and compares RK-LRG with SPMO as well.
+
+**Stocks that doubled** (`scripts/run_doublers_study.py`, 2,794 stocks, 33 half-yearly checks 2009-2025, 12 months ahead): 3.3% doubled, 3.7% halved. Of 15 signs one meets the bar, at its edge: losing money (8.7% double, 10.4% halve; better average in 22 of 33 checks, the minimum).
+Dollars traded doubled misses it by one check (9.5% double, 9.3% halve). Fallen 50%: 11.3% and 14.1%. Sales up 30% and speeding up, near the high or in a leading industry: no better than the average stock. The signs mark jumpy stocks, not winners.
+
+**Impossible dividends.** About 55 of 162,000 dividends since 2007 are as large as the share price or larger (MCHB $1,168 on a $27 stock). `fast_bars.tables(true_dividends=True)` now counts a dividend over 25% of the price only if the price fell by half of it that day. A first run without this check marked "dollars doubled" as useful and
+"already doubled" as disastrous; both were wrong. Live price adjustment (`BarStore.history`) still has both dividend problems: not changed, needs the user's OK.
+
+**Vendor call counter.** EODHD's counter keeps yesterday's total until the first call after 00:00 UTC; `budget.used_today` reads an older date as zero (a load at 4:03 PM had refused to start).

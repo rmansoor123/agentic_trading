@@ -8,10 +8,12 @@ import numpy as np
 import pandas as pd
 
 FIELDS = ("open", "high", "low", "close")
+BIG = 0.25
 
 
-def factors(dates: np.ndarray, closes: np.ndarray, actions: list[tuple[str, str, float]]) -> np.ndarray:
-    """Back-adjustment for each bar. `dates` ascending; `closes` as traded; actions (ex_date, type, value)."""
+def factors(dates: np.ndarray, closes: np.ndarray, actions: list[tuple[str, str, float]], check: bool = False) -> np.ndarray:
+    """Back-adjustment for each bar. `dates` ascending; `closes` as traded; actions (ex_date, type, value). `check`: a dividend
+    over a quarter of the price counts only if the price fell by half of it that day (some records are in another currency or another company's)."""
     f = np.ones(len(dates))
     for ex, kind, value in actions:
         i = np.searchsorted(dates, ex)               # bars before the ex-date
@@ -20,6 +22,8 @@ def factors(dates: np.ndarray, closes: np.ndarray, actions: list[tuple[str, str,
         if kind == "split":
             f[:i] *= 1.0 / value
         elif kind == "dividend" and closes[i - 1] > 0:
+            if check and value > BIG * closes[i - 1] and (value >= closes[i - 1] or i == len(dates) or closes[i] > closes[i - 1] - value / 2):
+                continue
             f[:i] *= (closes[i - 1] - value) / closes[i - 1]
     return f
 
@@ -44,7 +48,7 @@ def tables(data_dir: str, tickers, start: str, end: str, sessions: list[str], tr
     names, first = np.unique(b["ticker"].to_numpy(dtype=object), return_index=True)
     for t, i, j in zip(names, first, [*first[1:], len(b)]):
         if t in acts:
-            f[i:j] = factors(dates[i:j], closes[i:j], acts[t])
+            f[i:j] = factors(dates[i:j], closes[i:j], acts[t], check=true_dividends)
     days = pd.Index(sorted(sessions))
     r, c = days.get_indexer(b["date"]), np.searchsorted(names, b["ticker"].to_numpy(dtype=object))
     keep = r >= 0

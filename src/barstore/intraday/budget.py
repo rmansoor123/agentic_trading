@@ -7,6 +7,7 @@ backs off: slower above `slow_at`, stops above `stop_at`.
 """
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 from enum import Enum
 
@@ -46,6 +47,12 @@ class BudgetGuard:
                    stop_at=int(cfg.get("budget_stop_at", 65_000)))
 
 
+def used_today(j: dict, today: str | None = None) -> int:
+    """The vendor's counter keeps yesterday's total until the first call after 00:00 UTC, so an older date means none used."""
+    today = today or dt.datetime.now(dt.timezone.utc).date().isoformat()
+    return 0 if str(j.get("apiRequestsDate") or today) < today else int(j.get("apiRequests") or 0)
+
+
 def api_usage(token: str, session=None, timeout: float = 20) -> dict:
     """{'used': int, 'limit': int} for today, from the vendor's own counter."""
     get = (session or requests).get
@@ -53,6 +60,6 @@ def api_usage(token: str, session=None, timeout: float = 20) -> dict:
         r = get(USER_URL, params={"api_token": token, "fmt": "json"}, timeout=timeout)
         r.raise_for_status()
     j = r.json()
-    return {"used": int(j.get("apiRequests") or 0),
+    return {"used": used_today(j),
             "limit": int(j.get("dailyRateLimit") or 0),
             "date": j.get("apiRequestsDate")}

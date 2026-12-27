@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 from barstore.adjust.engine import adjust_bars
 from barstore.lab import fast_bars as F
 
@@ -19,3 +20,12 @@ def test_same_numbers_as_the_adjustment_engine(tmp_path):
         for k in F.FIELDS:
             pd.testing.assert_series_equal(w[k][t].dropna(), want[k], check_names=False)
     assert np.isnan(w["close"].loc[days[4], "B"])
+
+
+def test_a_huge_dividend_counts_only_if_the_price_shows_it():
+    from barstore.lab.fast_bars import factors
+    days, act = np.array(["2024-01-02", "2024-01-03"], dtype=object), [("2024-01-03", "dividend", 8.0)]
+    assert factors(days, np.array([20.0, 12.1]), act, check=True)[0] == pytest.approx(0.6)
+    assert factors(days, np.array([20.0, 19.9]), act, check=True)[0] == 1.0
+    assert factors(days, np.array([20.0, 19.9]), [("2024-01-03", "dividend", 1168.0)], check=True)[0] == 1.0
+    assert factors(days, np.array([20.0, 19.9]), act)[0] == pytest.approx(0.6)          # finished studies repeat as they were

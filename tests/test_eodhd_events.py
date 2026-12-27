@@ -100,3 +100,10 @@ def test_sentiment_flattens_per_ticker_lists():
 def test_api_usage():
     a = _adapter({"apiRequests": 74330, "dailyRateLimit": 100000}, [])
     assert a.api_usage() == (74330, 100000)
+
+
+def test_yesterdays_counter_is_not_todays():
+    from barstore.intraday.budget import used_today
+    j = {"apiRequests": 96074, "apiRequestsDate": "2026-12-26"}
+    assert used_today(j, "2026-12-27") == 0 and used_today(j, "2026-12-26") == 96074
+    assert _adapter({**j, "dailyRateLimit": 100000}, []).api_usage()[1] == 100000

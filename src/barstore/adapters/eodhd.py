@@ -160,8 +160,9 @@ class EODHDAdapter(DataSourceAdapter):
 
     def api_usage(self) -> tuple[int, int]:
         """(API calls used today, daily limit) for this account."""
+        from ..intraday.budget import used_today
         u = self._json("user")
-        return int(u["apiRequests"]), int(u["dailyRateLimit"])
+        return used_today(u), int(u["dailyRateLimit"])
 
     def fetch_metadata(self, symbol: str) -> dict:
         # Fundamentals is a paid tier on EODHD. If the token lacks access (403)

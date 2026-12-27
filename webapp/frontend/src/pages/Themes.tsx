@@ -164,7 +164,8 @@ export default function Themes() {
       {d.stocks && (
         <Card className="p-5">
           <h3 className="text-base font-semibold text-gray-900">Early signs in stocks that doubled</h3>
-          <p className="mt-1 text-xs text-gray-500">{d.stocks.stocks.toLocaleString('en-US')} US stocks, checked every June and December from {d.stocks.from.slice(0, 4)} to {d.stocks.to.slice(0, 4)}, using only what was public that day. "Usual" is every stock that could be judged. {d.stocks.signs.some((s) => s.useful) ? 'Green rows met the bar we set beforehand.' : 'None met the bar we set beforehand: at least 1.5 times the usual chance of doubling in both halves, and a better average return in two thirds of the checks.'}</p>
+          <p className="mt-1 text-xs text-gray-500">{d.stocks.stocks.toLocaleString('en-US')} US stocks, checked every June and December from {d.stocks.from.slice(0, 4)} to {d.stocks.to.slice(0, 4)}, using only what was public that day. "Usual" is every stock that could be judged. The bar we set beforehand: at least 1.5 times the usual chance of doubling in both halves, and a better average return in two thirds of the checks. Green rows met it.</p>
+          <p className="mt-2 text-sm text-gray-800"><b>These signs find stocks that move a lot, not stocks that go up.</b> Losing money, a deep fall, a price that already doubled and a surge in trading each raise the chance of doubling about three times. They raise the chance of halving about as much.{d.stocks.signs.some((s) => s.useful && s.wins! < 0.7) && ' The green row only just met the bar, so treat it as a hint.'} Fast sales growth, alone or with a strong price, did not lead to better returns.</p>
           <Signs rows={d.stocks.signs} />
         </Card>
       )}
