@@ -457,6 +457,11 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
     def market_day(date: str | None = None):
         return market.day(date)
 
+    @app.get("/api/market/window")
+    def market_window(period: str | None = None, start: str | None = None, end: str | None = None):
+        """What drove SPY over a named period (1D ... 1Y, YTD, LY) or between two dates."""
+        return market.window(period, start, end)
+
     @app.get("/api/market/trend")
     def market_trend(months: int = 6):
         return market.trend(months)

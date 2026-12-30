@@ -128,3 +128,35 @@ def test_save_holdings_replaces_same_day_snapshot(svc):
     assert svc.save_holdings(HOLDINGS.head(2), d) == 2
     h = pd.read_parquet(svc._path("spy_holdings"))
     assert len(h) == 2
+
+
+def test_window_parts_add_up_to_the_compounded_return(svc):
+    svc.precompute()
+    w = svc.window("3M")
+    assert w["days"] == 63 and w["date"] == w["dates"][-1] and w["start"] == w["dates"][-63]
+    index = svc._table("index").set_index("date").loc[w["start"]:w["date"]]
+    assert w["spy_ret"] == pytest.approx((1 + index["spy_ret"]).prod() - 1)
+    assert sum(s["contrib"] for s in w["sectors"]) == pytest.approx(w["est_ret"])
+    assert w["residual"] == pytest.approx(w["spy_ret"] - w["est_ret"])
+    stocks = {m["ticker"]: m["contrib"] for m in w["leaders"] + w["laggards"]}
+    assert sum(stocks.values()) == pytest.approx(w["est_ret"])
+    assert all(m["contrib"] > 0 for m in w["leaders"]) and all(m["contrib"] < 0 for m in w["laggards"])
+
+
+def test_window_of_one_day_matches_the_day_view(svc):
+    svc.precompute()
+    d, w = svc.day(), svc.window("1D")
+    assert w["days"] == 1 and w["spy_ret"] == pytest.approx(d["spy_ret"])
+    assert {s["sector"]: s["contrib"] for s in w["sectors"]} == pytest.approx({s["sector"]: s["contrib"] for s in d["sectors"]})
+
+
+def test_window_takes_any_two_dates_and_only_offers_covered_periods(svc):
+    svc.precompute()
+    dates = svc.dates()
+    w = svc.window(start=dates[3], end=dates[9])
+    assert (w["start"], w["date"], w["days"]) == (dates[3], dates[9], 7)
+    assert "1Y" not in w["periods"]                 # six months stored
+    with pytest.raises(BadRequest):
+        svc.window("1Y")
+    with pytest.raises(BadRequest):
+        svc.window(start="1990-01-01", end="1990-02-01")

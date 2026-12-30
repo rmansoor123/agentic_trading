@@ -1787,3 +1787,10 @@ the past year's return changed by more than one point for 17.
 
 **Morning plan.** `/plan`: at most three buys and three shorts, chosen from lists that already existed, by rules in
 `docs/superpowers/specs/2026-12-29-morning-plan-design.md`. No new signal. Its own record starts with the picks of 2026-12-29; judge after 60 sessions.
+
+## 2026-12-29 — What moved SPY, over any period
+
+The Global macro view's "What moved SPY" takes 1 day to 1 year, year to date, last year (once stored) or any two dates (`MarketService.window`, `/api/market/window`).
+Each day's contribution is multiplied by what a dollar in SPY had grown to by the evening before, so the parts add up to the compounded return; a plain sum of days does not.
+Unexplained on December 29: under 0.05 points out to 6 months, -0.88 for the year to date, because weights before the first saved holdings (December 5, 2026) are worked back from that day's members.
+Thirteen months are stored instead of twelve so that a full year and the year to date are always covered.

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 
+import numpy as np
 import pandas as pd
 
 from barstore import market_map as mm
@@ -26,6 +27,7 @@ from service import BadRequest
 _CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config.yaml")
 _BUFFER_DAYS = 10          # extra history so the first window day has a prior close
 _TOP_N = 10
+PERIODS = {"1D": 1, "5D": 5, "10D": 10, "1M": 21, "3M": 63, "6M": 126, "1Y": 252}      # sessions, as on the macro board
 
 
 class MarketService:
@@ -236,6 +238,63 @@ class MarketService:
             "groups": groups,
             "etf_count": sum(1 for t in labels if t in etf_day.index),
         }
+
+    def _period(self, period: str, dates: list[str]) -> tuple[str, str] | None:
+        """(first, last) session of a named period, or None when the stored history does not cover it."""
+        last = dates[-1]
+        if period in PERIODS:
+            n = PERIODS[period]
+            return (dates[-n], last) if len(dates) >= n else None
+        year = int(last[:4]) - (period == "LY")
+        mine = [d for d in dates if d[:4] == str(year)]
+        return (mine[0], mine[-1]) if mine and dates[0] < f"{year}-01-01" else None
+
+    def window(self, period: str | None = None, start: str | None = None, end: str | None = None) -> dict:
+        """What drove SPY over a period, in the shape of `day`. Each day's contribution counts on what a dollar in SPY had
+        grown to by the evening before, so the parts add up to SPY's compounded return (and not to a plain sum of days)."""
+        dates = self.dates()
+        if not dates:
+            raise BadRequest("market map is empty")
+        spans = {p: s for p in (*PERIODS, "YTD", "LY") if (s := self._period(p, dates))}
+        if period:
+            if period not in spans:
+                raise BadRequest(f"no history for {period}")
+            start, end = spans[period]
+        inside = [d for d in dates if (start or dates[0]) <= d <= (end or dates[-1])]
+        if not inside:
+            raise BadRequest("no trading day in that window")
+        first, last = inside[0], inside[-1]
+
+        def part(name: str) -> pd.DataFrame:
+            t = self._table(name)
+            return t[t["date"].between(first, last)]
+        index = part("index").set_index("date").reindex(inside)
+        spy = index["spy_ret"].fillna(0.0)
+        grown = (1 + spy).cumprod()
+        before = grown.shift(1).fillna(1.0)
+        spy_ret, est = float(grown.iloc[-1] - 1), float((index["est_ret"] * before).sum(min_count=1))
+
+        etf = part("etf_returns").pivot(index="date", columns="ticker", values="ret").reindex(inside)
+        etf_ret = ((1 + etf).prod(min_count=1) - 1).where(etf.iloc[0].notna())     # opened inside the window: no return for it
+        sector_etf = self.cfg.get("sector_etfs") or {}
+        sec = part("sectors")
+        sec = (sec["contrib"] * sec["date"].map(before)).groupby(sec["sector"]).sum().sort_values(ascending=False)
+        st = part("stocks")
+        st = st.assign(contrib=st["contrib"] * st["date"].map(before), grew=np.log1p(st["ret"]))
+        st = st.groupby("ticker").agg(weight=("weight", "sum"), contrib=("contrib", "sum"), grew=("grew", "sum")).sort_values("contrib", ascending=False)
+        info = self._holding_info()
+
+        def movers(x: pd.DataFrame) -> list[dict]:
+            return [{"ticker": t, "name": str(info["name"].get(t, "")), "sector": str(info["sector"].get(t, "")), "weight": float(r.weight) / len(inside),
+                     "ret": float(np.expm1(r.grew)), "contrib": float(r.contrib)} for t, r in zip(x.index, x.itertuples())]
+        up, down = st[st["contrib"] > 0], st[st["contrib"] < 0]
+        return {"start": first, "date": last, "days": len(inside), "dates": dates, "periods": list(spans), "spy_ret": spy_ret, "est_ret": _num(est),
+                "residual": None if pd.isna(est) else spy_ret - est, "coverage": _num(index["coverage"].mean()),
+                "sectors": [{"sector": s, "etf": sector_etf.get(s), "contrib": float(v), "etf_ret": _num(etf_ret.get(sector_etf.get(s)))} for s, v in sec.items()],
+                "leaders": movers(up.head(_TOP_N)), "laggards": movers(down.tail(_TOP_N).iloc[::-1]),
+                "top_share": float(up["contrib"].head(_TOP_N).sum()), "up": len(up), "down": len(down),
+                "groups": [{"name": g["name"], "etfs": [{"ticker": t, "label": label, "ret": _num(etf_ret.get(t))} for t, label in g["etfs"].items()]} for g in self._groups()],
+                "etf_count": int(etf_ret.notna().sum())}
 
     def trend(self, months: int = 6) -> dict:
         if months < 1 or months > 24:

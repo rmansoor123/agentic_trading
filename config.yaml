@@ -280,7 +280,7 @@ leads:
 # by price between snapshots — see src/barstore/market_map.py.
 market_map:
   benchmark: SPY
-  history_months: 12         # drifted weights degrade across index reconstitutions
+  history_months: 13         # drifted weights degrade across index reconstitutions
   heatmap_days: 30
   # vendor holdings codes that lag a ticker change -> the ticker we store
   holdings_aliases: {MMC: MRSH, FI: FISV, BK: BNY, CHK: EXE}

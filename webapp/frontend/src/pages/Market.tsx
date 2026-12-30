@@ -113,7 +113,7 @@ function MoversTable({ title, rows }: { title: string; rows: MarketMover[] }) {
   )
 }
 
-function EtfGroups({ day }: { day: MarketDay }) {
+function EtfGroups({ day, scale }: { day: MarketDay; scale: number }) {
   return (
     <div className="space-y-4">
       {day.groups.map((g) => (
@@ -121,7 +121,7 @@ function EtfGroups({ day }: { day: MarketDay }) {
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">{g.name}</div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {g.etfs.map((e) => {
-              const c = diverging(e.ret, 0.03)
+              const c = diverging(e.ret, scale)
               return (
                 <div key={e.ticker} className="rounded-lg px-3 py-2" style={{ background: c.bg, color: c.fg }}
                      title={`${e.ticker} · ${e.label}`}>
@@ -140,63 +140,80 @@ function EtfGroups({ day }: { day: MarketDay }) {
   )
 }
 
+const PERIOD_LABELS: Record<string, string> = { '1D': '1 day', '5D': '5 days', '10D': '10 days', '1M': '1 month', '3M': '3 months', '6M': '6 months', YTD: 'YTD', '1Y': '1 year' }
+const ORDER = ['1D', '5D', '10D', '1M', '3M', '6M', 'YTD', '1Y', 'LY']
+const longDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+
 function DayView() {
-  const [date, setDate] = useState<string | undefined>(undefined)
-  const { data: day, loading, error } = useAsync(() => api.marketDay(date), [date])
+  const [pick, setPick] = useState<{ period?: string; start?: string; end?: string }>({ period: '1D' })
+  const { data: day, loading, error } = useAsync(() => api.marketWindow(pick), [pick.period, pick.start, pick.end])
 
-  if (error) return <ErrorBanner message={error} />
-  if (!day) return loading ? <Spinner /> : null
+  if (!day) return error ? <ErrorBanner message={error} /> : loading ? <Spinner /> : null
 
-  const i = day.dates.indexOf(day.date)
+  const i = day.dates.indexOf(day.date), one = day.days === 1, oldest = day.dates[0], newest = day.dates[day.dates.length - 1]
   const rsp = day.groups.flatMap((g) => g.etfs).find((e) => e.ticker === 'RSP')
   const sumSectors = day.sectors.reduce((a, s) => a + s.contrib, 0)
+  const when = one ? longDay(day.date) : `${longDay(day.start)} to ${longDay(day.date)}`
+  const go = (n: number) => setPick({ start: day.dates[n], end: day.dates[n] })
+  const range = (start: string, end: string) => { if (start && end) setPick(start <= end ? { start, end } : { start: end, end: start }) }
+  const field = 'rounded-md border border-gray-200 bg-white px-2 py-1 text-sm text-gray-700'
 
   return (
-    <section className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
+    <section id="spy" className="scroll-mt-6 space-y-5">
+      <div className="space-y-3">
         <h2 className="text-lg font-semibold text-gray-900">What moved SPY</h2>
-        <div className="ml-auto flex items-center gap-2">
-          <button className="rounded-md border border-gray-200 bg-white px-2.5 py-1 text-sm text-gray-600 disabled:opacity-40"
-                  disabled={i <= 0} onClick={() => setDate(day.dates[i - 1])}>← Prev</button>
-          <select className="rounded-md border border-gray-200 bg-white px-2 py-1 text-sm"
-                  value={day.date} onChange={(e) => setDate(e.target.value)}>
-            {[...day.dates].reverse().map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-          <button className="rounded-md border border-gray-200 bg-white px-2.5 py-1 text-sm text-gray-600 disabled:opacity-40"
-                  disabled={i >= day.dates.length - 1} onClick={() => setDate(day.dates[i + 1])}>Next →</button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex flex-wrap rounded-lg border border-gray-200 bg-white p-0.5" role="group" aria-label="Period">
+            {ORDER.filter((p) => day.periods.includes(p)).map((p) => (
+              <button key={p} type="button" aria-pressed={pick.period === p} onClick={() => setPick({ period: p })}
+                      className={`rounded-md px-3 py-1 text-sm ${pick.period === p ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>
+                {PERIOD_LABELS[p] ?? String(Number(newest.slice(0, 4)) - 1)}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2 text-sm text-gray-600">
+            <label className="flex items-center gap-1.5">From <input type="date" className={field} min={oldest} max={newest} value={day.start} onChange={(e) => range(e.target.value, day.date)} /></label>
+            <label className="flex items-center gap-1.5">to <input type="date" className={field} min={oldest} max={newest} value={day.date} onChange={(e) => range(day.start, e.target.value)} /></label>
+          </div>
+          {one && (
+            <div className="flex items-center gap-2">
+              <button type="button" className={`${field} disabled:opacity-40`} disabled={i <= 0} onClick={() => go(i - 1)}>← Day before</button>
+              <button type="button" className={`${field} disabled:opacity-40`} disabled={i >= day.dates.length - 1} onClick={() => go(i + 1)}>Day after →</button>
+            </div>
+          )}
         </div>
+        {error && <ErrorBanner message={error} />}
       </div>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="SPY" value={ret(day.spy_ret)} tone={(day.spy_ret ?? 0) >= 0 ? 'good' : 'bad'}
-              sub={new Date(day.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })} />
+        <Stat label="SPY" value={ret(day.spy_ret)} tone={(day.spy_ret ?? 0) >= 0 ? 'good' : 'bad'} sub={when} />
         <Stat label="Equal-weight (RSP)" value={ret(rsp?.ret)}
               sub={rsp?.ret != null && day.spy_ret != null
                 ? (rsp.ret > day.spy_ret ? 'Broad market beat the giants' : 'Giants beat the broad market')
                 : undefined} />
+        <Stat label="Top 10 stocks added" value={pts(day.top_share)} sub={`${day.up} stocks helped, ${day.down} hurt`} />
         <Stat label="Explained by sectors" value={pts(day.sectors.length ? sumSectors : null)}
               sub={day.residual != null ? `unexplained ${pts(day.residual)}` : 'no holdings snapshot'} />
-        <Stat label="Holdings priced" value={day.coverage != null ? `${(day.coverage * 100).toFixed(1)}%` : '—'}
-              sub="of SPY's weight" />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-5">
-        <Card className="p-5 lg:col-span-3">
+      <div className="space-y-4">
+        <Card className="p-5">
           <div className="mb-1 text-sm font-semibold text-gray-900">Contribution by sector</div>
           <div className="mb-3 text-xs text-gray-500">
-            Percentage points of SPY's return — sector weight × sector return. They add up to SPY's move.
+            Percentage points of SPY's return, dividends included.{one ? '' : ' Daily contributions, compounded, so they add up to the whole move, apart from the unexplained part above.'}
           </div>
           {day.sectors.length ? <SectorBars day={day} /> : <Empty message="No SPY holdings snapshot yet" />}
         </Card>
-        <div className="space-y-4 lg:col-span-2">
+        <div className="grid items-start gap-4 lg:grid-cols-2">
           <MoversTable title="Pushed SPY up" rows={day.leaders} />
           <MoversTable title="Pulled SPY down" rows={day.laggards} />
         </div>
       </div>
+      {day.start < '2026-12-05' && <p className="text-xs text-gray-500">Weights before December 5, 2026 are estimated from the index's members on that day, so stocks that left the index earlier are missing. Weight is the average over the period.</p>}
 
       <Card className="p-5">
-        <div className="mb-3 text-sm font-semibold text-gray-900">ETF returns · {day.date}</div>
-        <EtfGroups day={day} />
+        <div className="mb-3 text-sm font-semibold text-gray-900">ETF returns, {when}</div>
+        <EtfGroups day={day} scale={one ? 0.03 : Math.max(0.03, 0.03 * Math.sqrt(day.days))} />
       </Card>
     </section>
   )
@@ -423,6 +440,7 @@ export default function Market() {
     <div className="space-y-10">
       <PageHeader title="Global macro view"
                   subtitle="The market's mood, currencies, countries, oil, then what drove the S&P 500. Ready before the open." />
+      <p className="-mt-6 text-sm"><a href="#spy" className="font-medium text-indigo-600 hover:underline">Go to what moved SPY</a></p>
       <MacroPanel />
       <DayView />
       <TrendView />
