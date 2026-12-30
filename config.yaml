@@ -284,7 +284,6 @@ market_map:
   indexes: {SPY: S&P 500, QQQ: Nasdaq 100, ONEQ: Nasdaq Composite, OEF: S&P 100, DIA: Dow 30, MDY: S&P MidCap 400, IWM: Russell 2000}
   min_holdings: {SPY: 400, QQQ: 90, ONEQ: 800, OEF: 90, DIA: 29, MDY: 350, IWM: 1700}
   history_months: 25         # two years for the persistence view; drifted weights degrade across index reconstitutions
-  heatmap_days: 30
   # vendor holdings codes that lag a ticker change -> the ticker we store
   holdings_aliases: {MMC: MRSH, FI: FISV, BK: BNY, CHK: EXE, HONAV: HONA, CCE: CCEP, YNDX: NBIS, TLNE: TLN, TPX: SGI, CNHI: CNH, YZ8: PR,
                      AAYA: NLY, CZN: CR, SPW0: SPXC, FF60: FCFS, PNM: TXNM, LANC: MZTI, LOGN: LOGI, RY4D: RYAAY, 2VZ: DRS, BGNE: ONC,

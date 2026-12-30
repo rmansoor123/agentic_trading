@@ -11,7 +11,7 @@ Precomputes, nightly, from stored bars and SPY holdings snapshots:
 The other index funds (config `market_map.indexes`: Nasdaq 100, Russell 2000 ...) get the same four tables with the
 fund's name in front, e.g. qqq_holdings.parquet and qqq_stocks.parquet.
 
-It serves day / window / trend / heatmap views from those tables. The attribution math
+It serves day / window / trend / ETF views from those tables. The attribution math
 lives in `barstore.market_map`.
 """
 from __future__ import annotations
@@ -38,6 +38,9 @@ _TOP_PERF = 30          # best and worst performers
 _MAX_GAP = 5            # sessions without a trade before a holding counts as unpriced
 PERIODS = {"1D": 1, "5D": 5, "10D": 10, "1M": 21, "3M": 63, "6M": 126, "1Y": 252}      # sessions, as on the macro board
 LASTING = {"1D": 1, "3D": 3, "5D": 5, "10D": 10, "3W": 15, "1M": 21, "2M": 42, "3M": 63, "6M": 126, "YTD": 0, "1Y": 252, "2Y": 504}      # windows of the drivers view
+
+ETF_PERIODS = {"5D": 5, "10D": 10, "20D": 20, "30D": 30, "2M": 42, "3M": 63, "6M": 126, "1Y": 252, "2Y": 504}
+DAILY_MAX = 30          # the page shows single days up to here, a summary beyond
 
 
 class MarketService:
@@ -461,21 +464,44 @@ class MarketService:
                 "series": series, "monthly": monthly, "totals": totals,
                 "spy_total": float(cum_spy.iloc[-1]) if len(cum_spy) else None}
 
-    def heatmap(self, days: int | None = None) -> dict:
-        days = days or int(self.cfg.get("heatmap_days", 30))
-        if days < 1 or days > 260:
-            raise BadRequest("days must be between 1 and 260")
+    def etfs(self, period: str = "10D", start: str | None = None, end: str | None = None) -> dict:
+        """Every ETF over the last sessions of ETF_PERIODS or between two dates: a summary, and the daily returns when there are DAILY_MAX days or fewer."""
         etf = self._table("etf_returns")
-        dates = sorted(etf["date"].unique())[-days:]
-        wide = etf[etf["date"].isin(dates)].pivot(index="ticker", columns="date", values="ret") \
-            .reindex(columns=dates)
+        dates = sorted(etf["date"].unique())
+        if not dates:
+            raise BadRequest("no ETF returns stored yet")
+        spans = {**ETF_PERIODS, "YTD": sum(d[:4] == dates[-1][:4] for d in dates)}
+        if start or end:
+            period, inside = None, [d for d in dates if (start or dates[0]) <= d <= (end or dates[-1])]
+        elif period in spans:
+            inside = dates[-spans[period]:]
+        else:
+            raise BadRequest(f"no such period: {period}")
+        if not inside:
+            raise BadRequest("no trading day in that window")
+        wide = etf[etf["date"].isin(inside)].pivot(index="date", columns="ticker", values="ret").reindex(inside)
+        daily = len(inside) <= DAILY_MAX
+        base = _etf_summary(wide["SPY"]) if "SPY" in wide else None
         rows = []
         for g in self._groups():
             for t, label in g["etfs"].items():
-                vals = wide.loc[t].tolist() if t in wide.index else [None] * len(dates)
-                rows.append({"ticker": t, "label": label, "group": g["name"],
-                             "rets": [_num(v) for v in vals]})
-        return {"dates": dates, "rows": rows}
+                r = wide[t] if t in wide else pd.Series(np.nan, index=inside)
+                x = _etf_summary(r)
+                rows.append({"ticker": t, "label": label, "group": g["name"], "rets": [_num(v) for v in r] if daily else [], "summary": x and {**x, "vs_spy": x["ret"] - base["ret"] if base else None}})
+        return {"period": period, "days": len(inside), "daily": daily, "dates": inside if daily else [], "start": inside[0], "end": inside[-1], "oldest": dates[0], "newest": dates[-1], "rows": rows}
+
+
+def _etf_summary(r: pd.Series) -> dict | None:
+    """One fund's window in a few numbers; None when it did not trade from the first day. `fall`: the largest drop from a high to a later low.
+    `from_high`: the last close against the window's highest close."""
+    if r.empty or pd.isna(r.iloc[0]):
+        return None
+    r = r.fillna(0.0)
+    level = np.concatenate([[1.0], (1 + r).cumprod().to_numpy()])
+    top = np.maximum.accumulate(level)
+    keep = np.unique(np.linspace(0, len(level) - 1, min(len(level), 60)).round().astype(int))
+    return {"ret": float(level[-1] - 1), "month": float(level[-1] / level[-22] - 1) if len(level) >= 22 else None, "up": int((r > 0).sum()), "down": int((r < 0).sum()),
+            "fall": float((level / top - 1).min()), "from_high": float(level[-1] / top[-1] - 1), "line": [round(float(v), 4) for v in level[keep]]}
 
 
 def _drifted(day: pd.DataFrame) -> pd.Series:

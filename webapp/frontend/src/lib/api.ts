@@ -850,10 +850,9 @@ export interface MarketTrend {
   totals: Record<string, number>
   spy_total: number | null
 }
-export interface MarketHeatmap {
-  dates: string[]
-  rows: { ticker: string; label: string; group: string; rets: (number | null)[] }[]
-}
+export interface EtfSummary { ret: number; vs_spy: number | null; month: number | null; up: number; down: number; fall: number; from_high: number; line: number[] }
+export interface MarketEtf { ticker: string; label: string; group: string; rets: (number | null)[]; summary: EtfSummary | null }
+export interface MarketEtfs { period: string | null; days: number; daily: boolean; dates: string[]; start: string; end: string; oldest: string; newest: string; rows: MarketEtf[] }
 
 // ---- idea book (/ideas) ------------------------------------------------------
 export interface IdeaBucket { name: string; sort_order: number; active: boolean }
@@ -957,7 +956,7 @@ export const api = {
   marketWindow: (p: { fund: string; period?: string; start?: string; end?: string }) => get<MarketWindow>('/market/window' + qs(p)),
   marketDrivers: (p: { fund: string; period?: string; start?: string; end?: string }) => get<MarketDrivers>('/market/drivers' + qs(p)),
   marketTrend: (months: number, fund: string) => get<MarketTrend>('/market/trend' + qs({ months, fund })),
-  marketHeatmap: (days: number) => get<MarketHeatmap>('/market/heatmap' + qs({ days })),
+  marketEtfs: (p: { period?: string; start?: string; end?: string }) => get<MarketEtfs>('/market/etfs' + qs(p)),
   ideaBuckets: () => get<IdeaBucket[]>('/ideas/buckets'),
   addIdeaBucket: (name: string) => post<IdeaBucket>('/ideas/buckets', { name }),
   ideas: (p: { bucket?: string; direction?: string } = {}) => get<Idea[]>('/ideas' + qs(p)),

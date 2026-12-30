@@ -17,7 +17,8 @@ def test_market_endpoints(tmp_path):
     assert day.status_code == 200 and day.json()["date"]
     assert c.get("/api/market/day", params={"date": day.json()["date"]}).status_code == 200
     assert c.get("/api/market/trend", params={"months": 3}).status_code == 200
-    assert c.get("/api/market/heatmap", params={"days": 10}).status_code == 200
+    r = c.get("/api/market/etfs", params={"period": "5D"})      # the demo store has no ETF prices
+    assert r.status_code == 422 and r.json()["detail"] == "no ETF returns stored yet"
 
 
 def test_market_bad_input_is_422(tmp_path):

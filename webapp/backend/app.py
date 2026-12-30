@@ -500,9 +500,10 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
     def market_trend(months: int = 6, fund: str = "SPY"):
         return market.trend(months, fund)
 
-    @app.get("/api/market/heatmap")
-    def market_heatmap(days: int | None = None):
-        return market.heatmap(days)
+    @app.get("/api/market/etfs")
+    def market_etfs(period: str = "10D", start: str | None = None, end: str | None = None):
+        """ETF returns: single days for short windows, a summary for all."""
+        return market.etfs(period, start, end)
 
     # ---- idea book: the user's own trade ideas ------------------------------
     @app.get("/api/ideas/buckets")

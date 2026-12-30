@@ -1835,3 +1835,5 @@ and four pairs, at most every ten minutes (19 calls). The dollar index is worked
 Every ticker states the rule it met and the reason found. News movers takes the Trending page's reason where that page found one for the same session.
 Later the same day: "Level" became "Last close" with a live "Price now" beside it (the user read yesterday's 9.06 for UNG as the current price), and the
 ETF heatmap of coloured squares became a table of numbers, newest day first, with a total ("hard to read, just give the returns in numbers").
+The ETF returns table also takes 2, 3 and 6 months, YTD, 1 and 2 years, and two dates (`MarketService.etfs`). Over 30 trading days it is a summary
+instead of single days: return, against SPY, last month, days up, biggest fall, distance from the high, and a price line.

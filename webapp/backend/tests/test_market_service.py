@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 
@@ -7,13 +8,12 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from demo_data import generate_demo_store     # noqa: E402
-from market_service import MarketService       # noqa: E402
+from market_service import MarketService, _etf_summary       # noqa: E402
 from service import BadRequest                  # noqa: E402
 
 # demo tickers stand in for ETFs — the demo store has no ETF bars
 CFG = {
     "history_months": 6,
-    "heatmap_days": 5,
     "holdings_aliases": {"OLDX": "XOM"},
     "sector_etfs": {"Technology": "AAPL", "Energy": "XOM"},
     "groups": [
@@ -99,13 +99,27 @@ def test_trend_window_bounds(svc):
         svc.trend(months=0)
 
 
-def test_heatmap_has_one_row_per_configured_etf(svc):
+def test_etfs_show_single_days_for_short_periods_and_a_summary_for_all(svc, monkeypatch):
     svc.precompute()
-    h = svc.heatmap()
-    assert len(h["dates"]) == 5
-    assert [r["ticker"] for r in h["rows"]] == ["MSFT", "AAPL", "XOM", "NOPE"]
-    assert all(len(r["rets"]) == 5 for r in h["rows"])
-    assert h["rows"][3]["rets"] == [None] * 5
+    h = svc.etfs("5D")
+    assert h["daily"] and len(h["dates"]) == 5 and [r["ticker"] for r in h["rows"]] == ["MSFT", "AAPL", "XOM", "NOPE"]
+    assert h["rows"][3]["rets"] == [None] * 5 and h["rows"][3]["summary"] is None
+    r = h["rows"][0]
+    assert r["summary"]["ret"] == pytest.approx(math.prod(1 + x for x in r["rets"]) - 1) and r["summary"]["month"] is None
+    monkeypatch.setattr("market_service.DAILY_MAX", 4)
+    long = svc.etfs("5D")
+    assert not long["daily"] and long["dates"] == [] and long["rows"][0]["rets"] == [] and long["rows"][0]["summary"] == r["summary"]
+    assert svc.etfs(start=h["dates"][1], end=h["dates"][3])["days"] == 3
+    for bad in ({"period": "9Y"}, {"start": "1999-01-01", "end": "1999-01-02"}):
+        with pytest.raises(BadRequest):
+            svc.etfs(**bad)
+
+
+def test_etf_summary_reads_the_path():
+    x = _etf_summary(pd.Series([0.10, -0.20, 0.0, 0.05]))
+    assert x["ret"] == pytest.approx(1.1 * 0.8 * 1.05 - 1) and (x["up"], x["down"]) == (2, 1)
+    assert x["fall"] == pytest.approx(-0.20) and x["from_high"] == pytest.approx(0.8 * 1.05 - 1) and x["line"][0] == 1.0
+    assert _etf_summary(pd.Series([None, 0.1])) is None
 
 
 def test_precompute_without_holdings_still_serves_etf_returns(tmp_path):
@@ -114,7 +128,7 @@ def test_precompute_without_holdings_still_serves_etf_returns(tmp_path):
     assert s.precompute()["holdings"] == 0
     d = s.day()
     assert d["sectors"] == [] and d["leaders"] == [] and d["spy_ret"] is not None
-    assert len(s.heatmap()["rows"]) == 4
+    assert len(s.etfs("5D")["rows"]) == 4
 
 
 def test_views_before_precompute_raise_bad_request(tmp_path):
