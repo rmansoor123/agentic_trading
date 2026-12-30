@@ -62,7 +62,7 @@ def outcome_inputs(store: BarStore, journal: pd.DataFrame
         if raw.empty:
             continue
         a = acts.get(t, none)
-        by_ticker[t] = adjust_bars(raw, a, end).reset_index(drop=True)
+        by_ticker[t] = adjust_bars(raw, store.actions_as_traded(t), end).reset_index(drop=True)
         trade_by_ticker[t] = adjust_bars(raw, a[a["type"] == "split"], end).reset_index(drop=True)
     splits = ca[(ca["type"] == "split") & ca["ticker"].isin(by_ticker)]
     return rebase_levels(journal, splits, end=end), by_ticker, trade_by_ticker

@@ -221,3 +221,18 @@ def test_old_splits_cost_no_calls(tmp_path):
     vendor = _SplitHistory({})
     assert update_daily.repair_split_bars(_split_store(tmp_path, 315), vendor, "2026-12-24") == []
     assert vendor.fetched == []
+
+
+def test_dividends_are_downloaded_again_after_a_split(tmp_path):
+    from barstore.store.barstore import BarStore
+    s = BarStore(str(tmp_path))
+    rows = [("A", "2026-06-01", "dividend", 0.5), ("A", "2026-12-20", "split", 2.0), ("B", "2026-06-01", "dividend", 0.5), ("B", "2026-10-01", "split", 2.0)]
+    s.write_corporate_actions(pd.DataFrame(rows, columns=["ticker", "ex_date", "type", "value"]))
+
+    class Vendor:
+        def fetch_corporate_actions(self, t):
+            assert t == "A"                          # B split too long ago
+            return pd.DataFrame([("2026-06-01", "dividend", 0.25), ("2026-12-20", "split", 9.0)], columns=["ex_date", "type", "value"])
+    assert update_daily.restate_dividends(s, Vendor(), "2026-12-29") == ["A"]
+    x = s._read_table("corporate_actions").set_index(["ticker", "type"])["value"]
+    assert (x["A", "dividend"], x["A", "split"], x["B", "dividend"], len(x)) == (0.25, 2.0, 0.5, 4)

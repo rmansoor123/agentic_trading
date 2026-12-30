@@ -248,6 +248,33 @@ _SPLIT_LOOKBACK = 10            # calendar days: the vendor corrects these withi
 _PRICE_COLUMNS = ["open", "high", "low", "close", "volume"]
 
 
+def restate_dividends(store, adapter, end: str, *, days: int = _SPLIT_LOOKBACK) -> list[str]:
+    """Download again every dividend of a stock that split in the last `days` days. The vendor restates past dividends in the new
+    shares, and splits.dividends_as_traded relies on all of them being stated that way. Two calls a stock."""
+    actions = store._read_table("corporate_actions")
+    since = (pd.Timestamp(end) - pd.Timedelta(days=days)).strftime("%Y-%m-%d")
+    split = set(actions[(actions["type"] == "split") & actions["ex_date"].between(since, end)]["ticker"])
+    paid = actions["type"].eq("dividend") & actions["ticker"].isin(split)
+    new = []
+    for t in sorted(set(actions[paid]["ticker"])):
+        try:
+            got = adapter.fetch_corporate_actions(t)
+        except Exception as e:                       # noqa: BLE001 — the stored ones stay
+            log.warning("dividends of %s failed: %s", t, type(e).__name__)
+            continue
+        got = got[got["type"] == "dividend"]
+        if len(got):
+            new.append(got.assign(ticker=t))
+    if not new:
+        return []
+    new = pd.concat(new, ignore_index=True).drop_duplicates(["ticker", "ex_date"], keep="last")
+    done = sorted(set(new["ticker"]))
+    keep = actions[~(paid & actions["ticker"].isin(done))]
+    store.write_corporate_actions(pd.concat([keep, new[schema.CORPORATE_ACTIONS_COLUMNS]], ignore_index=True))
+    log.info("dividends restated after a split: %s", ", ".join(done))
+    return done
+
+
 def _unexplained(bars: pd.DataFrame, splits: pd.DataFrame) -> float:
     """Total size of the big one-day moves (log, beyond 35%) that recorded splits do not explain."""
     x = bars[bars["close"] > 0].sort_values("date")
@@ -333,6 +360,10 @@ def main() -> int:
         repair_split_bars(store, adapter, end)
     except Exception as e:                           # noqa: BLE001 — a check, never fails the update
         log.warning("split check failed: %s", type(e).__name__)
+    try:
+        restate_dividends(store, adapter, end)
+    except Exception as e:                           # noqa: BLE001
+        log.warning("dividend restatement failed: %s", type(e).__name__)
     log.info("DONE. %d tickers updated to %s", updated, end)
     return 0
 

@@ -5,6 +5,9 @@ import { api } from '../lib/api'
 interface Item { to: string; label: string; icon: string; end?: boolean }
 // the user's own order of work: the world, the industries, the stocks in play, the trades
 const NAV: { title: string; items: Item[]; note?: string }[] = [
+  { title: 'Start here', items: [
+    { to: '/plan', label: 'Morning plan', icon: '➤' },
+  ] },
   { title: '1. Global macro', items: [
     { to: '/market', label: 'Global macro view', icon: '◍' },
   ] },

@@ -4,6 +4,9 @@
 # PIPELINE_FAILED=1 when a step the leads or the ledger depend on fails, so the evening
 # run does not mark itself done and the 6 AM run rebuilds.
 PIPELINE_FAILED=
+# market value and price ratios of every company at tonight's close
+.venv/bin/python scripts/refresh_company_values.py >> "$LOG" 2>&1 \
+  || echo "WARNING: company values not updated (the previous ones stay)" >> "$LOG"
 .venv/bin/python scripts/refresh_report.py       >> "$LOG" 2>&1
 .venv/bin/python scripts/precompute_indicators.py >> "$LOG" 2>&1 || PIPELINE_FAILED=1
 # /market page: ETF returns + SPY attribution by sector and stock
@@ -68,6 +71,9 @@ fi
 # big moves of the last session, the news behind them and what moves like them did next
 .venv/bin/python scripts/precompute_movers.py  >> "$LOG" 2>&1 \
   || echo "WARNING: news movers failed (page keeps the previous one)" >> "$LOG"
+# the morning plan: at most three buys and three shorts from the lists above, written down before they trade
+.venv/bin/python scripts/precompute_plan.py  >> "$LOG" 2>&1 \
+  || echo "WARNING: morning plan failed (page keeps the previous one)" >> "$LOG"
 # coverage guardrail: alert (non-fatal) if the store falls behind the authoritative
 # symbol list, so a gap like the RBLX/SNOW miss can never sit silent again.
 # threshold 300 reflects ~227 closed-end funds/preferreds in the CEF/preferred tail

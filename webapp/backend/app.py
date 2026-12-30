@@ -332,6 +332,30 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         with open(path) as f:
             return {"available": True, **json.load(f)}
 
+    @app.get("/api/plan")
+    def morning_plan():
+        """The morning plan (scripts/precompute_plan.py) under one line each on the macro view, the industries and the themes."""
+        def load(name):
+            try:
+                with open(os.path.join(data_dir, name)) as f:
+                    return json.load(f)
+            except (OSError, ValueError):
+                return {}
+        d = load("plan.json")
+        if not d:
+            return {"available": False}
+        m, themes = load("morning.json"), load("themes.json").get("now") or []
+        macro, ind = m.get("macro") or {}, [x for x in (m.get("industries") or {}).get("industries") or [] if x.get("rank") is not None]
+        ind = sorted(ind, key=lambda x: -x["rank"])
+        def short(x):
+            return {"name": x["name"], "move": x["moves"].get("6M")}
+        up = sorted((x for x in themes if x.get("above200") and x.get("m3") is not None), key=lambda x: -x["m3"])[:3]
+        b = load("briefing.json")
+        events = [e for e in (b.get("economy") or {}).get("week", []) + (b.get("economy") or {}).get("today", []) if e.get("et_date") == d["trade_date"] and e.get("importance") in ("high", "medium")]
+        return {"available": True, **d, "macro": {k: macro.get(k) for k in ("score", "label", "stance", "week_ago", "generated_at")} if macro else None,
+                "industries": {"strong": [short(x) for x in ind[:3]], "weak": [short(x) for x in ind[::-1][:3]]},
+                "themes": [{"name": x["theme"], "move": x["m3"]} for x in up], "economy": sorted(events, key=lambda e: e["et_time"])}
+
     @app.get("/api/jobs")
     def scheduled_jobs():
         """Whether every scheduled job did its latest run."""

@@ -39,15 +39,26 @@ def merge(path: str, new: pd.DataFrame) -> pd.DataFrame:
     return new
 
 
-def run(data_dir: str, adapter, days: int = 5, reserve: int = 8000, today: dt.date | None = None, sleep=time.sleep, names: list[str] | None = None) -> int:
+def listed(data_dir: str) -> list[str]:
+    """Every common stock that still trades, biggest traders first."""
+    s = pd.read_parquet(os.path.join(data_dir, "securities.parquet"), columns=["ticker", "type"])
+    b = pd.read_parquet(os.path.join(data_dir, "bars.parquet"), columns=["ticker", "date", "close", "volume"], filters=[("date", ">=", screens._back(data_dir, 30))])
+    b = b[b["ticker"].isin(set(s[s["type"] == "common"]["ticker"]))]
+    return list((b["close"] * b["volume"]).groupby(b["ticker"]).mean().sort_values(ascending=False).index)
+
+
+def run(data_dir: str, adapter, days: int = 5, reserve: int = 8000, today: dt.date | None = None, sleep=time.sleep, names: list[str] | None = None, everyone: bool = False) -> int:
     today = today or dt.date.today()
     folder = os.path.join(data_dir, "fundamentals")
     os.makedirs(folder, exist_ok=True)
     fpath, qpath = os.path.join(folder, "facts.parquet"), os.path.join(folder, "quarters.parquet")
     want = names or screens.universe(data_dir)
+    if everyone:                                     # the rest of the listed companies after them, as far as the allowance goes
+        first = set(want)
+        want = [*want, *(t for t in listed(data_dir) if t not in first)]
     when = pd.read_parquet(fpath, columns=["ticker", "fetched"]).set_index("ticker")["fetched"].to_dict() if os.path.exists(fpath) else {}
     fresh = (today - dt.timedelta(days=days)).isoformat()
-    todo = sorted((t for t in want if when.get(t, "") < fresh), key=lambda t: when.get(t, ""))
+    todo = sorted((t for t in want if when.get(t, "") < fresh), key=lambda t: (t not in first, when.get(t, "")) if everyone else when.get(t, ""))
     used, limit = adapter.api_usage()
     room = max(0, (limit - used - reserve) // COST)
     log.info("%d stocks, %d due, room for %d (%d of %d calls used)", len(want), len(todo), room, used, limit)
@@ -87,11 +98,12 @@ def main() -> int:
     ap.add_argument("--days", type=int, default=5)
     ap.add_argument("--reserve", type=int, default=8000)
     ap.add_argument("--names", help="a text file of tickers to fetch instead of the stocks the screens cover")
+    ap.add_argument("--everyone", action="store_true", help="after those stocks, every other listed company")
     a = ap.parse_args()
     names = open(a.names).read().split() if a.names else None
     logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    run(os.environ.get("BARSTORE_DATA_DIR", os.path.join(root, "data")), EODHDAdapter(os.environ["EODHD_API_TOKEN"]), a.days, a.reserve, names=names)
+    run(os.environ.get("BARSTORE_DATA_DIR", os.path.join(root, "data")), EODHDAdapter(os.environ["EODHD_API_TOKEN"]), a.days, a.reserve, names=names, everyone=a.everyone)
     return 0
 
 

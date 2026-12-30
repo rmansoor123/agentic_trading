@@ -1771,3 +1771,19 @@ RK-LRG trails SPMO since October 2015 (17.1% a year) by 2.8 to 4.5 points. Close
 `/portfolio` (`barstore.rk.portfolio`, `scripts/precompute_portfolio.py`, nightly): the nine RK indices against SPY, MDY and IWM, year by year, holdings, sectors, and the lowest-scoring stocks as the short side. The user asked for it knowing none passed; the page says so.
 - Three versions of each are followed live from the close of 2026-12-24: four-part score, momentum only, lowest scores. Past months in `data/rk/live.parquet` are never rewritten (backed up nightly).
 - Stocks are chosen at each month's last close by `run_rk_bands.Chooser`, the test's own code. Checked: choosing November 30 again gives all 27 lists and weights of the full run exactly.
+
+## 2026-12-29 — Company values were months old; dividends in mixed shares; the morning plan
+
+**Company values.** `ingest_fundamentals.py` downloaded each company's market value and ratios once (mostly August and September) and never again.
+Of 3,509 companies compared, 1,654 were more than 10% out and 589 more than 25%. `fetch_fundamentals.py` now keeps the vendor's total value and ratios with
+their date, and `refresh_company_values.py` moves them by the price every night, first in the pipeline (`barstore.company_values`). The vendor's total is
+used, not shares x price, because it holds every share class (Alphabet, Dell). The weekly job now covers every listed company as far as the allowance goes; funds keep
+the old job. In a full rehearsal the health check stayed ok and that night's one list, bigger shorts, dip buys and Daily Book did not change.
+
+**Dividends.** `BarStore.history` now sets each dividend against the price in the shares of its day (`splits.true_actions`) and ignores impossible ones.
+Doing only that would have been wrong for stocks that split after the first download: the vendor restates old dividends at a split and ours stayed as they were
+(60 names, among them APH, CTVA, SOXX, AVB). `update_daily.restate_dividends` downloads them again after a split. Of 125 liquid names with a dividend and a recent split,
+the past year's return changed by more than one point for 17.
+
+**Morning plan.** `/plan`: at most three buys and three shorts, chosen from lists that already existed, by rules in
+`docs/superpowers/specs/2026-12-29-morning-plan-design.md`. No new signal. Its own record starts with the picks of 2026-12-29; judge after 60 sessions.

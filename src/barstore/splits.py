@@ -56,3 +56,22 @@ def dividends_as_traded(actions: pd.DataFrame) -> pd.DataFrame:
             for ex, v in zip(g["ex_date"], g["value"]):
                 a.loc[mine & (a["ex_date"] < ex), "value"] *= v
     return a
+
+
+BIG = 0.25
+
+
+def true_actions(bars: pd.DataFrame, actions: pd.DataFrame) -> pd.DataFrame:
+    """One stock's actions, ready to set against its as-traded `bars`: dividends in the shares of their day, without the impossible
+    ones (over a quarter of the price while the price did not fall by half of it: another currency's or another company's record)."""
+    if actions.empty or not actions["type"].eq("dividend").any():
+        return actions
+    a = dividends_as_traded(actions) if actions["type"].eq("split").any() else actions.assign(ex_date=actions["ex_date"].astype(str), value=actions["value"].astype(float))
+    b = bars.sort_values("date")
+    dates, closes = b["date"].astype(str).to_numpy(dtype=object), b["close"].to_numpy(float)
+    at = np.searchsorted(dates, a["ex_date"].to_numpy(dtype=object))
+    keep = np.ones(len(a), dtype=bool)
+    for k, (i, kind, value) in enumerate(zip(at, a["type"], a["value"])):
+        if kind == "dividend" and i > 0 and value > BIG * closes[i - 1]:
+            keep[k] = value < closes[i - 1] and i < len(dates) and closes[i] <= closes[i - 1] - value / 2
+    return a[keep]

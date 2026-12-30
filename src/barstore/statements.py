@@ -6,8 +6,9 @@ import math
 
 FACTS = {"Highlights": {"eps": "EarningsShare", "eps_this_year": "EPSEstimateCurrentYear", "eps_next_year": "EPSEstimateNextYear", "target": "WallStreetTargetPrice", "book": "BookValue",
                         "profit_margin": "ProfitMargin", "operating_margin": "OperatingMarginTTM", "roe": "ReturnOnEquityTTM", "roa": "ReturnOnAssetsTTM", "sales_share": "RevenuePerShareTTM",
-                        "sales_growth": "QuarterlyRevenueGrowthYOY", "last_quarter": "MostRecentQuarter"},
-         "Valuation": {"ev": "EnterpriseValue", "ev_ebitda": "EnterpriseValueEbitda"},
+                        "sales_growth": "QuarterlyRevenueGrowthYOY", "last_quarter": "MostRecentQuarter",
+                        "v_cap": "MarketCapitalization", "v_pe": "PERatio", "v_peg": "PEGRatio", "v_yield": "DividendYield"},
+         "Valuation": {"ev": "EnterpriseValue", "ev_ebitda": "EnterpriseValueEbitda", "v_pb": "PriceBookMRQ", "v_ps": "PriceSalesTTM"},
          "SharesStats": {"shares": "SharesOutstanding", "short_float": "ShortPercentFloat", "insiders": "PercentInsiders", "institutions": "PercentInstitutions"},
          "SplitsDividends": {"dividend": "ForwardAnnualDividendRate", "payout": "PayoutRatio"}, "AnalystRatings": {"rating": "Rating"}}
 QUARTER = {"Income_Statement": {"revenue": "totalRevenue", "gross_profit": "grossProfit", "operating_income": "operatingIncome", "ebitda": "ebitda", "interest": "interestExpense", "net_income": "netIncome"},

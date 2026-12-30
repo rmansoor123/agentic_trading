@@ -13,9 +13,10 @@ echo "=== $(date) weekly start ===" >> "$LOG"
 # new listings: the daily update only extends tickers already stored, so an IPO (ANT,
 # 2026-12) never entered the store until this ran by hand. ~3 calls per new ticker.
 .venv/bin/python scripts/ingest_missing.py                 >> "$LOG" 2>&1
-.venv/bin/python scripts/refresh_fundamentals_weekly.py    >> "$LOG" 2>&1
-# company facts and quarterly statements for the screens: every covered stock, ~28,000 calls
-.venv/bin/python scripts/fetch_fundamentals.py --reserve 30000 >> "$LOG" 2>&1
+WEEKLY_FUNDAMENTALS_CAP=1000 .venv/bin/python scripts/refresh_fundamentals_weekly.py >> "$LOG" 2>&1
+# company facts and quarterly statements for the screens: every covered stock (~28,000 calls), then the other listed companies
+.venv/bin/python scripts/fetch_fundamentals.py --reserve 30000 --everyone >> "$LOG" 2>&1
+.venv/bin/python scripts/refresh_company_values.py         >> "$LOG" 2>&1
 .venv/bin/python scripts/precompute_screens.py             >> "$LOG" 2>&1
 # SPY holdings snapshot for the /market attribution (one API call)
 .venv/bin/python scripts/refresh_spy_holdings.py           >> "$LOG" 2>&1

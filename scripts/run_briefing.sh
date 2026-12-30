@@ -10,7 +10,11 @@ echo "=== $(date) briefing ==="
 # the macro view, market news and pre-market movers, side by side with the briefing
 .venv/bin/python scripts/precompute_morning.py &
 MORNING=$!
+# pre-market prices and fresh headlines on the morning plan
+.venv/bin/python scripts/precompute_plan.py --morning &
+PLAN=$!
 .venv/bin/python scripts/precompute_briefing.py
 STATUS=$?
 wait "$MORNING"
+wait "$PLAN"
 exit $STATUS

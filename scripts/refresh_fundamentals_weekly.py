@@ -43,6 +43,10 @@ def main() -> int:
         pending = secs[secs["pe"].fillna(0) <= 0]["ticker"].tolist()
     else:
         pending = secs["ticker"].tolist()
+    # companies come from scripts/fetch_fundamentals.py, valued nightly by refresh_company_values.py: only funds are left here
+    if os.path.exists(os.path.join(data_dir, "fundamentals", "facts.parquet")):
+        funds = set(secs[secs["type"] != "common"]["ticker"])
+        pending = [t for t in pending if t in funds]
     if liquid_only:
         dates = sorted(store._read_table("bars")["date"].unique().tolist())
         as_of = dates[-1]

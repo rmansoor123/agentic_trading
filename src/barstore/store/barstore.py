@@ -7,6 +7,7 @@ import pandas as pd
 
 from . import schema
 from ..adjust.engine import adjust_bars
+from ..splits import true_actions
 
 
 class StoreNotValidatedError(RuntimeError):
@@ -25,6 +26,8 @@ class BarStore:
         self._cache: dict[str, pd.DataFrame] = {}
         self._bars_index: dict[str, tuple[int, int]] | None = None
         self._meta_cache: dict | None = None
+        self._raw_actions: dict[str, pd.DataFrame] | None = None      # by ticker, as the vendor states them
+        self._true_actions: dict[str, pd.DataFrame] = {}              # by ticker, in the shares of their day
 
     # ---- paths -------------------------------------------------------------
     def _table_path(self, table: str) -> str:
@@ -39,6 +42,8 @@ class BarStore:
         self._cache.pop(table, None)
         if table == "bars":
             self._bars_index = None
+        if table in ("bars", "corporate_actions"):
+            self._raw_actions, self._true_actions = None, {}
 
     def _read_table(self, table: str) -> pd.DataFrame:
         if table in self._cache:
@@ -102,6 +107,17 @@ class BarStore:
             return bars.iloc[0:0]
         return bars.iloc[rng[0]:rng[1]]
 
+    def actions_as_traded(self, ticker: str) -> pd.DataFrame:
+        """This ticker's splits and dividends to set against its as-traded bars. The vendor states dividends in today's
+        shares, so each is put back into the shares of its day (splits.true_actions)."""
+        if self._raw_actions is None:
+            ca = self._read_table("corporate_actions")
+            self._raw_actions = {t: g for t, g in ca.groupby("ticker")} if len(ca) else {}
+        if ticker not in self._true_actions:
+            mine = self._raw_actions.get(ticker)
+            self._true_actions[ticker] = self._read_table("corporate_actions").iloc[0:0] if mine is None else true_actions(self._ticker_bars(ticker), mine)
+        return self._true_actions[ticker]
+
     # ---- metadata (cached; tiny file read on every query otherwise) --------
     def set_meta(self, universe_asof: str, history_range: str, vendor: str,
                  benchmark_symbol: str = "SPY") -> None:
@@ -151,9 +167,7 @@ class BarStore:
         bars = g[(g["date"] >= start) & (g["date"] <= end)]
         if not adjusted:
             return bars[bars["date"] <= as_of].sort_values("date").reset_index(drop=True)
-        actions = self._read_table("corporate_actions")
-        actions = actions[actions["ticker"] == ticker]
-        return adjust_bars(bars, actions, as_of)
+        return adjust_bars(bars, self.actions_as_traded(ticker), as_of)
 
     def bar(self, ticker: str, date: str, as_of: str) -> dict | None:
         h = self.history(ticker, date, date, as_of)
@@ -210,8 +224,7 @@ class BarStore:
         # any security. adjust_bars already clamps to date <= as_of.
         sym = self.store_meta().get("benchmark_symbol", "SPY")
         actions = self._read_table("corporate_actions")
-        actions = actions[actions["ticker"] == sym]
-        adj = adjust_bars(b, actions, as_of)
+        adj = adjust_bars(b, true_actions(b, actions[actions["ticker"] == sym]), as_of)
         return adj[(adj["date"] >= start) & (adj["date"] <= end)].reset_index(drop=True)
 
     def current_snapshot(self, tickers: list[str], adapter) -> dict[str, float]:

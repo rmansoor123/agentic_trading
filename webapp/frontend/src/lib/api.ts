@@ -502,6 +502,24 @@ export interface BuyIdea {
   why: string[]; report_date: string | null; chart: number[]
 }
 export interface PlansResponse { available: boolean; updated: string; as_of: string; today: { as_of: string; spy_vs_200: number; buys: BuyIdea[] } | null; stake: number; hold: number; tracks: PlanTrack[] }
+export interface PlanCard extends Omit<BuyIdea, 'stop' | 'target'> {
+  industry: string | null; source: string; stop_pct: number | null; target_pct: number | null; hold: number; exit_date: string
+  headline: { date: string; title: string; link: string } | null
+  now: { price: number; move: number; skip: string | null } | null
+}
+export interface PlanPick {
+  as_of: string; side: 'buy' | 'short'; ticker: string; name: string; source: string; status: 'waiting' | 'open' | 'closed' | 'no_fill'
+  days: number; entry: number | null; last: number | null; exit_date: string | null; how: 'stop' | 'target' | 'time' | null; ret: number | null; vs_spy: number | null
+}
+interface PlanSide { closed: number; open: number; waiting: number; ret?: number; vs_spy?: number; win?: number }
+export interface MorningPlan {
+  available: boolean; as_of: string; trade_date: string; updated: string; prices_at: string | null
+  buys: PlanCard[]; shorts: PlanCard[]; left_out: { ticker: string; side: 'buy' | 'short'; why: string }[]; trades: PlanPick[]; summary: { buy: PlanSide; short: PlanSide }
+  macro: { score: number; label: string; stance: string; week_ago: number | null } | null
+  industries: { strong: PlanMove[]; weak: PlanMove[] }; themes: PlanMove[]
+  economy: { et_date: string; et_time: string; event: string; importance: string; estimate: number | null; previous: number | null; unit: string }[]
+}
+export interface PlanMove { name: string; move: number | null }
 export interface FocusSummary {
   n: number; lists: number; lists_won?: number; ret?: number; vs_spy?: number; vs_spy_median?: number
   win?: number; beat?: number; worst?: number; first?: string; last?: string
@@ -874,6 +892,7 @@ export const api = {
     get<{ buckets: PlaybookBucket[] }>(`/playbook/buckets${qs({ side, universe })}`),
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
   focus: () => get<FocusResponse>('/focus'),
+  plan: () => get<MorningPlan>('/plan'),
   practice: () => get<PracticeResponse>('/practice'),
   screens: () => get<ScreensResponse>('/screens'),
   themes: () => get<ThemesResponse>('/themes'),
