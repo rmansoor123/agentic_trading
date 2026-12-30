@@ -1818,8 +1818,9 @@ open, out at that day's close, written to `news_trades_log.parquet` before the o
 -0.03% and -0.28%. Moving together alone is worth nothing. Single gaps without a group fell back slightly the same day (buying the up ones -0.19%, t -9.4).
 Whether a story changes this is tested separately; until then the page says "not proven".
 
-**What keeps moving it** (`MarketService.keeps`, a tab on /spy). The first version, a table of 12 windows by 23 stocks, was live for half an hour; the
-user: "awkward and unreadable, it tells me nothing" (it is in commit 6938ff9). Now one period at a time: a sentence with the answer, then the industries
-and stocks that went the same way on at least 55% of its days (weeks from 6 months, months for 2 years), each with a strip of its days, and the
-big ones that were not steady. GOOG and GOOGL count as one. `history_months` went from 13 to 25 for it. `scripts/run_persistence_study.py`, today's
-S&P 500 members since 2014, 20 tests (5 windows, both sides, next 5 and 10 sessions): |t| 1.8 or less, so it explains the index and predicts nothing.
+**Which stocks drove it** (`MarketService.drivers`, a tab on /spy), third version the same day. A table of 12 windows (6938ff9) was "awkward and
+unreadable"; lists of what helped or hurt on 55% of days (c2a5fc9) hid the counts. What the user wants: pick an index and a period, then for every stock
+the days up, the days down, its return and how much of the index's move it made. Nothing is filtered; the page says which of the ten largest
+drivers also moved that way on more than half the days. `history_months` went from 13 to 25 for it. `scripts/run_persistence_study.py`, today's
+S&P 500 members since 2014, 20 tests of stocks that kept one direction (5 windows, both sides, next 5 and 10 sessions): |t| 1.8 or less, so it
+explains the index and predicts nothing.

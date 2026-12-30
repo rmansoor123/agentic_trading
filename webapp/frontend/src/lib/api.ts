@@ -831,11 +831,10 @@ export interface MarketDay {
 }
 export interface MarketLive { on: boolean; why?: string; phase: 'before' | 'open' | 'after' | 'closed'; read_at?: string; traded?: number; members?: number }
 export interface MarketWindow extends MarketDay { live?: MarketLive; start: string; days: number; periods: string[]; best: MarketMover[]; worst: MarketMover[]; median_ret: number | null; weights_since: string | null; fund: string; index: string; funds: { fund: string; index: string }[]; top_share: number; up: number; down: number }
-export interface KeepsRow { key: string; name?: string; names?: string[]; points: number; ret?: number | null; hits: number; bars: number; strip: (number | null)[]; today: number | null; also: string[] }
-export interface KeepsSide { up: KeepsRow[]; down: KeepsRow[]; up_total: number; down_total: number; up_count: number; down_count: number; jumpy: Pick<KeepsRow, 'key' | 'points' | 'hits' | 'bars'>[] }
-export interface MarketKeeps {
-  fund: string; index: string; period: string; periods: string[]; start: string; as_of: string; days: number; unit: 'day' | 'week' | 'month'; ret: number; up_days: number
-  live: { on: boolean; why?: string; date?: string; read_at?: string; fund?: number | null }; industries: KeepsSide; stocks: KeepsSide
+export interface DriverRow { ticker: string; name: string; sector: string; weight: number; up: number; down: number; days: number; ret: number; points: number; today: number | null }
+export interface MarketDrivers {
+  fund: string; index: string; period: string | null; periods: string[]; start: string; end: string; oldest: string; newest: string; days: number; ret: number; up_days: number; down_days: number; residual: number
+  live: { on: boolean; why?: string; date?: string; read_at?: string; fund?: number | null }; rows: DriverRow[]
 }
 export interface MarketTrend {
   months: number
@@ -952,7 +951,7 @@ export const api = {
   marketDay: (date?: string) => get<MarketDay>('/market/day' + (date ? qs({ date }) : '')),
   marketLive: (fund: string) => get<MarketWindow>('/market/live' + qs({ fund })),
   marketWindow: (p: { fund: string; period?: string; start?: string; end?: string }) => get<MarketWindow>('/market/window' + qs(p)),
-  marketKeeps: (fund: string, period: string) => get<MarketKeeps>('/market/keeps' + qs({ fund, period })),
+  marketDrivers: (p: { fund: string; period?: string; start?: string; end?: string }) => get<MarketDrivers>('/market/drivers' + qs(p)),
   marketTrend: (months: number, fund: string) => get<MarketTrend>('/market/trend' + qs({ months, fund })),
   marketHeatmap: (days: number) => get<MarketHeatmap>('/market/heatmap' + qs({ days })),
   ideaBuckets: () => get<IdeaBucket[]>('/ideas/buckets'),

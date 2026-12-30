@@ -4,7 +4,7 @@ import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { api, type MarketDay, type MarketKeeps, type MarketLive, type MarketMover, type MarketTrend } from '../lib/api'
+import { api, type DriverRow, type MarketDay, type MarketDrivers, type MarketLive, type MarketMover, type MarketTrend } from '../lib/api'
 import { diverging } from '../lib/diverging'
 import { useAsync } from '../lib/useAsync'
 import { signedPct } from '../lib/format'
@@ -247,104 +247,112 @@ function DayView({ fund }: { fund: string }) {
   )
 }
 
-// ---- what keeps moving it ---------------------------------------------------------
+// ---- which stocks drove it -------------------------------------------------------
 
 const WINDOW_LABELS: Record<string, string> = { '1D': '1 day', '3D': '3 days', '5D': '5 days', '10D': '2 weeks', '3W': '3 weeks', '1M': '1 month', '2M': '2 months', '3M': '3 months', '6M': '6 months', YTD: 'YTD', '1Y': '1 year', '2Y': '2 years' }
-const list = (x: string[]) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} and ${x[x.length - 1]}`)
+type SortKey = 'points' | 'days' | 'ret'
+const FIRST = 20
 
-function Strip({ values, unit }: { values: (number | null)[]; unit: string }) {
-  const top = Math.max(1e-9, ...values.map((v) => Math.abs(v ?? 0))), w = 150 / values.length
+function DaysBar({ up, down }: { up: number; down: number }) {
+  const all = Math.max(1, up + down)
   return (
-    <svg viewBox="0 0 150 30" className="h-[30px] w-[150px]" preserveAspectRatio="none" role="img" aria-label={`Points ${unit} by ${unit}, oldest first`}>
-      <line x1="0" x2="150" y1="15" y2="15" stroke="#d1d5db" strokeWidth="0.5" />
-      {values.map((v, i) => {
-        const h = Math.max(1, (Math.abs(v ?? 0) / top) * 14)
-        return v == null ? null : <rect key={i} x={i * w + w * 0.12} width={Math.min(w * 0.76, 16)} y={v >= 0 ? 15 - h : 15} height={h} fill={barColor(v)} />
-      })}
-    </svg>
+    <span className="flex h-2 w-24 overflow-hidden rounded-sm bg-gray-100" aria-hidden>
+      <span style={{ width: `${(up / all) * 100}%`, background: barColor(1) }} /><span style={{ width: `${(down / all) * 100}%`, background: barColor(-1) }} />
+    </span>
   )
 }
 
-function KeepsList({ d, kind, side }: { d: MarketKeeps; kind: 'industries' | 'stocks'; side: 'up' | 'down' }) {
-  const rows = d[kind][side]
+function DriversTable({ d, side, sort, setSort }: { d: MarketDrivers; side: 1 | -1; sort: SortKey; setSort: (s: SortKey) => void }) {
+  const [all, setAll] = useState(false)
+  const rows = useMemo(() => {
+    const share = (r: DriverRow) => (side > 0 ? r.up : r.down) / Math.max(1, r.days)
+    const mine = d.rows.filter((r) => side * r.points > 0 && (sort !== 'days' || r.days === d.days))
+    const value = { points: (r: DriverRow) => side * r.points, days: share, ret: (r: DriverRow) => side * r.ret }[sort]
+    return mine.sort((a, b) => value(b) - value(a) || side * (b.points - a.points))
+  }, [d, side, sort])
+  const total = rows.reduce((a, r) => a + r.points, 0)
+  const head = (k: SortKey, label: string) => (
+    <th className="px-2 pb-2 text-right font-medium" aria-sort={sort === k ? 'descending' : undefined}>
+      <button type="button" onClick={() => setSort(k)} className={sort === k ? 'font-semibold text-indigo-700' : 'hover:text-gray-900'}>{label}{sort === k ? ' ↓' : ''}</button>
+    </th>
+  )
   return (
     <Card className="overflow-x-auto p-5">
-      <h4 className="flex items-center gap-2 text-sm font-semibold text-gray-900"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: barColor(side === 'up' ? 1 : -1) }} aria-hidden />{side === 'up' ? `Kept lifting ${d.fund}` : `Kept dragging ${d.fund}`}</h4>
-      {rows.length === 0 ? <p className="mt-3 text-sm text-gray-600">Nothing {side === 'up' ? 'lifted' : 'dragged'} it on most {d.unit}s of this period.</p> : (
-        <ul className="mt-2 divide-y divide-gray-100">
-          {rows.map((r) => (
-            <li key={r.key} className="tnum flex items-center gap-4 py-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm">
-                  {kind === 'stocks' ? <><Link to={`/research?ticker=${r.key}`} className="font-semibold text-gray-900 hover:text-indigo-700">{r.key}</Link> <span className="text-gray-500">{r.name}</span></>
-                    : <span className="font-semibold text-gray-900">{r.key}</span>}
-                </div>
-                <div className="text-xs text-gray-600">
-                  {side === 'up' ? 'Helped' : 'Hurt'} on {r.hits} of {r.bars} {d.unit}{r.bars === 1 ? '' : 's'}{kind === 'industries' && r.names?.length ? `, mostly ${list(r.names)}` : ''}
-                </div>
-                {r.also.length > 0 && <div className="text-xs text-gray-500" title={`Also over ${list(r.also.map((w) => WINDOW_LABELS[w]))}`}>Same way in {r.also.length} other period{r.also.length === 1 ? '' : 's'}</div>}
-              </div>
-              <div className="hidden shrink-0 sm:block"><Strip values={r.strip} unit={d.unit} /></div>
-              <div className="w-20 shrink-0 text-right">
-                <div className="text-sm font-semibold text-gray-900">{pts(r.points)}</div>
-                {r.today != null ? <div className={`text-xs ${r.today >= 0 ? 'text-blue-700' : 'text-red-700'}`}>today {ret(r.today, 1)}</div> : r.ret != null && <div className="text-xs text-gray-500">stock {ret(r.ret, 1)}</div>}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <h3 className="text-sm font-semibold text-gray-900">{side > 0 ? `Drove ${d.fund} up` : `Drove ${d.fund} down`}</h3>
+      <p className="mt-0.5 text-xs text-gray-600">{rows.length.toLocaleString()} stocks, {pts(total)} together</p>
+      <table className="tnum mt-3 w-full text-sm">
+        <thead><tr className="text-xs text-gray-500">
+          <th className="pb-2 text-left font-medium">Stock</th>{head('days', side > 0 ? 'Days up' : 'Days down')}<th className="px-2 pb-2 text-right font-medium">{side > 0 ? 'Days down' : 'Days up'}</th>
+          <th className="hidden px-2 pb-2 2xl:table-cell" aria-label="Share of days up and down" />{head('ret', 'Return')}{head('points', `Moved ${d.fund}`)}{d.live.on && <th className="pb-2 pl-2 text-right font-medium">Today</th>}
+        </tr></thead>
+        <tbody>
+          {rows.slice(0, all ? undefined : FIRST).map((r) => {
+            const main = side > 0 ? r.up : r.down, other = side > 0 ? r.down : r.up
+            return (
+              <tr key={r.ticker} className="border-t border-gray-100">
+                <td className="max-w-44 truncate py-1.5" title={`${r.name}, ${r.sector}, ${(r.weight * 100).toFixed(2)}% of ${d.fund}`}><Link to={`/research?ticker=${r.ticker}`} className="font-semibold text-gray-900 hover:text-indigo-700">{r.ticker}</Link> <span className="text-xs text-gray-500">{r.name}</span></td>
+                <td className="whitespace-nowrap px-2 text-right"><span className="font-semibold text-gray-900">{main}</span> <span className="text-xs text-gray-500">{Math.round((main / Math.max(1, r.days)) * 100)}%</span></td>
+                <td className="px-2 text-right text-gray-600">{other}</td>
+                <td className="hidden px-2 2xl:table-cell"><DaysBar up={r.up} down={r.down} /></td>
+                <td className="px-2 text-right text-gray-900">{ret(r.ret, 1)}</td>
+                <td className="whitespace-nowrap px-2 text-right font-semibold text-gray-900">{pts(r.points)}</td>
+                {d.live.on && <td className={`pl-2 text-right ${(r.today ?? 0) >= 0 ? 'text-blue-700' : 'text-red-700'}`}>{ret(r.today, 1)}</td>}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {rows.length > FIRST && <button type="button" onClick={() => setAll(!all)} className="mt-3 text-sm font-medium text-indigo-700 hover:underline">{all ? `Show the first ${FIRST}` : `Show all ${rows.length.toLocaleString()}`}</button>}
     </Card>
   )
 }
 
-function Answer({ d }: { d: MarketKeeps }) {
-  const names = (kind: 'industries' | 'stocks', side: 'up' | 'down', n: number) => list(d[kind][side].slice(0, n).map((r) => (kind === 'stocks' ? r.name?.replace(/,? (Inc|Corp|Corporation|Co|Company|Ltd|plc|Holdings|Technologies)\b.*$/i, '') || r.key : r.key)))
-  const line = (side: 'up' | 'down') => {
-    const s = names('stocks', side, 3), g = names('industries', side, 2)
-    if (!s && !g) return <>Nothing {side === 'up' ? 'lifted' : 'dragged'} it on most {d.unit}s.</>
-    return <><strong className="font-semibold">{s || g}</strong> kept {side === 'up' ? 'lifting' : 'dragging'} it{s && g ? <>; by industry, {g}</> : null}.</>
-  }
-  return (
-    <Card className="p-5">
-      <p className="text-base leading-relaxed text-gray-900">
-        Over {d.period === '1D' ? 'the last day' : d.period === 'YTD' ? 'the year so far' : `the last ${WINDOW_LABELS[d.period].replace(/^1 /, '')}`} the {d.index} is <strong className="font-semibold">{d.ret >= 0 ? 'up' : 'down'} {Math.abs(d.ret * 100).toFixed(1)}%</strong>{d.days > 1 ? `, rising on ${d.up_days} of ${d.days} days` : ''}.
-      </p>
-      <p className="mt-2 text-sm leading-relaxed text-gray-700">{line('up')}</p>
-      <p className="mt-1 text-sm leading-relaxed text-gray-700">{line('down')}</p>
-      {d.stocks.jumpy.length > 0 && d.days > 1 && (
-        <p className="mt-3 border-t border-gray-100 pt-3 text-xs text-gray-600">Big, but not steady: {d.stocks.jumpy.map((r) => `${r.key} ${pts(r.points)}, ${r.points >= 0 ? 'helped' : 'hurt'} on ${r.hits} of ${r.bars}`).join('; ')}. A few big {d.unit}s made these totals.</p>
-      )}
-    </Card>
-  )
-}
-
-function KeepsView({ fund }: { fund: string }) {
-  const [period, setPeriod] = useState('1M')
-  const { data: d, loading, error, reload } = useAsync(() => api.marketKeeps(fund, period), [fund, period])
+function DriversView({ fund }: { fund: string }) {
+  const [pick, setPick] = useState<{ period?: string; start?: string; end?: string }>({ period: '1M' })
+  const [sort, setSort] = useState<SortKey>('points')
+  const { data: d, loading, error, reload } = useAsync(() => api.marketDrivers({ ...pick, fund }), [fund, pick.period, pick.start, pick.end])
   useEffect(() => {
     const id = setInterval(() => { if (!document.hidden) reload() }, 60_000)
     return () => clearInterval(id)
   }, [reload])
   if (!d) return error ? <ErrorBanner message={error} /> : loading ? <Spinner /> : null
+  const range = (start: string, end: string) => { if (start && end) setPick(start <= end ? { start, end } : { start: end, end: start }) }
+  const field = 'rounded-md border border-gray-200 bg-white px-2 py-1 text-sm text-gray-700'
+  const way = d.ret >= 0 ? 1 : -1, ten = d.rows.filter((r) => way * r.points > 0).sort((a, b) => way * (b.points - a.points)).slice(0, 10)
+  const sum = ten.reduce((a, r) => a + r.points, 0), often = ten.filter((r) => (way > 0 ? r.up : r.down) > r.days / 2)
+  const names = (x: DriverRow[]) => x.map((r) => r.ticker).join(', ')
   return (
     <section className={`space-y-5 ${loading ? 'opacity-70' : ''}`}>
-      <div className="flex w-fit flex-wrap rounded-lg border border-gray-200 bg-white p-0.5" role="group" aria-label="Period">
-        {d.periods.map((p) => (
-          <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}
-                  className={`rounded-md px-3 py-1 text-sm ${period === p ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>{WINDOW_LABELS[p]}</button>
-        ))}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex flex-wrap rounded-lg border border-gray-200 bg-white p-0.5" role="group" aria-label="Period">
+          {d.periods.map((p) => (
+            <button key={p} type="button" aria-pressed={pick.period === p} onClick={() => setPick({ period: p })}
+                    className={`rounded-md px-3 py-1 text-sm ${pick.period === p ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>{WINDOW_LABELS[p]}</button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2 text-sm text-gray-600">
+          <label className="flex items-center gap-1.5">From <input type="date" className={field} min={d.oldest} max={d.newest} value={d.start} onChange={(e) => range(e.target.value, d.end)} /></label>
+          <label className="flex items-center gap-1.5">to <input type="date" className={field} min={d.oldest} max={d.newest} value={d.end} onChange={(e) => range(d.start, e.target.value)} /></label>
+        </div>
       </div>
       {error && <ErrorBanner message={error} />}
-      <Answer d={d} />
-      {(['industries', 'stocks'] as const).map((kind) => (
-        <div key={kind} className="space-y-3">
-          <h3 className="text-base font-semibold text-gray-900">{kind === 'industries' ? 'Industries' : 'Stocks'}</h3>
-          <div className="grid items-start gap-4 xl:grid-cols-2"><KeepsList d={d} kind={kind} side="up" /><KeepsList d={d} kind={kind} side="down" /></div>
-        </div>
-      ))}
+      <Card className="space-y-2 p-5 text-gray-700">
+        <p className="text-base text-gray-900">{d.fund} is <strong className="font-semibold">{d.ret >= 0 ? 'up' : 'down'} {Math.abs(d.ret * 100).toFixed(1)}%</strong> from {longDay(d.start)} to {longDay(d.end)}. It rose on {d.up_days} and fell on {d.down_days} of {d.days} trading day{d.days === 1 ? '' : 's'}.</p>
+        {ten.length > 0 && <p className="text-sm"><strong className="font-semibold text-gray-900">Drove it {way > 0 ? 'up' : 'down'} most:</strong> {names(ten)}. Together {pts(sum)}; all the other stocks made {pts(d.ret - sum)}.</p>}
+        {ten.length > 0 && d.days > 1 && <p className="text-sm"><strong className="font-semibold text-gray-900">Did it consistently, {way > 0 ? 'rising' : 'falling'} on more than half the days:</strong> {often.length ? names(often) : 'none of them'}.</p>}
+      </Card>
+      <div className="flex w-fit items-center rounded-lg border border-gray-200 bg-white p-0.5" role="group" aria-label="Rank by">
+        {([['points', `Most effect on ${d.fund}`], ['days', 'Most days up or down'], ['ret', 'Biggest return']] as [SortKey, string][]).map(([k, label]) => (
+          <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)} className={`rounded-md px-3 py-1 text-sm ${sort === k ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>{label}</button>
+        ))}
+      </div>
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        <DriversTable key={`u${fund}`} d={d} side={1} sort={sort} setSort={setSort} /><DriversTable key={`d${fund}`} d={d} side={-1} sort={sort} setSort={setSort} />
+      </div>
       <div className="max-w-3xl space-y-2 text-xs text-gray-500">
-        <p>Steady means it moved {fund} the same way on at least 55% of the {d.unit}s, so one big {d.unit} is not enough. Lists are ordered by total points of {fund}'s return, {longDay(d.start)} to {longDay(d.as_of)}. Each bar is one {d.unit}: blue helped, red hurt.{d.live.on ? ' "Today" is the live move and is not counted yet.' : ''}</p>
-        <p>This explains the market; it does not predict it. Since 2014, stocks that had kept lifting or dragging the S&amp;P 500 did no better or worse than the average member over the next 5 or 10 days.</p>
+        <p>Days up and down count the stock's own daily returns; a day without a change counts as neither. "Moved {d.fund}" is the part of its return that came from the stock, in percentage points: its return times its weight, day by day.{d.live.on ? ' "Today" is live and not counted yet.' : ''}</p>
+        {Math.abs(d.residual) >= 0.01 && <p>The stocks add up to {pts(d.ret - d.residual)}, not {pts(d.ret)}, because the index's members changed during this period.</p>}
+        <p>This explains the past. Since 2014, S&amp;P 500 stocks that rose or fell on most days did no better or worse than average over the next 5 or 10 days.</p>
       </div>
     </section>
   )
@@ -478,13 +486,14 @@ function TrendView({ fund, index }: { fund: string; index: string }) {
 
 const FUNDS: [string, string][] = [['SPY', 'S&P 500'], ['QQQ', 'Nasdaq 100'], ['ONEQ', 'Nasdaq Composite'], ['OEF', 'S&P 100'], ['DIA', 'Dow 30'], ['MDY', 'S&P MidCap 400'], ['IWM', 'Russell 2000']]
 
-const TABS: [string, string][] = [['now', 'What moved it'], ['keeps', 'What keeps moving it'], ['sectors', 'Sectors over time']]
+const TABS: [string, string][] = [['now', 'What moved it'], ['drivers', 'Which stocks drove it'], ['sectors', 'Sectors over time']]
 
 export default function Spy() {
   const [params, setParams] = useSearchParams()
   const [fund, index] = FUNDS.find(([f]) => f === params.get('index')) ?? FUNDS[0]
   const { hash } = useLocation()                     // #persistence: the address given before this view had a tab
-  const view = TABS.find(([v]) => v === params.get('view'))?.[0] ?? (hash === '#persistence' && !params.has('index') ? 'keeps' : 'now')
+  const asked = params.get('view') === 'keeps' ? 'drivers' : params.get('view')
+  const view = TABS.find(([v]) => v === asked)?.[0] ?? (hash === '#persistence' && !params.has('index') ? 'drivers' : 'now')
   return (
     <div className="space-y-8">
       <PageHeader title="What moved the indexes"
@@ -503,7 +512,7 @@ export default function Spy() {
                   className={`-mb-px border-b-2 pb-2 text-sm font-medium ${view === v ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-600 hover:text-gray-900'}`}>{label}</button>
         ))}
       </div>
-      {view === 'keeps' ? <KeepsView fund={fund} /> : view === 'sectors' ? <TrendView fund={fund} index={index} /> : <DayView fund={fund} />}
+      {view === 'drivers' ? <DriversView fund={fund} /> : view === 'sectors' ? <TrendView fund={fund} index={index} /> : <DayView fund={fund} />}
     </div>
   )
 }
