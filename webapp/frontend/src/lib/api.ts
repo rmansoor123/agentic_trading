@@ -672,7 +672,7 @@ export interface Correlation {
   implied?: { now: number; date: string; percentile: number; median: number; since: string } | null
 }
 export type TodayPage = 'macro' | 'industries' | 'trending' | 'movers' | 'running' | 'morning'
-export interface TodayMoves { on: boolean; why?: string; date?: string; is_today?: boolean; read_at?: string; values: Record<string, { move: number; at: number; level?: number }> }
+export interface TodayMoves { on: boolean; why?: string; date?: string; is_today?: boolean; read_at?: string; values: Record<string, { move: number; at: number; price?: number }> }
 export interface TrendingStock {
   ticker: string; name: string; sector: string | null; industry: string | null; industry_rank: number | null; market_cap: number | null; price: number
   side: 1 | -1; over: string[]; moves: Record<'now' | '1D' | '5D' | '1M' | '6M', number | null>; volume_x: number | null; trend: 'up' | 'down' | 'mixed' | null

@@ -1833,3 +1833,5 @@ screen, nothing stored. Schwab gives stocks, funds, volatility, US 5-, 10- and 3
 and four pairs, at most every ten minutes (19 calls). The dollar index is worked out from its six currencies. Foreign yields and the US 2-year and
 3-month show this morning's figure; default insurance and bond spreads come out once a day and stay blank. The macro score stays the morning one.
 Every ticker states the rule it met and the reason found. News movers takes the Trending page's reason where that page found one for the same session.
+Later the same day: "Level" became "Last close" with a live "Price now" beside it (the user read yesterday's 9.06 for UNG as the current price), and the
+ETF heatmap of coloured squares became a table of numbers, newest day first, with a total ("hard to read, just give the returns in numbers").

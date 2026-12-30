@@ -15,11 +15,11 @@ export function move(v: number | null | undefined, unit: BoardRow['unit']): stri
   const x = Number(v.toFixed(unit === 'pts' ? 1 : 0))
   return x === 0 ? '0' : `${x > 0 ? '+' : ''}${x}`
 }
-function level(r: BoardRow): string {
-  if (r.unit === 'bp') return `${r.level.toFixed(2)}%`
-  if (r.unit === 'bps') return r.level.toFixed(0)
-  const d = r.unit === 'pct' && r.level < 10 ? 4 : r.level < 10000 ? 2 : 0
-  return r.level.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })
+function level(r: BoardRow, v = r.level): string {
+  if (r.unit === 'bp') return `${v.toFixed(2)}%`
+  if (r.unit === 'bps') return v.toFixed(0)
+  const d = r.unit === 'pct' && v < 10 ? 4 : v < 10000 ? 2 : 0
+  return v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })
 }
 /** Colour = direction; depth = how unusual the move is for this market. */
 export function heat(v: number | null | undefined, z: number | null | undefined, worseUp: boolean): string {
@@ -34,10 +34,17 @@ export function heat(v: number | null | undefined, z: number | null | undefined,
 export function Range({ v }: { v: number | null }) {
   if (v == null) return <span className="text-gray-300">—</span>
   return (
-    <span className="relative ml-auto block h-1.5 w-12 rounded bg-gray-200" role="img" aria-label={`${Math.round(v * 100)}% of the way from the year's low to its high`} title={`${Math.round(v * 100)}% of the way from the year's low to its high`}>
+    <span className="relative ml-auto block h-1.5 w-10 rounded bg-gray-200" role="img" aria-label={`${Math.round(v * 100)}% of the way from the year's low to its high`} title={`${Math.round(v * 100)}% of the way from the year's low to its high`}>
       <span className="absolute -top-0.5 h-2.5 w-1 rounded-sm bg-gray-700" style={{ left: `calc(${v * 100}% - 2px)` }} />
     </span>
   )
+}
+
+/** The close that today's move is measured from, so that close, price and move always agree. */
+function lastClose(r: BoardRow, today: TodayMoves): number {
+  const v = today.values[r.id]
+  if (v?.price == null) return r.level
+  return r.unit === 'pct' ? v.price / (1 + v.move) : v.price - v.move / (r.unit === 'bp' ? 100 : 1)
 }
 
 /** Today's move, shaded by the same yardstick as the row's 1D move. */
@@ -56,11 +63,12 @@ export function MovesTable({ groups, noteTitle, today }: { groups: { name: strin
     <div className="mt-3 overflow-x-auto">
       <table className="tnum w-full min-w-[980px] text-[13px]">
         <thead><tr className="text-right text-xs text-gray-500">
-          <th className="sticky left-0 bg-white py-1 text-left font-medium">Market</th><th className="px-1.5 font-medium">Level</th>
+          <th className="sticky left-0 bg-white py-1 text-left font-medium">Market</th><th className="px-1.5 font-medium">{live ? 'Last close' : 'Level'}</th>
+          {live && <th className="px-1.5 font-semibold text-gray-900">Price now</th>}
           {live && <th className="px-1.5 font-semibold text-gray-900">{todayName(live)}</th>}
           {early && <th className="px-1.5 font-medium" title="Change from the last close to this morning, before the open">Pre</th>}
           {PERIODS.map((p) => <th key={p} className="px-1.5 font-medium">{p}</th>)}
-          <th className="px-1.5 font-medium">1-year range</th>{noteTitle && <th className="pl-3 text-left font-medium">{noteTitle}</th>}<th className="pl-2 font-medium">As of</th>
+          <th className="px-1.5 font-medium">1-year range</th>{noteTitle && <th className="pl-3 text-left font-medium">{noteTitle}</th>}{!live && <th className="pl-2 font-medium">As of</th>}
         </tr></thead>
         <tbody>
           {groups.map((g) => (
@@ -70,14 +78,15 @@ export function MovesTable({ groups, noteTitle, today }: { groups: { name: strin
               </th></tr>}
               {g.rows.map((r) => (
                 <tr key={r.id} className="border-t border-gray-100 text-right">
-                  <td className="sticky left-0 whitespace-nowrap bg-white py-1 pr-3 text-left text-gray-800">{r.name}</td>
-                  <td className="px-1.5 text-gray-700">{level(r)}</td>
+                  <td className="sticky left-0 whitespace-nowrap bg-white py-1 pr-1 text-left text-gray-800">{r.name}</td>
+                  <td className={`px-1.5 ${live ? 'text-gray-500' : 'text-gray-700'}`}>{live ? level(r, lastClose(r, live)) : level(r)}</td>
+                  {live && <td className="px-1.5 font-semibold text-gray-900">{live.values[r.id]?.price != null ? level(r, live.values[r.id].price) : <span className={`whitespace-nowrap text-xs font-normal ${r.stale ? 'text-amber-700' : 'text-gray-400'}`}>as of {r.date.slice(5)}</span>}</td>}
                   {live && <TodayCell r={r} id={r.id} today={live} />}
                   {early && <td className={`px-1.5 ${tone(r.now)}`}>{r.now == null ? '' : pct(r.now)}</td>}
                   {PERIODS.map((p) => <td key={p} className={`px-1.5 ${heat(r.moves[p], r.z[p], r.worse_up)}`} title={r.z[p] != null ? `${Math.abs(r.z[p]!).toFixed(1)} times its normal ${p} move` : undefined}>{move(r.moves[p], r.unit)}</td>)}
                   <td className="px-1.5"><Range v={r.range} /></td>
                   {noteTitle && <td className="whitespace-nowrap pl-3 text-left text-gray-600">{r.note}</td>}
-                  <td className={`whitespace-nowrap pl-2 text-xs ${r.stale ? 'font-medium text-amber-700' : 'text-gray-400'}`}>{r.date.slice(5)}{r.stale && ' old'}</td>
+                  {!live && <td className={`whitespace-nowrap pl-2 text-xs ${r.stale ? 'font-medium text-amber-700' : 'text-gray-400'}`}>{r.date.slice(5)}{r.stale && ' old'}</td>}
                 </tr>
               ))}
             </Fragment>
@@ -113,7 +122,7 @@ export function BoardPanel({ b, today }: { b: MorningResponse['board']; today: T
         )}
       </div>
       <MovesTable groups={b.groups} today={today} />
-      {today?.on && <p className="mt-2 text-xs text-gray-500">Hover a figure under {todayName(today)} for its time. Default insurance and corporate bond spreads come out once a day, so they have none. Bond yields abroad and the US 2-year are from this morning.</p>}
+      {today?.on && <p className="mt-2 text-xs text-gray-500">Hover a figure under {todayName(today)} for its time. Default insurance and corporate bond spreads come out once a day, so they show the date of their last figure. Bond yields abroad and the US 2-year are from this morning.</p>}
     </Card>
   )
 }

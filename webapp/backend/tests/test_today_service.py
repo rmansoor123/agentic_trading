@@ -41,8 +41,8 @@ class Answer:
         return self.rows
 
 
-def row(a, date, move):
-    return {"id": a, "date": date, "moves": {"1D": move}}
+def row(a, date, move, unit="pct", level=100.0):
+    return {"id": a, "date": date, "moves": {"1D": move}, "unit": unit, "level": level}
 
 
 @pytest.fixture
@@ -52,7 +52,7 @@ def make(tmp_path, monkeypatch):
     pd.DataFrame([{"ticker": t, "date": d, "close": float(p[0]), "volume": 1e7} for t, p in PRICES.items() if t.isalpha() for d in days]).to_parquet(tmp_path / "bars.parquet")
     pd.DataFrame([{"ticker": t, "name": t, "type": "common", "sector": "Technology", "industry": "Chips", "market_cap": 1e9} for t in ("AA", "BB", "CC")]).to_parquet(tmp_path / "securities.parquet")
     at = {"last_session": LAST, "generated_at": f"{DAY}T09:15-05:00"}
-    json.dump({"board": {**at, "groups": [{"rows": [row("SPY", LAST, -0.5), row("UK10Y.GBOND", DAY, 1.7), row("CDX_IG", LAST, 0.4)]}]}, "industries": {**at, "industries": []},
+    json.dump({"board": {**at, "groups": [{"rows": [row("SPY", LAST, -0.5), row("UK10Y.GBOND", DAY, 1.7, "bp", 5.0), row("US10Y.GBOND", DAY, 2.0, "bp", 5.10), row("CDX_IG", LAST, 0.4)]}]}, "industries": {**at, "industries": []},
                "trending": {**at, "rows": [{"ticker": "AA"}]}}, open(tmp_path / "morning.json", "w"))
     asked = []
 
@@ -74,7 +74,7 @@ def test_macro_rows_in_their_own_units(make):
     v = make().page("macro", NOW)["values"]
     got = {k: v[k]["move"] for k in v}
     assert got["SPY"] == pytest.approx(0.01) and got["VIX.INDX"] == pytest.approx(2) and got["US10Y.GBOND"] == pytest.approx(6)       # percent, points, basis points
-    assert got["US30Y.GBOND-US5Y.GBOND"] == pytest.approx(6) and "US10Y.GBOND-DE10Y.GBOND" not in got and got["WTI"] == pytest.approx(-0.05) and v["WTI"]["level"] == 76
+    assert got["US30Y.GBOND-US5Y.GBOND"] == pytest.approx(6) and "US10Y.GBOND-DE10Y.GBOND" not in got and got["WTI"] == pytest.approx(-0.05) and v["WTI"]["price"] == 76
     assert got["DXY.INDX"] == pytest.approx(1.01 ** sum(abs(w) for w in DOLLAR.values()) - 1)
     assert got["N225.INDX"] == pytest.approx(0.02) and got["USDINR"] == pytest.approx(-0.01) and got["UK10Y.GBOND"] == 1.7
     assert not {"GDAXI.INDX", "SSEC.INDX", "CDX_IG"} & set(got)      # yesterday's price, no price, published once a day
@@ -124,3 +124,10 @@ def test_news_movers_takes_the_reason_trending_found(tmp_path):
     moves = [{"ticker": x, "reason": r, "ret": 0.1} for x, r in (("A", "other"), ("B", "none"), ("C", "deal"))]
     assert ["found" in m for m in with_trending_reasons({"as_of": LAST, "moves": moves}, str(tmp_path))["moves"]] == [True, False, False]
     assert "found" not in with_trending_reasons({"as_of": DAY, "moves": [dict(moves[1], ticker="A")]}, str(tmp_path))["moves"][0]
+
+
+def test_the_price_now_is_the_last_close_plus_todays_move(make):
+    v = make().page("macro", NOW)["values"]
+    assert v["SPY"]["price"] == 101 and v["VIX.INDX"]["price"] == 17 and v["N225.INDX"]["price"] == 102
+    assert v["US10Y.GBOND"]["price"] == pytest.approx(5.10 - 0.02 + 0.06)      # this morning's 5.10 was 2 points up from the close
+    assert v["UK10Y.GBOND"]["price"] == pytest.approx(5.0)                       # no live source: still this morning's

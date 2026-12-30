@@ -1,105 +1,71 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
 import MacroPanel from '../components/MacroPanel'
-import { api, type MarketHeatmap, type TodayMoves } from '../lib/api'
-import { useToday } from '../lib/useToday'
-import { diverging } from '../lib/diverging'
+import { api, type TodayMoves } from '../lib/api'
+import { todayName, useToday } from '../lib/useToday'
+import { tone } from '../lib/macro'
 import { useAsync } from '../lib/useAsync'
-import { signedPct } from '../lib/format'
 import { Card, PageHeader, Spinner, ErrorBanner } from '../components/ui'
 
-const ret = (v: number | null | undefined, dp = 2) => (v == null ? '—' : signedPct(v, dp))
+const num = (v: number | null) => (v == null ? '—' : Math.abs(v) < 0.0005 ? '0.0' : `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}`)
 
-// ---- heatmap ------------------------------------------------------------------------
+// ---- ETF daily returns ----------------------------------------------------------------
 
-function Heatmap({ today }: { today: TodayMoves | null }) {
-  const [days, setDays] = useState(30)
-  const { data: stored, loading, error } = useAsync(() => api.marketHeatmap(days), [days])
-  const h = useMemo(() => {                    // today's live moves as the last column, until the evening run stores the day
-    if (!stored || !today?.on || !today.date || stored.dates[stored.dates.length - 1] >= today.date) return stored
-    return { dates: [...stored.dates, today.date], rows: stored.rows.map((r) => ({ ...r, rets: [...r.rets, today.values[r.ticker]?.move ?? null] })) }
-  }, [stored, today])
-  const [hover, setHover] = useState<{ t: string; label: string; d: string; v: number | null } | null>(null)
+/** Text colour gives the direction, shading the size: none under 0.5%, light to 1.5%, dark above. */
+function shade(v: number | null): string {
+  if (v == null || Math.abs(v) < 0.0005) return 'text-gray-500'
+  const a = Math.abs(v), up = v > 0
+  if (a >= 0.015) return up ? 'bg-emerald-300 font-semibold text-emerald-950' : 'bg-red-300 font-semibold text-red-950'
+  if (a >= 0.005) return up ? 'bg-emerald-100 text-emerald-900' : 'bg-red-100 text-red-900'
+  return up ? 'text-emerald-700' : 'text-red-700'
+}
+const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const total = (rets: (number | null)[]) => (rets.some((v) => v == null) ? null : rets.reduce<number>((a, v) => a * (1 + v!), 1) - 1)
 
+function DailyReturns({ today }: { today: TodayMoves | null }) {
+  const [days, setDays] = useState(10)
+  const { data: h, loading, error } = useAsync(() => api.marketHeatmap(days), [days])
+  const live = h && today?.on && today.date && h.dates[h.dates.length - 1] < today.date ? today : null      // until the evening run stores the day
+  const cols = h ? h.dates.map((d, i) => [d, i] as const).reverse() : []                                          // newest first, next to Today
+  const span = days + 2 + (live ? 1 : 0)
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold text-gray-900">ETF daily returns</h2>
-        <div className="ml-auto flex rounded-lg border border-gray-200 bg-white p-0.5">
-          {[20, 30, 60].map((d) => (
-            <button key={d} onClick={() => setDays(d)}
-                    className={`rounded-md px-3 py-1 text-sm ${d === days ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600'}`}>
-              {d} days
-            </button>
+    <Card className="p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-base font-semibold text-gray-900">ETF daily returns</h2>
+        <div className="flex rounded-lg border border-gray-200 p-0.5 text-sm" role="group" aria-label="Number of days">
+          {[5, 10, 20, 30].map((d) => (
+            <button key={d} type="button" aria-pressed={d === days} onClick={() => setDays(d)} className={`rounded-md px-3 py-1 ${d === days ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>{d} days</button>
           ))}
         </div>
       </div>
+      <p className="mt-1 text-xs text-gray-500">Each day's return in percent, newest first. Light shading is a move of 0.5% or more, dark is 1.5% or more. The total covers the {days} closed days{live ? ' and leaves out today' : ''}.</p>
       {error && <ErrorBanner message={error} />}
       {!h && loading && <Spinner />}
-      {h && <HeatmapGrid h={h} onHover={setHover} hover={hover} />}
-    </section>
-  )
-}
-
-function HeatmapGrid({ h, hover, onHover }: {
-  h: MarketHeatmap
-  hover: { t: string; label: string; d: string; v: number | null } | null
-  onHover: (x: { t: string; label: string; d: string; v: number | null } | null) => void
-}) {
-  let lastGroup = ''
-  return (
-    <Card className="p-5">
-      <div className="mb-3 flex flex-wrap items-center gap-4 text-xs text-gray-500">
-        <div className="tnum h-5 font-medium text-gray-900">
-          {hover ? `${hover.t} · ${hover.label} · ${hover.d}: ${ret(hover.v)}` : 'Hover a cell for the exact return'}
-        </div>
-        <div className="ml-auto flex items-center gap-1">
-          <span>−3%</span>
-          {[-0.03, -0.015, 0, 0.015, 0.03].map((v) => (
-            <span key={v} className="inline-block h-3 w-6 rounded-sm" style={{ background: diverging(v, 0.03).bg }} />
-          ))}
-          <span>+3%</span>
-        </div>
-      </div>
-      <div className="overflow-x-auto" onMouseLeave={() => onHover(null)}>
-        <table className="border-separate" style={{ borderSpacing: 2 }}>
-          <thead>
-            <tr>
-              <th />
-              {h.dates.map((d, i) => (
-                <th key={d} className="px-0 text-[10px] font-normal text-gray-400">
-                  {i % 5 === 0 || i === h.dates.length - 1 ? d.slice(5) : ''}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {h.rows.map((r) => {
-              const header = r.group !== lastGroup
-              lastGroup = r.group
-              return [
-                header && (
-                  <tr key={`g-${r.group}`}>
-                    <td colSpan={h.dates.length + 1}
-                        className="pt-2 text-[11px] font-medium uppercase tracking-wide text-gray-500">{r.group}</td>
+      {h && (
+        <div className={`mt-3 overflow-x-auto ${loading ? 'opacity-70' : ''}`}>
+          <table className="tnum w-full text-[13px]">
+            <thead><tr className="whitespace-nowrap text-right text-xs text-gray-500">
+              <th className="sticky left-0 bg-white py-1 pr-3 text-left font-medium">Fund</th><th className="px-2 font-medium">{days}-day total</th>
+              {live && <th className="px-2 font-semibold text-gray-900">{todayName(live)}</th>}
+              {cols.map(([d]) => <th key={d} className="px-2 font-medium">{day(d)}</th>)}
+            </tr></thead>
+            <tbody>{h.rows.map((r, k) => {
+              const sum = total(r.rets), now = live?.values[r.ticker]?.move ?? null
+              return (
+                <Fragment key={r.ticker}>
+                  {r.group !== h.rows[k - 1]?.group && <tr><th colSpan={span} scope="colgroup" className="pb-1 pt-4 text-left text-xs font-semibold text-gray-700"><span className="sticky left-0">{r.group}</span></th></tr>}
+                  <tr className="border-t border-gray-100 text-right">
+                    <td className="sticky left-0 whitespace-nowrap bg-white py-1 pr-3 text-left"><span className="font-semibold text-gray-900">{r.ticker}</span> <span className="text-xs text-gray-500">{r.label}</span></td>
+                    <td className={`px-2 font-semibold ${tone(sum)}`}>{num(sum)}</td>
+                    {live && <td className={`px-2 ${shade(now)}`}>{num(now)}</td>}
+                    {cols.map(([d, i]) => <td key={d} className={`px-2 ${shade(r.rets[i])}`}>{num(r.rets[i])}</td>)}
                   </tr>
-                ),
-                <tr key={r.ticker}>
-                  <td className="whitespace-nowrap pr-3 text-xs">
-                    <span className="font-semibold text-gray-900">{r.ticker}</span>
-                    <span className="ml-1.5 text-gray-400">{r.label}</span>
-                  </td>
-                  {r.rets.map((v, i) => (
-                    <td key={h.dates[i]} className="h-5 w-6 min-w-5 cursor-default rounded-sm"
-                        style={{ background: diverging(v, 0.03).bg }}
-                        onMouseEnter={() => onHover({ t: r.ticker, label: r.label, d: h.dates[i], v })} />
-                  ))}
-                </tr>,
-              ]
-            })}
-          </tbody>
-        </table>
-      </div>
+                </Fragment>
+              )
+            })}</tbody>
+          </table>
+        </div>
+      )}
     </Card>
   )
 }
@@ -114,7 +80,7 @@ export default function Market() {
                   subtitle="The market's mood, currencies, countries and oil. Ready before the open." />
       <p className="-mt-6 text-sm"><Link to="/spy" className="font-medium text-indigo-600 hover:underline">See what moved SPY, the Nasdaq and other indexes</Link></p>
       <MacroPanel today={today} />
-      <Heatmap today={today} />
+      <DailyReturns today={today} />
     </div>
   )
 }

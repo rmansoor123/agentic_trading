@@ -31,7 +31,7 @@ export default function MacroPanel({ today }: { today: TodayMoves | null }) {
   const v = m?.macro
   if (!v) return <Empty message="No macro view yet. It is built weekdays at 5:45 and 6:15 AM PT" />
   const o = v.oil
-  const crude = (k: 'WTI' | 'BRENT') => { const x = today?.values[k]; return x?.level ? `$${x.level.toFixed(2)} (${pct(x.move)})` : '—' }
+  const crude = (k: 'WTI' | 'BRENT') => { const x = today?.values[k]; return x?.price ? `$${x.price.toFixed(2)} (${pct(x.move)})` : '—' }
   const built = new Date(v.generated_at).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   return (
     <section className="space-y-4">

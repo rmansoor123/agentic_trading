@@ -38,6 +38,18 @@ def _fx(pair: str) -> str:
     return f"{pair[:3]}-{pair[3:]}"
 
 
+def _after(close: float, move: float, unit: str) -> float:
+    return close * (1 + move) if unit == "pct" else close + move / (100 if unit == "bp" else 1)
+
+
+def last_close(row: dict, day: str) -> float:
+    """The close before `day`. A row built this morning on a price of `day` itself holds it one 1D move back."""
+    m = row["moves"].get("1D")
+    if row["date"] < day or m is None:
+        return row["level"]
+    return row["level"] / (1 + m) if row["unit"] == "pct" else row["level"] - m / (100 if row["unit"] == "bp" else 1)
+
+
 class Today:
     def __init__(self, data_dir: str, etfs=lambda: [], quotes: LiveQuotes | None = None, get=requests.get, clock=time.time):
         self.data_dir, self.etfs, self.get, self.clock = data_dir, etfs, get, clock
@@ -95,7 +107,8 @@ class Today:
             return {"on": False, "why": f"No trading since the {last} close shown here", "values": {}}
         over = phase(now) == "after" or day < now.astimezone(ET).date().isoformat()
         ret = self._returns(q.reindex([n for n in names if n in q.index]), last, day, over)
-        values = {t: {"move": float(v), "at": float(q.at[t, "at"])} for t, v in ret.items()}
+        price = q["regular"].where(q["regular"] > 0, q["last"]) if over else q["last"]
+        values = {t: {"move": float(v), "at": float(q.at[t, "at"]), "price": float(price[t])} for t, v in ret.items()}
         if name == "macro":
             values |= self._others(q, day, rows)
         elif name == "industries":
@@ -124,12 +137,12 @@ class Today:
         out: dict[str, dict] = {}
         for a, s in VOLATILITY.items():
             if (r := quote(s)) is not None:
-                out[a] = {"move": float(r["last"] - r["prev"]), "at": float(r["at"])}
+                out[a] = {"move": float(r["last"] - r["prev"]), "at": float(r["at"]), "price": float(r["last"])}
         for a, s in YIELDS.items():
             if (r := quote(s)) is not None:
                 out[a] = {"move": float((r["last"] - r["prev"]) * 10), "at": float(r["at"])}                 # basis points
         fx = {p: r for p in {*DOLLAR, *(x[0] for x in G.PAIRS)} if (r := quote(_fx(p))) is not None}
-        out |= {p: {"move": float(r["last"] / r["prev"] - 1), "at": float(r["at"])} for p, r in fx.items()}
+        out |= {p: {"move": float(r["last"] / r["prev"] - 1), "at": float(r["at"]), "price": float(r["last"])} for p, r in fx.items()}
         if all(p in out for p in DOLLAR):
             grown = 1.0
             for p, w in DOLLAR.items():
@@ -138,7 +151,7 @@ class Today:
         for k, root in OIL.items():
             s = next((x for x in q.index if x.startswith(root) and len(x) <= len(root) + 3), None)          # Schwab answers with the contract's name
             if s and (r := quote(s)) is not None:
-                out[k] = {"move": float(r["last"] / r["prev"] - 1), "at": float(r["at"]), "level": float(r["last"])}
+                out[k] = {"move": float(r["last"] / r["prev"] - 1), "at": float(r["at"]), "price": float(r["last"])}
         out |= {k: v for k, v in self._abroad().items() if k in COINS or dt.datetime.fromtimestamp(v["at"], dt.timezone.utc).date().isoformat() >= day}
         for g in board.get("groups", []):                # no live source, but this morning's figure was already today's
             for r in g["rows"]:
@@ -149,6 +162,11 @@ class Today:
             out.pop(g, None)
             if a in out and b in out:
                 out[g] = {"move": out[a]["move"] - out[b]["move"], "at": min(out[a]["at"], out[b]["at"])}
+        for g in board.get("groups", []):                # yields, gaps and the dollar index have a live move but no live price from the board's own source
+            for r in g["rows"]:
+                v = out.get(r["id"])
+                if v and "price" not in v:
+                    v["price"] = _after(last_close(r, day), v["move"], r["unit"])
         return out
 
     def _abroad(self) -> dict:
@@ -167,7 +185,7 @@ class Today:
                     for x in r.json():
                         try:
                             if x["code"] in ids and float(x["previousClose"]) > 0:
-                                out[ids[x["code"]]] = {"move": float(x["close"]) / float(x["previousClose"]) - 1, "at": float(x["timestamp"])}
+                                out[ids[x["code"]]] = {"move": float(x["close"]) / float(x["previousClose"]) - 1, "at": float(x["timestamp"]), "price": float(x["close"])}
                         except (KeyError, TypeError, ValueError):       # "NA": this market has no price now
                             continue
                 except (requests.RequestException, ValueError):
