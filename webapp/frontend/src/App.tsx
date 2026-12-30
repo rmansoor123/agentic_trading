@@ -24,6 +24,7 @@ import Portfolio from './pages/Portfolio'
 import Correlation from './pages/Correlation'
 import Trending from './pages/Trending'
 import Market from './pages/Market'
+import Spy from './pages/Spy'
 import Ideas from './pages/Ideas'
 import Jobs from './pages/Jobs'
 
@@ -47,6 +48,7 @@ export default function App() {
           <Route path="correlation" element={<Correlation />} />
           <Route path="trending" element={<Trending />} />
           <Route path="market" element={<Market />} />
+          <Route path="spy" element={<Spy />} />
           <Route path="horizons" element={<Horizons />} />
           <Route path="reports" element={<Reports />} />
           <Route path="glossary" element={<Glossary />} />
