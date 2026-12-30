@@ -208,6 +208,14 @@ function DayView() {
           <MoversTable title="Pushed SPY up" rows={day.leaders} />
           <MoversTable title="Pulled SPY down" rows={day.laggards} />
         </div>
+        <div>
+          <h3 className="text-base font-semibold text-gray-900">Best and worst performers in SPY</h3>
+          <p className="text-xs text-gray-500">Ranked by the stock's own return, whatever its size. A small company can top this list and barely move SPY.</p>
+        </div>
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <MoversTable title="Top performers" rows={day.best} />
+          <MoversTable title="Worst performers" rows={day.worst} />
+        </div>
       </div>
       {day.start < '2026-12-05' && <p className="text-xs text-gray-500">Weights before December 5, 2026 are estimated from the index's members on that day, so stocks that left the index earlier are missing. Weight is the average over the period.</p>}
 

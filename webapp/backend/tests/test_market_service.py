@@ -160,3 +160,14 @@ def test_window_takes_any_two_dates_and_only_offers_covered_periods(svc):
         svc.window("1Y")
     with pytest.raises(BadRequest):
         svc.window(start="1990-01-01", end="1990-02-01")
+
+
+def test_window_ranks_performers_by_return_and_skips_part_period_stocks(svc):
+    svc.precompute()
+    w = svc.window("1M")
+    best, worst = [m["ret"] for m in w["best"]], [m["ret"] for m in w["worst"]]
+    assert best == sorted(best, reverse=True) and worst == sorted(worst) and best[0] == max(best + worst)
+    stocks = svc._table("stocks")
+    late = w["best"][0]["ticker"]                   # pretend the winner only listed on the second day
+    svc._write("stocks", stocks[~((stocks["ticker"] == late) & (stocks["date"] == w["start"]))])
+    assert late not in {m["ticker"] for m in svc.window("1M")["best"]}

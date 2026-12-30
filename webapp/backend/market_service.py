@@ -281,17 +281,19 @@ class MarketService:
         sec = (sec["contrib"] * sec["date"].map(before)).groupby(sec["sector"]).sum().sort_values(ascending=False)
         st = part("stocks")
         st = st.assign(contrib=st["contrib"] * st["date"].map(before), grew=np.log1p(st["ret"]))
-        st = st.groupby("ticker").agg(weight=("weight", "sum"), contrib=("contrib", "sum"), grew=("grew", "sum")).sort_values("contrib", ascending=False)
+        st = st.groupby("ticker").agg(weight=("weight", "sum"), contrib=("contrib", "sum"), grew=("grew", "sum"), days=("date", "nunique")).sort_values("contrib", ascending=False)
         info = self._holding_info()
 
         def movers(x: pd.DataFrame) -> list[dict]:
             return [{"ticker": t, "name": str(info["name"].get(t, "")), "sector": str(info["sector"].get(t, "")), "weight": float(r.weight) / len(inside),
                      "ret": float(np.expm1(r.grew)), "contrib": float(r.contrib)} for t, r in zip(x.index, x.itertuples())]
+        whole = st[st["days"] == len(inside)].sort_values("grew", ascending=False)      # priced all the way: no part-period returns
         up, down = st[st["contrib"] > 0], st[st["contrib"] < 0]
         return {"start": first, "date": last, "days": len(inside), "dates": dates, "periods": list(spans), "spy_ret": spy_ret, "est_ret": _num(est),
                 "residual": None if pd.isna(est) else spy_ret - est, "coverage": _num(index["coverage"].mean()),
                 "sectors": [{"sector": s, "etf": sector_etf.get(s), "contrib": float(v), "etf_ret": _num(etf_ret.get(sector_etf.get(s)))} for s, v in sec.items()],
                 "leaders": movers(up.head(_TOP_N)), "laggards": movers(down.tail(_TOP_N).iloc[::-1]),
+                "best": movers(whole.head(_TOP_N)), "worst": movers(whole.tail(_TOP_N).iloc[::-1]),
                 "top_share": float(up["contrib"].head(_TOP_N).sum()), "up": len(up), "down": len(down),
                 "groups": [{"name": g["name"], "etfs": [{"ticker": t, "label": label, "ret": _num(etf_ret.get(t))} for t, label in g["etfs"].items()]} for g in self._groups()],
                 "etf_count": int(etf_ret.notna().sum())}

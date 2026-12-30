@@ -821,7 +821,7 @@ export interface MarketDay {
   groups: { name: string; etfs: MarketEtf[] }[]
   etf_count: number
 }
-export interface MarketWindow extends MarketDay { start: string; days: number; periods: string[]; top_share: number; up: number; down: number }
+export interface MarketWindow extends MarketDay { start: string; days: number; periods: string[]; best: MarketMover[]; worst: MarketMover[]; top_share: number; up: number; down: number }
 export interface MarketTrend {
   months: number
   start: string | null
