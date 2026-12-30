@@ -1,10 +1,10 @@
-"""Snapshot SPY's holdings (ticker, sector, index weight) for the /market page.
+"""Snapshot the index funds' holdings (SPY, QQQ, IWM ...: ticker, sector, weight) for the "What moved the indexes" page.
 
-Weekly. Each run appends a dated snapshot to data/market_map/spy_holdings.parquet;
+Weekly. Each run appends a dated snapshot to data/market_map/<fund>_holdings.parquet;
 the attribution anchors every date to the nearest earlier snapshot, so the history
-gets more accurate the longer this runs. One API call.
+gets more accurate the longer this runs. One download a fund.
 
-    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/refresh_spy_holdings.py
+    BARSTORE_DATA_DIR=./data .venv/bin/python scripts/refresh_spy_holdings.py [FUND ...]
 """
 import datetime as dt
 import os
@@ -25,17 +25,25 @@ def main() -> int:
     if not token:
         print("EODHD_API_TOKEN not set")
         return 2
-    svc = MarketService(data_dir)
-    symbol = svc.cfg.get("benchmark", "SPY")
-    holdings = EODHDAdapter(api_token=token).fetch_etf_holdings(symbol)
-    if len(holdings) < 400:          # SPY holds ~503; a short list is a vendor fault
-        print(f"refusing {symbol} snapshot: only {len(holdings)} holdings returned")
-        return 1
-    today = dt.date.today().isoformat()
-    n = svc.save_holdings(holdings, today)
-    print(f"saved {n} {symbol} holdings (weight sum {holdings['weight'].sum():.4f}) "
-          f"snapshot {today}")
-    return 0
+    svc, adapter = MarketService(data_dir), EODHDAdapter(api_token=token)
+    today, failed = dt.date.today().isoformat(), 0
+    funds = sys.argv[1:] or list(svc.funds())
+    for fund in funds:
+        least = int((svc.cfg.get("min_holdings") or {}).get(fund, 25))
+        try:
+            holdings = adapter.fetch_etf_holdings(fund)
+        except Exception as e:                       # noqa: BLE001 — one fund failing must not stop the others
+            print(f"{fund}: download failed ({type(e).__name__}); the last snapshot stays")
+            failed += 1
+            continue
+        total = float(holdings["weight"].sum())
+        if len(holdings) < least or not 0.9 <= total <= 1.1:        # a short or odd list is a vendor fault
+            print(f"refusing {fund} snapshot: {len(holdings)} holdings, weight sum {total:.4f}")
+            failed += 1
+            continue
+        n = svc.save_holdings(holdings, today, fund)
+        print(f"saved {n} {fund} holdings (weight sum {total:.4f}) snapshot {today}")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

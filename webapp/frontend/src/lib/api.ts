@@ -821,7 +821,7 @@ export interface MarketDay {
   groups: { name: string; etfs: MarketEtf[] }[]
   etf_count: number
 }
-export interface MarketWindow extends MarketDay { start: string; days: number; periods: string[]; best: MarketMover[]; worst: MarketMover[]; top_share: number; up: number; down: number }
+export interface MarketWindow extends MarketDay { start: string; days: number; periods: string[]; best: MarketMover[]; worst: MarketMover[]; median_ret: number | null; weights_since: string | null; fund: string; index: string; funds: { fund: string; index: string }[]; top_share: number; up: number; down: number }
 export interface MarketTrend {
   months: number
   start: string | null
@@ -935,8 +935,8 @@ export const api = {
   indicatorScreen: (flags: string, min_bullish = 0) =>
     get<ScreenResult[]>('/indicators/screen' + qs({ flags, min_bullish })),
   marketDay: (date?: string) => get<MarketDay>('/market/day' + (date ? qs({ date }) : '')),
-  marketWindow: (p: { period?: string; start?: string; end?: string }) => get<MarketWindow>('/market/window' + qs(p)),
-  marketTrend: (months: number) => get<MarketTrend>('/market/trend' + qs({ months })),
+  marketWindow: (p: { fund: string; period?: string; start?: string; end?: string }) => get<MarketWindow>('/market/window' + qs(p)),
+  marketTrend: (months: number, fund: string) => get<MarketTrend>('/market/trend' + qs({ months, fund })),
   marketHeatmap: (days: number) => get<MarketHeatmap>('/market/heatmap' + qs({ days })),
   ideaBuckets: () => get<IdeaBucket[]>('/ideas/buckets'),
   addIdeaBucket: (name: string) => post<IdeaBucket>('/ideas/buckets', { name }),

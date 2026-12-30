@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -23,6 +24,7 @@ const SECTOR_COLORS: Record<string, string> = {
   Energy: '#4a3aa7',
 }
 const OTHER = 'Other sectors'
+const FUND_LINE = 'Index fund'
 const OTHER_COLOR = '#9ca3af'
 
 const pts = (v: number | null | undefined, dp = 2) =>
@@ -31,7 +33,7 @@ const ret = (v: number | null | undefined, dp = 2) => (v == null ? '—' : signe
 
 // ---- day view ------------------------------------------------------------------
 
-function SectorBars({ day }: { day: MarketDay }) {
+function SectorBars({ day, fund }: { day: MarketDay; fund: string }) {
   const data = day.sectors.map((s) => ({ ...s, value: s.contrib * 100 }))
   return (
     <ResponsiveContainer width="100%" height={Math.max(220, data.length * 30)}>
@@ -49,7 +51,7 @@ function SectorBars({ day }: { day: MarketDay }) {
             return (
               <div className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs shadow">
                 <div className="font-semibold text-gray-900">{s.sector}</div>
-                <div className="tnum text-gray-700">Contribution to SPY: {pts(s.contrib)}</div>
+                <div className="tnum text-gray-700">Contribution to {fund}: {pts(s.contrib)}</div>
                 {s.etf && <div className="tnum text-gray-500">{s.etf} return: {ret(s.etf_ret)}</div>}
               </div>
             )
@@ -74,9 +76,9 @@ function MoversTable({ title, rows }: { title: string; rows: MarketMover[] }) {
           <thead>
             <tr className="text-left text-xs text-gray-400">
               <th className="pb-2 font-medium">Stock</th>
-              <th className="pb-2 text-right font-medium">Weight</th>
-              <th className="pb-2 text-right font-medium">Return</th>
-              <th className="pb-2 text-right font-medium">Contribution</th>
+              <th className="pb-2 pl-3 text-right font-medium">Weight</th>
+              <th className="pb-2 pl-3 text-right font-medium">Return</th>
+              <th className="pb-2 pl-3 text-right font-medium">Contribution</th>
             </tr>
           </thead>
           <tbody>
@@ -86,9 +88,9 @@ function MoversTable({ title, rows }: { title: string; rows: MarketMover[] }) {
                   <span className="font-semibold text-gray-900">{m.ticker}</span>
                   <span className="ml-2 text-xs text-gray-400">{m.name}</span>
                 </td>
-                <td className="py-1.5 text-right text-gray-500">{(m.weight * 100).toFixed(2)}%</td>
-                <td className="py-1.5 text-right text-gray-700">{ret(m.ret)}</td>
-                <td className="py-1.5 text-right font-medium text-gray-900">{pts(m.contrib)}</td>
+                <td className="py-1.5 pl-3 text-right text-gray-500">{(m.weight * 100).toFixed(2)}%</td>
+                <td className="py-1.5 pl-3 text-right text-gray-700">{ret(m.ret)}</td>
+                <td className="whitespace-nowrap py-1.5 pl-3 text-right font-medium text-gray-900">{pts(m.contrib)}</td>
               </tr>
             ))}
           </tbody>
@@ -129,15 +131,16 @@ const PERIOD_LABELS: Record<string, string> = { '1D': '1 day', '5D': '5 days', '
 const ORDER = ['1D', '5D', '10D', '1M', '3M', '6M', 'YTD', '1Y', 'LY']
 const longDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
-function DayView() {
+function DayView({ fund }: { fund: string }) {
   const [pick, setPick] = useState<{ period?: string; start?: string; end?: string }>({ period: '1D' })
-  const { data: day, loading, error } = useAsync(() => api.marketWindow(pick), [pick.period, pick.start, pick.end])
+  const { data: day, loading, error } = useAsync(() => api.marketWindow({ ...pick, fund }), [fund, pick.period, pick.start, pick.end])
 
   if (!day) return error ? <ErrorBanner message={error} /> : loading ? <Spinner /> : null
 
   const i = day.dates.indexOf(day.date), one = day.days === 1, oldest = day.dates[0], newest = day.dates[day.dates.length - 1]
   const rsp = day.groups.flatMap((g) => g.etfs).find((e) => e.ticker === 'RSP')
   const sumSectors = day.sectors.reduce((a, s) => a + s.contrib, 0)
+  const gap = day.residual != null && Math.abs(day.residual) >= 0.01
   const when = one ? longDay(day.date) : `${longDay(day.start)} to ${longDay(day.date)}`
   const go = (n: number) => setPick({ start: day.dates[n], end: day.dates[n] })
   const range = (start: string, end: string) => { if (start && end) setPick(start <= end ? { start, end } : { start: end, end: start }) }
@@ -170,39 +173,49 @@ function DayView() {
         {error && <ErrorBanner message={error} />}
       </div>
 
+      {gap && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+          The parts below miss {fund}'s return by {Math.abs(day.residual! * 100).toFixed(1)} points, because its members changed during this period. Trust the order of the lists more than the exact contributions. Each stock's own return is not affected.
+        </p>
+      )}
+
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="SPY" value={ret(day.spy_ret)} tone={(day.spy_ret ?? 0) >= 0 ? 'good' : 'bad'} sub={when} />
-        <Stat label="Equal-weight (RSP)" value={ret(rsp?.ret)}
-              sub={rsp?.ret != null && day.spy_ret != null
-                ? (rsp.ret > day.spy_ret ? 'Broad market beat the giants' : 'Giants beat the broad market')
-                : undefined} />
+        <Stat label={`${day.index} (${fund})`} value={ret(day.spy_ret)} tone={(day.spy_ret ?? 0) >= 0 ? 'good' : 'bad'} sub={when} />
+        {fund === 'SPY' ? (
+          <Stat label="Equal-weight (RSP)" value={ret(rsp?.ret)}
+                sub={rsp?.ret != null && day.spy_ret != null
+                  ? (rsp.ret > day.spy_ret ? 'Broad market beat the giants' : 'Giants beat the broad market')
+                  : undefined} />
+        ) : <Stat label="Middle stock" value={ret(day.median_ret)} sub="Half of today's members did better, half worse" />}
         <Stat label="Top 10 stocks added" value={pts(day.top_share)} sub={`${day.up} stocks helped, ${day.down} hurt`} />
         <Stat label="Explained by sectors" value={pts(day.sectors.length ? sumSectors : null)}
-              sub={day.residual != null ? `unexplained ${pts(day.residual)}` : 'no holdings snapshot'} />
+              tone={gap ? 'bad' : undefined} sub={day.residual != null ? `unexplained ${pts(day.residual)}` : 'no holdings snapshot'} />
       </div>
 
       <div className="space-y-4">
         <Card className="p-5">
           <div className="mb-1 text-sm font-semibold text-gray-900">Contribution by sector</div>
           <div className="mb-3 text-xs text-gray-500">
-            Percentage points of SPY's return, dividends included.{one ? '' : ' Daily contributions, compounded, so they add up to the whole move, apart from the unexplained part above.'}
+            Percentage points of {fund}'s return, dividends included.{one ? '' : ' Daily contributions, compounded, so they add up to the whole move, apart from the unexplained part above.'}
           </div>
-          {day.sectors.length ? <SectorBars day={day} /> : <Empty message="No SPY holdings snapshot yet" />}
+          {day.sectors.length ? <SectorBars day={day} fund={fund} /> : <Empty message="No holdings snapshot yet" />}
         </Card>
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          <MoversTable title="Pushed SPY up" rows={day.leaders} />
-          <MoversTable title="Pulled SPY down" rows={day.laggards} />
+          <MoversTable title={`Pushed ${fund} up`} rows={day.leaders} />
+          <MoversTable title={`Pulled ${fund} down`} rows={day.laggards} />
         </div>
         <div>
-          <h3 className="text-base font-semibold text-gray-900">Best and worst performers in SPY</h3>
-          <p className="text-xs text-gray-500">Ranked by the stock's own return, whatever its size. A small company can top this list and barely move SPY.</p>
+          <h3 className="text-base font-semibold text-gray-900">Best and worst performers in the {day.index}</h3>
+          <p className="text-xs text-gray-500">The {day.best.length} best and {day.worst.length} worst by the stock's own return, whatever its size. A small company can top this list and barely move {fund}.</p>
         </div>
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          <MoversTable title="Top performers" rows={day.best} />
-          <MoversTable title="Worst performers" rows={day.worst} />
+          <MoversTable title={`Top ${day.best.length}`} rows={day.best} />
+          <MoversTable title={`Worst ${day.worst.length}`} rows={day.worst} />
         </div>
       </div>
-      {day.start < '2026-12-05' && <p className="text-xs text-gray-500">Weights before December 5, 2026 are estimated from the index's members on that day, so stocks that left the index earlier are missing. Weight is the average over the period.</p>}
+      {day.weights_since && day.start < day.weights_since && (
+        <p className="text-xs text-gray-500">We save {fund}'s holdings every week since {longDay(day.weights_since)}. Weights before that are worked back from the members on that day, so stocks that left the index earlier are missing. Weight is the average over the period.</p>
+      )}
 
       <Card className="p-5">
         <div className="mb-3 text-sm font-semibold text-gray-900">ETF returns, {when}</div>
@@ -219,7 +232,7 @@ function foldSectors(t: MarketTrend) {
   const rest = t.sectors.filter((s) => !(s in SECTOR_COLORS))
   const keys = [...Object.keys(SECTOR_COLORS).filter((s) => named.includes(s)), ...(rest.length ? [OTHER] : [])]
   const data = t.series.map((p) => {
-    const row: Record<string, number | string> = { date: p.date, SPY: (p.spy as number) * 100 }
+    const row: Record<string, number | string> = { date: p.date, [FUND_LINE]: (p.spy as number) * 100 }
     for (const s of named) row[s] = (p[s] as number) * 100
     if (rest.length) row[OTHER] = rest.reduce((a, s) => a + (p[s] as number), 0) * 100
     return row
@@ -227,15 +240,15 @@ function foldSectors(t: MarketTrend) {
   return { keys, data, rest }
 }
 
-function TrendView() {
+function TrendView({ fund, index }: { fund: string; index: string }) {
   const [months, setMonths] = useState(6)
-  const { data: t, loading, error } = useAsync(() => api.marketTrend(months), [months])
+  const { data: t, loading, error } = useAsync(() => api.marketTrend(months, fund), [months, fund])
   const folded = useMemo(() => (t ? foldSectors(t) : null), [t])
 
   return (
     <section className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold text-gray-900">Which sectors drove SPY</h2>
+        <h2 className="text-lg font-semibold text-gray-900">Which sectors drove the {index}</h2>
         <div className="ml-auto flex rounded-lg border border-gray-200 bg-white p-0.5">
           {[3, 6, 12].map((m) => (
             <button key={m} onClick={() => setMonths(m)}
@@ -252,11 +265,11 @@ function TrendView() {
         <>
           <Card className="p-5">
             <div className="mb-1 text-sm font-semibold text-gray-900">
-              Cumulative contribution to SPY, {t.start} → {t.end}
+              Cumulative contribution to {fund}, {t.start} → {t.end}
             </div>
             <div className="mb-3 text-xs text-gray-500">
-              Running total of each sector's daily contribution, in percentage points. SPY's own return
-              (dashed) for reference: SPY {ret(t.spy_total)} over the window.
+              Running total of each sector's daily contribution, in percentage points. {fund}'s own return
+              (dashed) for reference: {fund} {ret(t.spy_total)} over the window.
               {folded.rest.length > 0 && ` "${OTHER}" = ${folded.rest.join(', ')}.`}
             </div>
             {folded.data.length === 0 ? <Empty message="No data in this window" /> : (
@@ -268,12 +281,12 @@ function TrendView() {
                          tickFormatter={(v) => `${Number(v) > 0 ? '+' : ''}${Number(v).toFixed(0)}`} />
                   <ReferenceLine y={0} stroke="#d1d5db" />
                   <Tooltip
-                    formatter={(v, name) => [`${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(2)}${name === 'SPY' ? '%' : ' pts'}`, name]}
+                    formatter={(v, name) => [`${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(2)}${name === FUND_LINE ? '%' : ' pts'}`, name]}
                     itemSorter={(item) => -Number(item.value)}
                     contentStyle={{ fontSize: 12, borderRadius: 8 }}
                   />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Line dataKey="SPY" stroke="#111827" strokeWidth={2} strokeDasharray="5 4" dot={false} />
+                  <Line dataKey={FUND_LINE} stroke="#111827" strokeWidth={2} strokeDasharray="5 4" dot={false} />
                   {folded.keys.map((k) => (
                     <Line key={k} dataKey={k} stroke={SECTOR_COLORS[k] ?? OTHER_COLOR} strokeWidth={2} dot={false} />
                   ))}
@@ -285,7 +298,7 @@ function TrendView() {
           <Card className="overflow-x-auto p-5">
             <div className="mb-1 text-sm font-semibold text-gray-900">By month</div>
             <div className="mb-3 text-xs text-gray-500">
-              Each sector's contribution to SPY in percentage points. "Other" is the rest of SPY's
+              Each sector's contribution to {fund} in percentage points. "Other" is the rest of {fund}'s
               return: compounding, and the few holdings we can't price.
             </div>
             <table className="tnum w-full text-sm">
@@ -298,7 +311,7 @@ function TrendView() {
               </thead>
               <tbody>
                 <tr className="border-t border-gray-100 font-semibold">
-                  <td className="py-1.5 text-gray-900">SPY return</td>
+                  <td className="py-1.5 text-gray-900">{fund} return</td>
                   {t.monthly.map((m) => <td key={m.month} className="py-1.5 text-right">{ret(m.spy_ret, 1)}</td>)}
                   <td className="py-1.5 text-right">{ret(t.spy_total, 1)}</td>
                 </tr>
@@ -338,13 +351,25 @@ function TrendView() {
 
 // ---- page -------------------------------------------------------------------------
 
+const FUNDS: [string, string][] = [['SPY', 'S&P 500'], ['QQQ', 'Nasdaq 100'], ['ONEQ', 'Nasdaq Composite'], ['OEF', 'S&P 100'], ['DIA', 'Dow 30'], ['MDY', 'S&P MidCap 400'], ['IWM', 'Russell 2000']]
+
 export default function Spy() {
+  const [params, setParams] = useSearchParams()
+  const [fund, index] = FUNDS.find(([f]) => f === params.get('index')) ?? FUNDS[0]
   return (
-    <div className="space-y-10">
-      <PageHeader title="What moved SPY"
-                  subtitle="The sectors and stocks behind the S&P 500's move, and its best and worst performers, over any period." />
-      <DayView />
-      <TrendView />
+    <div className="space-y-8">
+      <PageHeader title="What moved the indexes"
+                  subtitle="The sectors and stocks behind each index's move, and its best and worst performers, over any period." />
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Index">
+        {FUNDS.map(([f, name]) => (
+          <button key={f} type="button" aria-pressed={f === fund} onClick={() => setParams({ index: f }, { replace: true })}
+                  className={`rounded-lg border px-3 py-1.5 text-left text-sm ${f === fund ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}>
+            <span className="font-semibold">{f}</span> <span className="text-xs opacity-80">{name}</span>
+          </button>
+        ))}
+      </div>
+      <DayView fund={fund} />
+      <TrendView fund={fund} index={index} />
     </div>
   )
 }

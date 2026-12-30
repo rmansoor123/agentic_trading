@@ -458,13 +458,13 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         return market.day(date)
 
     @app.get("/api/market/window")
-    def market_window(period: str | None = None, start: str | None = None, end: str | None = None):
-        """What drove SPY over a named period (1D ... 1Y, YTD, LY) or between two dates."""
-        return market.window(period, start, end)
+    def market_window(period: str | None = None, start: str | None = None, end: str | None = None, fund: str = "SPY"):
+        """What drove an index fund over a named period (1D ... 1Y, YTD, LY) or between two dates."""
+        return market.window(period, start, end, fund)
 
     @app.get("/api/market/trend")
-    def market_trend(months: int = 6):
-        return market.trend(months)
+    def market_trend(months: int = 6, fund: str = "SPY"):
+        return market.trend(months, fund)
 
     @app.get("/api/market/heatmap")
     def market_heatmap(days: int | None = None):

@@ -65,6 +65,25 @@ def drifted_weights(base: pd.Series, closes: pd.DataFrame, anchor: str) -> pd.Da
     return rel.div(tot, axis=0).fillna(0.0)
 
 
+def clean_closes(opens: pd.DataFrame, closes: pd.DataFrame, volume: pd.DataFrame, splits: pd.DataFrame, max_gap: int = 5) -> pd.DataFrame:
+    """Adjusted closes fit for returns. Days without a trade are placeholders and are dropped. A split our stored prices
+    already include shows as a false jump of the split's own size that does not reverse (LILA, June 2026): it is undone. A holding
+    that did not trade for up to `max_gap` sessions keeps its last price."""
+    out = closes.where(volume > 0)
+    for t, ex, v in zip(splits["ticker"], splits["ex_date"].astype(str), splits["value"].astype(float)):
+        if t not in out.columns or v <= 0 or abs(np.log(v)) < np.log(1.25):
+            continue
+        j = int(out.index.searchsorted(ex))
+        if not 0 < j < len(out):
+            continue
+        size, c = np.log(v), closes[t].to_numpy(float)
+        night = np.log(opens[t].iloc[j] / c[j - 1])                            # a quarter: MOVE really opened 12% lower on its 1.358 split
+        around = np.log(c[min(j + 2, len(c) - 1)] / c[max(j - 3, 0)])        # a break recorded a day off cancels out here
+        if abs(night - size) < abs(size) / 4 and abs(around - size) < abs(size) / 2:
+            out.iloc[:j, out.columns.get_loc(t)] *= v
+    return out.ffill(limit=max_gap)
+
+
 def daily_returns(closes: pd.DataFrame) -> pd.DataFrame:
     """Close-to-close returns; the first date (no prior close) is dropped."""
     return closes.pct_change(fill_method=None).iloc[1:]

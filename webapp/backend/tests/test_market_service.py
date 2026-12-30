@@ -143,6 +143,20 @@ def test_window_parts_add_up_to_the_compounded_return(svc):
     assert all(m["contrib"] > 0 for m in w["leaders"]) and all(m["contrib"] < 0 for m in w["laggards"])
 
 
+def test_another_index_fund_gets_its_own_tables(svc):
+    svc.cfg = {**CFG, "indexes": {"SPY": "S&P 500", "MSFT": "Stand-in index", "XOM": "No holdings yet"}}
+    svc.save_holdings(HOLDINGS[HOLDINGS["ticker"].isin(["AAPL", "NVDA"])], svc._session_dates()[-1], "MSFT")
+    out = svc.precompute()
+    assert out["funds"]["MSFT"]["holdings"] == 2 and "XOM" not in out["funds"]
+    w, spy = svc.window("1M", fund="MSFT"), svc.window("1M")
+    assert w["index"] == "Stand-in index" and [f["fund"] for f in w["funds"]] == ["SPY", "MSFT"]
+    assert w["spy_ret"] == pytest.approx(next(e["ret"] for g in w["groups"] for e in g["etfs"] if e["ticker"] == "MSFT"))
+    assert {m["ticker"] for m in w["best"] + w["worst"]} == {"AAPL", "NVDA"} != {m["ticker"] for m in spy["best"] + spy["worst"]}
+    assert svc.trend(3, "MSFT")["spy_total"] != svc.trend(3)["spy_total"]
+    with pytest.raises(BadRequest):
+        svc.window("1M", fund="NOPE")
+
+
 def test_window_of_one_day_matches_the_day_view(svc):
     svc.precompute()
     d, w = svc.day(), svc.window("1D")

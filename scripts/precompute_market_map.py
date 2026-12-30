@@ -23,7 +23,7 @@ def main() -> int:
     out = MarketService(data_dir).precompute()
     print(f"market map through {out['as_of']}: {out['days']} days, {out['etfs']} ETFs, "
           f"{out['holdings']} SPY holdings (coverage {out.get('coverage', 0):.1%}) "
-          f"in {time.time() - t0:.0f}s")
+          f"in {time.time() - t0:.0f}s; " + ", ".join(f"{f} {x['holdings']} ({x['coverage']:.1%})" for f, x in out["funds"].items()))
     return 0
 
 

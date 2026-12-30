@@ -132,3 +132,41 @@ def test_attribution_exposes_prior_day_weights_and_returns():
     assert res.weights.loc[d2, "A"] == pytest.approx(2 / 3)
     assert res.returns.loc[d2, "A"] == pytest.approx(0.10)
     assert res.by_stock.loc[d2, "A"] == pytest.approx(2 / 3 * 0.10)
+
+
+def _split_case(break_day, ex="d5", v=2.0):
+    """A flat stock at 100 whose stored prices halve on `break_day` (None: already adjusted), after a 2-for-1 recorded on `ex`."""
+    days = [f"d{i}" for i in range(9)]
+    raw = pd.Series([100.0 if break_day and d < break_day else 50.0 for d in days], index=days)
+    adj = raw.where(raw.index >= ex, raw / v).to_frame("X")
+    return adj, pd.DataFrame({"X": 1000.0}, index=days), pd.DataFrame({"ticker": ["X"], "ex_date": [ex], "type": ["split"], "value": [v]})
+
+
+def test_clean_closes_undoes_a_split_the_prices_already_include():
+    adj, vol, sp = _split_case(None)
+    assert adj["X"].iloc[0] == 25.0
+    assert mm.clean_closes(adj, adj, vol, sp)["X"].tolist() == [50.0] * 9
+
+
+def test_clean_closes_leaves_a_real_split_and_one_recorded_a_day_late():
+    for day in ("d5", "d4"):
+        adj, vol, sp = _split_case(day)
+        assert mm.clean_closes(adj, adj, vol, sp)["X"].tolist() == adj["X"].tolist()
+
+
+def test_clean_closes_keeps_a_real_gap_on_the_day_of_a_real_split():
+    """MOVE, April 7, 2026: 1.358 for 1, opened at 9.09 after 10.34, closed at 12.13."""
+    days = [f"d{i}" for i in range(9)]
+    v = 1.358
+    c = pd.DataFrame({"X": [11.5 / v] * 4 + [10.34 / v, 12.13, 11.05, 11.51, 10.9]}, index=days)
+    o = c.copy(); o.loc["d5", "X"] = 9.09
+    sp = pd.DataFrame({"ticker": ["X"], "ex_date": ["d5"], "type": ["split"], "value": [v]})
+    assert mm.clean_closes(o, c, c * 0 + 1000, sp)["X"].tolist() == c["X"].tolist()
+
+
+def test_clean_closes_drops_prices_before_the_first_trade_and_bridges_a_short_halt():
+    days = [f"d{i}" for i in range(5)]
+    c = pd.DataFrame({"X": [90.0, 90.0, 10.0, np.nan, 11.0]}, index=days)
+    vol = pd.DataFrame({"X": [0.0, 0.0, 5.0, np.nan, 5.0]}, index=days)
+    out = mm.clean_closes(c, c, vol, pd.DataFrame({"ticker": [], "ex_date": [], "type": [], "value": []}))["X"]
+    assert out.isna().tolist() == [True, True, False, False, False] and out["d3"] == 10.0

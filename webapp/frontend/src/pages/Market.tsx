@@ -106,7 +106,7 @@ export default function Market() {
     <div className="space-y-10">
       <PageHeader title="Global macro view"
                   subtitle="The market's mood, currencies, countries and oil. Ready before the open." />
-      <p className="-mt-6 text-sm"><Link to="/spy" className="font-medium text-indigo-600 hover:underline">See what moved SPY</Link></p>
+      <p className="-mt-6 text-sm"><Link to="/spy" className="font-medium text-indigo-600 hover:underline">See what moved SPY, the Nasdaq and other indexes</Link></p>
       <MacroPanel />
       <Heatmap />
     </div>

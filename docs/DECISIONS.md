@@ -1794,3 +1794,9 @@ The "What moved SPY" page (`/spy`, under Global macro) takes 1 day to 1 year, ye
 Each day's contribution is multiplied by what a dollar in SPY had grown to by the evening before, so the parts add up to the compounded return; a plain sum of days does not.
 Unexplained on December 29: under 0.05 points out to 6 months, -0.88 for the year to date, because weights before the first saved holdings (December 5, 2026) are worked back from that day's members.
 Thirteen months are stored instead of twelve so that a full year and the year to date are always covered.
+
+The page is now "What moved the indexes": SPY, QQQ, ONEQ (Nasdaq Composite), OEF, DIA, MDY and IWM, with the 30 best and 30 worst members (half the index each way for the Dow).
+Holdings of all seven are saved every Sunday (`refresh_spy_holdings.py`); for the six new ones the first is December 29, 2026, so older weights are worked back from that day's members.
+That leaves larger unexplained parts where membership changed (year to date about -4.5 points for QQQ, +6 for IWM); the page warns from 1 point up. Each stock's own return is unaffected.
+Prices come from `fast_bars` in one read (seven funds in under 40 seconds, SPY alone took 84; SPY's stock returns identical). `market_map.clean_closes` drops days without a trade and undoes a split the stored
+prices already include (LILA, LILAK). Of 261 extreme year-to-date movers, 257 agreed with the vendor's adjusted prices before that; ENVX is still off by 4 points and waits for the split repair.

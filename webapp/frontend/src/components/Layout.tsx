@@ -10,7 +10,7 @@ const NAV: { title: string; items: Item[]; note?: string }[] = [
   ] },
   { title: '1. Global macro', items: [
     { to: '/market', label: 'Global macro view', icon: '◍' },
-    { to: '/spy', label: 'What moved SPY', icon: '◒' },
+    { to: '/spy', label: 'What moved the indexes', icon: '◒' },
   ] },
   { title: '2. Industries', items: [
     { to: '/industries', label: 'Industry view', icon: '▦' },

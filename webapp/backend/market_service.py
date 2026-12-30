@@ -8,7 +8,10 @@ Precomputes, nightly, from stored bars and SPY holdings snapshots:
     data/market_map/sectors.parquet        date, sector, contrib
     data/market_map/stocks.parquet         date, ticker, weight, ret, contrib
 
-and serves day / trend / heatmap views from those tables. The attribution math
+The other index funds (config `market_map.indexes`: Nasdaq 100, Russell 2000 ...) get the same four tables with the
+fund's name in front, e.g. qqq_holdings.parquet and qqq_stocks.parquet.
+
+It serves day / window / trend / heatmap views from those tables. The attribution math
 lives in `barstore.market_map`.
 """
 from __future__ import annotations
@@ -21,12 +24,15 @@ import pandas as pd
 from barstore import market_map as mm
 from barstore import sessions
 from barstore.config import load_config
+from barstore.lab import fast_bars
 from barstore.store.barstore import BarStore
 from service import BadRequest
 
 _CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config.yaml")
 _BUFFER_DAYS = 10          # extra history so the first window day has a prior close
 _TOP_N = 10
+_TOP_PERF = 30          # best and worst performers
+_MAX_GAP = 5            # sessions without a trade before a holding counts as unpriced
 PERIODS = {"1D": 1, "5D": 5, "10D": 10, "1M": 21, "3M": 63, "6M": 126, "1Y": 252}      # sessions, as on the macro board
 
 
@@ -63,6 +69,15 @@ class MarketService:
         df.to_parquet(self._path(name), index=False)
         self._tables.pop(name, None)
 
+    def funds(self) -> dict[str, str]:
+        """The index funds the page can explain, fund -> index name."""
+        return dict(self.cfg.get("indexes") or {"SPY": "S&P 500"})
+
+    def _name(self, table: str, fund: str) -> str:
+        if fund not in self.funds():
+            raise BadRequest(f"unknown index fund {fund}")
+        return ("spy_holdings" if table == "holdings" else table) if fund == "SPY" else f"{fund.lower()}_{table}"
+
     def _groups(self) -> list[dict]:
         return [{"name": g["name"], "etfs": dict(g.get("etfs") or {})}
                 for g in self.cfg.get("groups") or []]
@@ -71,19 +86,19 @@ class MarketService:
         return {t: (g["name"], label) for g in self._groups() for t, label in g["etfs"].items()}
 
     # ---- holdings snapshots ----------------------------------------------------
-    def save_holdings(self, holdings: pd.DataFrame, snapshot_date: str) -> int:
+    def save_holdings(self, holdings: pd.DataFrame, snapshot_date: str, fund: str = "SPY") -> int:
         """Store one holdings snapshot; re-running on the same date replaces it."""
         snap = holdings.assign(snapshot_date=snapshot_date)
-        p = self._path("spy_holdings")
+        p = self._path(self._name("holdings", fund))
         if os.path.exists(p):
             old = pd.read_parquet(p)
             snap = pd.concat([old[old["snapshot_date"] != snapshot_date], snap],
                              ignore_index=True)
-        self._write("spy_holdings", snap)
+        self._write(self._name("holdings", fund), snap)
         return int((snap["snapshot_date"] == snapshot_date).sum())
 
-    def _snapshots(self, available: set[str]) -> tuple[dict, dict[str, float], pd.DataFrame]:
-        p = self._path("spy_holdings")
+    def _snapshots(self, available: set[str], fund: str = "SPY") -> tuple[dict, dict[str, float], pd.DataFrame]:
+        p = self._path(self._name("holdings", fund))
         if not os.path.exists(p):
             return {}, {}, pd.DataFrame()
         allh = pd.read_parquet(p)
@@ -102,15 +117,6 @@ class MarketService:
         cov = sessions.session_coverage(self.store._read_table("bars"))
         return sorted(cov[cov >= sessions.MIN_COVERAGE].index.tolist())
 
-    def _closes(self, tickers: list[str], start: str, as_of: str,
-                dates: list[str]) -> pd.DataFrame:
-        cols = {}
-        for t in tickers:
-            h = self.store.history(t, start, as_of, as_of)
-            if not h.empty:
-                cols[t] = h.set_index("date")["close"].astype("float64")
-        return pd.DataFrame(cols).reindex(dates)
-
     def precompute(self) -> dict:
         dates = self._session_dates()
         if not dates:
@@ -121,12 +127,16 @@ class MarketService:
         in_window = [d for d in dates if d >= window_start]
         first = dates.index(in_window[0])
         load_dates = dates[max(0, first - _BUFFER_DAYS):]
-        start = load_dates[0]
 
         available = set(self.store._ensure_bars_index())
-        snaps, coverage, latest = self._snapshots(available)
+        snaps = {f: self._snapshots(available, f) for f in self.funds()}
         etfs = [t for t in self._etf_labels() if t in available]
-        closes = self._closes(sorted(set(etfs) | set(latest.index)), start, as_of, load_dates)
+        names = {*etfs, *(f for f in snaps if f in available), *(t for _, _, latest in snaps.values() for t in latest.index)}
+        closes = pd.DataFrame(index=load_dates)          # stays empty when the store has none of the funds or their stocks
+        if names:
+            w = fast_bars.tables(self.data_dir, names, load_dates[0], as_of, load_dates, true_dividends=True)
+            ca = self.store._read_table("corporate_actions")
+            closes = mm.clean_closes(w["open"], w["close"], w["volume"], ca[ca["type"].eq("split") & ca["ticker"].isin(names)], _MAX_GAP)
 
         # ETF returns
         etf_ret = mm.daily_returns(closes[[t for t in etfs if t in closes.columns]])
@@ -136,18 +146,29 @@ class MarketService:
                     .dropna(subset=["ret"]))
         self._write("etf_returns", etf_long)
 
-        # benchmark (the store's total-return SPY)
-        bench = self.store.benchmark(start, as_of, as_of=as_of)
-        spy = (bench.set_index("date")["close"].astype("float64").reindex(load_dates)
-               .pct_change(fill_method=None).iloc[1:])
+        # the benchmark comes from the store (total-return SPY); the other funds from the same adjusted closes
+        bench = self.store.benchmark(load_dates[0], as_of, as_of=as_of)
+        spy = bench.set_index("date")["close"].astype("float64").reindex(load_dates)
+        done = {}
+        for fund, (snap, coverage, latest) in snaps.items():
+            price = spy if fund == "SPY" else closes.get(fund)
+            if price is None or (fund != "SPY" and not snap):       # no holdings saved yet: the page does not offer it
+                continue
+            self._attribute(fund, price.pct_change(fill_method=None).iloc[1:], closes, snap, coverage, latest, window_start)
+            done[fund] = {"holdings": len(latest), "coverage": round(coverage[max(coverage)], 4) if coverage else 0.0}
+        return {"as_of": as_of, "days": len(in_window), "etfs": len(etfs), **done.get("SPY", {"holdings": 0}), "funds": done}
 
+    def _attribute(self, fund: str, fund_ret: pd.Series, closes: pd.DataFrame, snaps: dict, coverage: dict[str, float],
+                   latest: pd.DataFrame, window_start: str) -> None:
+        def write(table: str, df: pd.DataFrame) -> None:
+            self._write(self._name(table, fund), df)
         if not snaps:
-            index = pd.DataFrame({"date": spy.index, "spy_ret": spy.values,
+            index = pd.DataFrame({"date": fund_ret.index, "spy_ret": fund_ret.values,
                                   "est_ret": float("nan"), "coverage": float("nan")})
-            self._write("index", index[index["date"] >= window_start])
-            self._write("sectors", pd.DataFrame(columns=["date", "sector", "contrib"]))
-            self._write("stocks", pd.DataFrame(columns=["date", "ticker", "weight", "ret", "contrib"]))
-            return {"as_of": as_of, "days": len(in_window), "etfs": len(etfs), "holdings": 0}
+            write("index", index[index["date"] >= window_start])
+            write("sectors", pd.DataFrame(columns=["date", "sector", "contrib"]))
+            write("stocks", pd.DataFrame(columns=["date", "ticker", "weight", "ret", "contrib"]))
+            return
 
         held = closes[[t for t in latest.index if t in closes.columns]]
         att = mm.attribute_with_snapshots(held, snaps)
@@ -156,30 +177,24 @@ class MarketService:
         cov_for = {d: coverage[max([s for s in snap_dates if s <= d], default=snap_dates[0])]
                    for d in att.index_ret.index[keep]}
         idx = att.index_ret[keep]
-        self._write("index", pd.DataFrame({
-            "date": idx.index, "spy_ret": spy.reindex(idx.index).values,
+        write("index", pd.DataFrame({
+            "date": idx.index, "spy_ret": fund_ret.reindex(idx.index).values,      # the fund's own return, whichever fund
             "est_ret": idx.values, "coverage": [cov_for[d] for d in idx.index]}))
-
-        sec = att.by_sector[keep].rename_axis("date").reset_index().melt(
-            id_vars="date", var_name="sector", value_name="contrib")
-        self._write("sectors", sec)
-
+        write("sectors", att.by_sector[keep].rename_axis("date").reset_index().melt(
+            id_vars="date", var_name="sector", value_name="contrib"))
         stocks = pd.DataFrame({
             "weight": att.weights[keep].stack(),
             "ret": att.returns[keep].stack(),
             "contrib": att.by_stock[keep].stack(),
         }).rename_axis(["date", "ticker"]).reset_index()
-        self._write("stocks", stocks[stocks["weight"] > 0])
-
-        return {"as_of": as_of, "days": int(keep.sum()), "etfs": len(etfs),
-                "holdings": len(latest), "coverage": round(coverage[snap_dates[-1]], 4)}
+        write("stocks", stocks[stocks["weight"] > 0])
 
     # ---- views -----------------------------------------------------------------
-    def dates(self) -> list[str]:
-        return sorted(self._table("index")["date"].tolist())
+    def dates(self, fund: str = "SPY") -> list[str]:
+        return sorted(self._table(self._name("index", fund))["date"].tolist())
 
-    def _holding_info(self) -> pd.DataFrame:
-        p = self._path("spy_holdings")
+    def _holding_info(self, fund: str = "SPY") -> pd.DataFrame:
+        p = self._path(self._name("holdings", fund))
         if not os.path.exists(p):
             return pd.DataFrame(columns=["name", "sector"])
         h = pd.read_parquet(p)
@@ -249,10 +264,14 @@ class MarketService:
         mine = [d for d in dates if d[:4] == str(year)]
         return (mine[0], mine[-1]) if mine and dates[0] < f"{year}-01-01" else None
 
-    def window(self, period: str | None = None, start: str | None = None, end: str | None = None) -> dict:
-        """What drove SPY over a period, in the shape of `day`. Each day's contribution counts on what a dollar in SPY had
-        grown to by the evening before, so the parts add up to SPY's compounded return (and not to a plain sum of days)."""
-        dates = self.dates()
+    def _first_snapshot(self, fund: str) -> str | None:
+        p = self._path(self._name("holdings", fund))
+        return str(self._table(self._name("holdings", fund))["snapshot_date"].min()) if os.path.exists(p) else None
+
+    def window(self, period: str | None = None, start: str | None = None, end: str | None = None, fund: str = "SPY") -> dict:
+        """What drove an index fund over a period, in the shape of `day`. Each day's contribution counts on what a dollar in the fund had
+        grown to by the evening before, so the parts add up to its compounded return (and not to a plain sum of days)."""
+        dates = self.dates(fund)
         if not dates:
             raise BadRequest("market map is empty")
         spans = {p: s for p in (*PERIODS, "YTD", "LY") if (s := self._period(p, dates))}
@@ -266,7 +285,7 @@ class MarketService:
         first, last = inside[0], inside[-1]
 
         def part(name: str) -> pd.DataFrame:
-            t = self._table(name)
+            t = self._table(name if name == "etf_returns" else self._name(name, fund))
             return t[t["date"].between(first, last)]
         index = part("index").set_index("date").reindex(inside)
         spy = index["spy_ret"].fillna(0.0)
@@ -282,31 +301,34 @@ class MarketService:
         st = part("stocks")
         st = st.assign(contrib=st["contrib"] * st["date"].map(before), grew=np.log1p(st["ret"]))
         st = st.groupby("ticker").agg(weight=("weight", "sum"), contrib=("contrib", "sum"), grew=("grew", "sum"), days=("date", "nunique")).sort_values("contrib", ascending=False)
-        info = self._holding_info()
+        info = self._holding_info(fund)
 
         def movers(x: pd.DataFrame) -> list[dict]:
             return [{"ticker": t, "name": str(info["name"].get(t, "")), "sector": str(info["sector"].get(t, "")), "weight": float(r.weight) / len(inside),
                      "ret": float(np.expm1(r.grew)), "contrib": float(r.contrib)} for t, r in zip(x.index, x.itertuples())]
         whole = st[st["days"] == len(inside)].sort_values("grew", ascending=False)      # priced all the way: no part-period returns
+        n = min(_TOP_PERF, len(whole) // 2)             # 30 each way, never the same stock on both lists
         up, down = st[st["contrib"] > 0], st[st["contrib"] < 0]
         return {"start": first, "date": last, "days": len(inside), "dates": dates, "periods": list(spans), "spy_ret": spy_ret, "est_ret": _num(est),
                 "residual": None if pd.isna(est) else spy_ret - est, "coverage": _num(index["coverage"].mean()),
                 "sectors": [{"sector": s, "etf": sector_etf.get(s), "contrib": float(v), "etf_ret": _num(etf_ret.get(sector_etf.get(s)))} for s, v in sec.items()],
                 "leaders": movers(up.head(_TOP_N)), "laggards": movers(down.tail(_TOP_N).iloc[::-1]),
-                "best": movers(whole.head(_TOP_N)), "worst": movers(whole.tail(_TOP_N).iloc[::-1]),
+                "best": movers(whole.head(n)), "worst": movers(whole.tail(n).iloc[::-1]),
+                "median_ret": _num(np.expm1(whole["grew"].median())), "weights_since": self._first_snapshot(fund),
+                "fund": fund, "index": self.funds()[fund], "funds": [{"fund": f, "index": label} for f, label in self.funds().items() if os.path.exists(self._path(self._name("stocks", f)))],
                 "top_share": float(up["contrib"].head(_TOP_N).sum()), "up": len(up), "down": len(down),
                 "groups": [{"name": g["name"], "etfs": [{"ticker": t, "label": label, "ret": _num(etf_ret.get(t))} for t, label in g["etfs"].items()]} for g in self._groups()],
                 "etf_count": int(etf_ret.notna().sum())}
 
-    def trend(self, months: int = 6) -> dict:
+    def trend(self, months: int = 6, fund: str = "SPY") -> dict:
         if months < 1 or months > 24:
             raise BadRequest("months must be between 1 and 24")
-        index = self._table("index").sort_values("date")
+        index = self._table(self._name("index", fund)).sort_values("date")
         if index.empty:
             raise BadRequest("market map is empty")
         cutoff = (pd.Timestamp(index["date"].iloc[-1]) - pd.DateOffset(months=months)).strftime("%Y-%m-%d")
         index = index[index["date"] > cutoff]
-        sec = self._table("sectors")
+        sec = self._table(self._name("sectors", fund))
         sec = sec[sec["date"] > cutoff].pivot(index="date", columns="sector", values="contrib") \
             .reindex(index["date"]).fillna(0.0)
         # biggest absolute movers first
