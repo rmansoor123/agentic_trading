@@ -457,6 +457,11 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
     def market_day(date: str | None = None):
         return market.day(date)
 
+    @app.get("/api/market/live")
+    def market_live(fund: str = "SPY"):
+        """What is driving an index fund today, on Schwab's real-time quotes (read-only); the last close when there are none."""
+        return market.live(fund)
+
     @app.get("/api/market/window")
     def market_window(period: str | None = None, start: str | None = None, end: str | None = None, fund: str = "SPY"):
         """What drove an index fund over a named period (1D ... 1Y, YTD, LY) or between two dates."""

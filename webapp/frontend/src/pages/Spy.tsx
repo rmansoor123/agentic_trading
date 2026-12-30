@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { api, type MarketDay, type MarketMover, type MarketTrend } from '../lib/api'
+import { api, type MarketDay, type MarketLive, type MarketMover, type MarketTrend } from '../lib/api'
 import { diverging } from '../lib/diverging'
 import { useAsync } from '../lib/useAsync'
 import { signedPct } from '../lib/format'
@@ -127,13 +127,34 @@ function EtfGroups({ day, scale }: { day: MarketDay; scale: number }) {
   )
 }
 
-const PERIOD_LABELS: Record<string, string> = { '1D': '1 day', '5D': '5 days', '10D': '10 days', '1M': '1 month', '3M': '3 months', '6M': '6 months', YTD: 'YTD', '1Y': '1 year' }
+const PERIOD_LABELS: Record<string, string> = { LIVE: 'Today, live', '1D': 'Last close', '5D': '5 days', '10D': '10 days', '1M': '1 month', '3M': '3 months', '6M': '6 months', YTD: 'YTD', '1Y': '1 year' }
 const ORDER = ['1D', '5D', '10D', '1M', '3M', '6M', 'YTD', '1Y', 'LY']
 const longDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
+const LIVE = 'LIVE'
+const time = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' })
+
+function LiveNote({ live, day, loading }: { live: MarketLive; day: string; loading: boolean }) {
+  if (!live.on) return <p className="text-sm text-gray-600">{live.why}, so this shows the close of {longDay(day)}.{live.why?.includes('login') && ' Renew the Schwab login to get live prices back.'}</p>
+  const what = live.phase === 'before' ? 'Before the open. Few shares trade now, so small stocks can show odd moves.' : live.phase === 'after' ? 'Closing prices of the regular session.' : 'Live prices, updated every minute.'
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-sm text-gray-600" aria-live="polite">
+      {live.phase === 'open' && <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden />}
+      <span>{what}</span>
+      <span className="tnum text-gray-500">{live.read_at && time(live.read_at)}, {live.traded?.toLocaleString()} of {live.members?.toLocaleString()} stocks traded today{loading ? ', updating' : ''}</span>
+    </p>
+  )
+}
+
 function DayView({ fund }: { fund: string }) {
-  const [pick, setPick] = useState<{ period?: string; start?: string; end?: string }>({ period: '1D' })
-  const { data: day, loading, error } = useAsync(() => api.marketWindow({ ...pick, fund }), [fund, pick.period, pick.start, pick.end])
+  const [pick, setPick] = useState<{ period?: string; start?: string; end?: string }>({ period: LIVE })
+  const live = pick.period === LIVE
+  const { data: day, loading, error, reload } = useAsync(() => (live ? api.marketLive(fund) : api.marketWindow({ ...pick, fund })), [fund, pick.period, pick.start, pick.end])
+  useEffect(() => {
+    if (!live) return
+    const id = setInterval(() => { if (!document.hidden) reload() }, 60_000)
+    return () => clearInterval(id)
+  }, [live, reload])
 
   if (!day) return error ? <ErrorBanner message={error} /> : loading ? <Spinner /> : null
 
@@ -152,7 +173,7 @@ function DayView({ fund }: { fund: string }) {
         <h2 className="text-lg font-semibold text-gray-900">Choose a period</h2>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex flex-wrap rounded-lg border border-gray-200 bg-white p-0.5" role="group" aria-label="Period">
-            {ORDER.filter((p) => day.periods.includes(p)).map((p) => (
+            {[LIVE, ...ORDER.filter((p) => day.periods.includes(p))].map((p) => (
               <button key={p} type="button" aria-pressed={pick.period === p} onClick={() => setPick({ period: p })}
                       className={`rounded-md px-3 py-1 text-sm ${pick.period === p ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>
                 {PERIOD_LABELS[p] ?? String(Number(newest.slice(0, 4)) - 1)}
@@ -163,7 +184,7 @@ function DayView({ fund }: { fund: string }) {
             <label className="flex items-center gap-1.5">From <input type="date" className={field} min={oldest} max={newest} value={day.start} onChange={(e) => range(e.target.value, day.date)} /></label>
             <label className="flex items-center gap-1.5">to <input type="date" className={field} min={oldest} max={newest} value={day.date} onChange={(e) => range(day.start, e.target.value)} /></label>
           </div>
-          {one && (
+          {one && !live && (
             <div className="flex items-center gap-2">
               <button type="button" className={`${field} disabled:opacity-40`} disabled={i <= 0} onClick={() => go(i - 1)}>← Day before</button>
               <button type="button" className={`${field} disabled:opacity-40`} disabled={i >= day.dates.length - 1} onClick={() => go(i + 1)}>Day after →</button>
@@ -171,6 +192,7 @@ function DayView({ fund }: { fund: string }) {
           )}
         </div>
         {error && <ErrorBanner message={error} />}
+        {live && day.live && <LiveNote live={day.live} day={day.date} loading={loading} />}
       </div>
 
       {gap && (
@@ -196,7 +218,7 @@ function DayView({ fund }: { fund: string }) {
         <Card className="p-5">
           <div className="mb-1 text-sm font-semibold text-gray-900">Contribution by sector</div>
           <div className="mb-3 text-xs text-gray-500">
-            Percentage points of {fund}'s return, dividends included.{one ? '' : ' Daily contributions, compounded, so they add up to the whole move, apart from the unexplained part above.'}
+            Percentage points of {fund}'s return{live && day.live?.on ? '' : ', dividends included'}.{one ? '' : ' Daily contributions, compounded, so they add up to the whole move, apart from the unexplained part above.'}
           </div>
           {day.sectors.length ? <SectorBars day={day} fund={fund} /> : <Empty message="No holdings snapshot yet" />}
         </Card>

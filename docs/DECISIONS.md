@@ -1800,3 +1800,8 @@ Holdings of all seven are saved every Sunday (`refresh_spy_holdings.py`); for th
 That leaves larger unexplained parts where membership changed (year to date about -4.5 points for QQQ, +6 for IWM); the page warns from 1 point up. Each stock's own return is unaffected.
 Prices come from `fast_bars` in one read (seven funds in under 40 seconds, SPY alone took 84; SPY's stock returns identical). `market_map.clean_closes` drops days without a trade and undoes a split the stored
 prices already include (LILA, LILAK). Of 261 extreme year-to-date movers, 257 agreed with the vendor's adjusted prices before that; ENVX is still off by 4 points and waits for the split repair.
+
+"Today, live" (`MarketService.live`, `webapp/backend/live_quotes.py`, `/api/market/live`) runs the same calculation on Schwab's read-only real-time quotes: about 3,000 symbols in eight
+requests (3 to 4 seconds), only while the page is open, shared by all funds for 45 seconds, nothing stored, no EODHD calls. Weights are last night's. After the bell, and for a day not stored yet, the
+regular session's last price counts. Checked by hiding December 29 from a copy: all seven index returns equal to two decimals, sector contributions within 0.01 points, performers the same but for two small ONEQ stocks.
+Without a login or before the first trade the page shows the last close and says why.

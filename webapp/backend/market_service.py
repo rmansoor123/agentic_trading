@@ -16,16 +16,19 @@ lives in `barstore.market_map`.
 """
 from __future__ import annotations
 
+import datetime as dt
 import os
 
 import numpy as np
 import pandas as pd
 
 from barstore import market_map as mm
+from barstore.market_calendar import ET
 from barstore import sessions
 from barstore.config import load_config
 from barstore.lab import fast_bars
 from barstore.store.barstore import BarStore
+from live_quotes import LiveQuotes, phase
 from service import BadRequest
 
 _CONFIG_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "config.yaml")
@@ -37,8 +40,9 @@ PERIODS = {"1D": 1, "5D": 5, "10D": 10, "1M": 21, "3M": 63, "6M": 126, "1Y": 252
 
 
 class MarketService:
-    def __init__(self, data_dir: str, config: dict | None = None):
+    def __init__(self, data_dir: str, config: dict | None = None, quotes: LiveQuotes | None = None):
         self.data_dir = data_dir
+        self.quotes = quotes or LiveQuotes()
         self.store = BarStore(data_dir)
         self.dir = os.path.join(data_dir, "market_map")
         if config is None:
@@ -287,18 +291,69 @@ class MarketService:
         def part(name: str) -> pd.DataFrame:
             t = self._table(name if name == "etf_returns" else self._name(name, fund))
             return t[t["date"].between(first, last)]
-        index = part("index").set_index("date").reindex(inside)
+        return {**self._summary(fund, inside, part("index"), part("etf_returns"), part("sectors"), part("stocks")), "dates": dates, "periods": list(spans)}
+
+    def live(self, fund: str = "SPY", now: dt.datetime | None = None) -> dict:
+        """What is driving an index fund today, on real-time prices: `window` for a day that is not stored yet. Falls back to
+        the last stored day (and says why) when that day is today's, on a day without trading, or when no quotes come."""
+        now = now or dt.datetime.now(dt.timezone.utc)
+        stored = self.window("1D", fund=fund)
+        last, when = stored["date"], phase(now)
+
+        def closing(why: str) -> dict:
+            return {**stored, "live": {"on": False, "why": why, "phase": when}}
+        funds = [f["fund"] for f in stored["funds"]]
+        end = {f: t[t["date"] == t["date"].max()].set_index("ticker") for f in funds for t in [self._table(self._name("stocks", f))]}
+        etfs = set(self._etf_labels())
+        try:
+            q, at = self.quotes.get({*funds, *etfs, *(t for s in end.values() for t in s.index)}, self.data_dir)
+        except RuntimeError as e:
+            return closing(str(e))
+        if fund not in q.index:
+            return closing("Schwab has no live price for this fund")
+        day = q.at[fund, "day"]
+        if day <= last:
+            return closing("The market is closed" if when in ("after", "closed") else "No trades yet today")
+
+        if day < now.astimezone(ET).date().isoformat():      # an earlier day we have not stored: its session is over
+            when = "after"
+        # after the bell the regular session's last price counts, not the evening trades
+        price = q["regular"].where(q["regular"] > 0, q["last"]) if when == "after" else q["last"]
+        ret = (price / self._previous(q, last) - 1).where(q["day"] == day)           # not traded today: no move yet
+        s = end[fund]
+        weight = s["weight"] * (1 + s["ret"])                                        # last close's weights, from the day before's
+        weight = weight / weight.sum()
+        mine = ret.reindex(weight.index)
+        stocks = pd.DataFrame({"date": day, "ticker": weight.index, "weight": weight.to_numpy(), "ret": mine.fillna(0.0).to_numpy()})
+        stocks["contrib"] = stocks["weight"] * stocks["ret"]
+        sector = self._holding_info(fund)["sector"].reindex(weight.index).replace("", "Other").fillna("Other")
+        sectors = stocks["contrib"].groupby(sector.to_numpy()).sum().rename_axis("sector").reset_index().assign(date=day)
+        index = pd.DataFrame({"date": [day], "spy_ret": [ret.get(fund)], "est_ret": [stocks["contrib"].sum()], "coverage": [stored["coverage"]]})
+        etf = ret.reindex(sorted(etfs)).dropna().rename_axis("ticker").reset_index(name="ret").assign(date=day)
+        traded = set(mine.dropna().index)
+        out = self._summary(fund, [day], index, etf, sectors, stocks, rank=traded)
+        return {**out, "dates": stored["dates"], "periods": stored["periods"],
+                "live": {"on": True, "phase": when, "read_at": dt.datetime.fromtimestamp(at, dt.timezone.utc).isoformat(), "traded": len(traded), "members": len(weight)}}
+
+    def _previous(self, q: pd.DataFrame, last: str) -> pd.Series:
+        """Previous closes: Schwab's, which know about today's splits, unless it still shows the day before (seen in SPY's), then ours."""
+        bars = pd.read_parquet(os.path.join(self.data_dir, "bars.parquet"), columns=["ticker", "close"], filters=[("date", "==", last), ("ticker", "in", list(q.index))])
+        ours = bars.set_index("ticker")["close"].astype(float).reindex(q.index)
+        fits = (q["prev"] / ours - 1).abs() < 0.001
+        return q["prev"].where(q["prev"] > 0) if fits[ours.notna()].mean() > 0.5 else ours
+
+    def _summary(self, fund: str, inside: list[str], index: pd.DataFrame, etf: pd.DataFrame, sec: pd.DataFrame, st: pd.DataFrame, rank: set | None = None) -> dict:
+        """The page's numbers from daily tables of the sessions `inside`. `rank`: only these stocks can be best or worst."""
+        index = index.set_index("date").reindex(inside)
         spy = index["spy_ret"].fillna(0.0)
         grown = (1 + spy).cumprod()
         before = grown.shift(1).fillna(1.0)
         spy_ret, est = float(grown.iloc[-1] - 1), float((index["est_ret"] * before).sum(min_count=1))
 
-        etf = part("etf_returns").pivot(index="date", columns="ticker", values="ret").reindex(inside)
+        etf = etf.pivot(index="date", columns="ticker", values="ret").reindex(inside)
         etf_ret = ((1 + etf).prod(min_count=1) - 1).where(etf.iloc[0].notna())     # opened inside the window: no return for it
         sector_etf = self.cfg.get("sector_etfs") or {}
-        sec = part("sectors")
         sec = (sec["contrib"] * sec["date"].map(before)).groupby(sec["sector"]).sum().sort_values(ascending=False)
-        st = part("stocks")
         st = st.assign(contrib=st["contrib"] * st["date"].map(before), grew=np.log1p(st["ret"]))
         st = st.groupby("ticker").agg(weight=("weight", "sum"), contrib=("contrib", "sum"), grew=("grew", "sum"), days=("date", "nunique")).sort_values("contrib", ascending=False)
         info = self._holding_info(fund)
@@ -307,9 +362,10 @@ class MarketService:
             return [{"ticker": t, "name": str(info["name"].get(t, "")), "sector": str(info["sector"].get(t, "")), "weight": float(r.weight) / len(inside),
                      "ret": float(np.expm1(r.grew)), "contrib": float(r.contrib)} for t, r in zip(x.index, x.itertuples())]
         whole = st[st["days"] == len(inside)].sort_values("grew", ascending=False)      # priced all the way: no part-period returns
+        whole = whole if rank is None else whole[whole.index.isin(rank)]
         n = min(_TOP_PERF, len(whole) // 2)             # 30 each way, never the same stock on both lists
         up, down = st[st["contrib"] > 0], st[st["contrib"] < 0]
-        return {"start": first, "date": last, "days": len(inside), "dates": dates, "periods": list(spans), "spy_ret": spy_ret, "est_ret": _num(est),
+        return {"start": inside[0], "date": inside[-1], "days": len(inside), "spy_ret": spy_ret, "est_ret": _num(est),
                 "residual": None if pd.isna(est) else spy_ret - est, "coverage": _num(index["coverage"].mean()),
                 "sectors": [{"sector": s, "etf": sector_etf.get(s), "contrib": float(v), "etf_ret": _num(etf_ret.get(sector_etf.get(s)))} for s, v in sec.items()],
                 "leaders": movers(up.head(_TOP_N)), "laggards": movers(down.tail(_TOP_N).iloc[::-1]),
