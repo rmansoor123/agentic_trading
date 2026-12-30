@@ -67,13 +67,13 @@ def advice(side: str, move: float, stop: float | None, target: float | None) -> 
     return None
 
 
-def trades(log: pd.DataFrame, bars: dict[str, pd.DataFrame], spy: pd.DataFrame) -> list[dict]:
+def trades(log: pd.DataFrame, bars: dict[str, pd.DataFrame], spy: pd.DataFrame, holds: dict[str, int] = HOLD) -> list[dict]:
     """Every pick with its result so far. `bars` and `spy`: adjusted open/high/low/close by date. status: waiting, open, closed, no_fill."""
     out = []
     for r in log.to_dict("records"):
         row = {k: r[k] for k in ("as_of", "side", "ticker", "name", "source")} | {"status": "waiting", "days": 0, "entry": None, "last": None, "exit_date": None, "how": None, "ret": None, "vs_spy": None}
         out.append(row)
-        hold, sign = HOLD[r["side"]], 1 if r["side"] == "buy" else -1
+        hold, sign = holds[r["side"]], 1 if r["side"] == "buy" else -1
         days = [d for d in spy.index if d > r["as_of"]][:hold]
         if not days:
             continue

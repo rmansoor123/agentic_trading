@@ -516,8 +516,16 @@ export interface MorningPlan {
   available: boolean; as_of: string; trade_date: string; updated: string; prices_at: string | null
   buys: PlanCard[]; shorts: PlanCard[]; left_out: { ticker: string; side: 'buy' | 'short'; why: string }[]; trades: PlanPick[]; summary: { buy: PlanSide; short: PlanSide }
   macro: { score: number; label: string; stance: string; week_ago: number | null } | null
-  industries: { strong: PlanMove[]; weak: PlanMove[] }; themes: PlanMove[]
+  industries: { strong: PlanMove[]; weak: PlanMove[] }; themes: PlanMove[]; news: NewsTrades | null; news_trades?: PlanPick[]; news_summary?: { buy: PlanSide; short: PlanSide }
   economy: { et_date: string; et_time: string; event: string; importance: string; estimate: number | null; previous: number | null; unit: string }[]
+}
+export interface NewsTrade {
+  kind: 'group' | 'stock'; title: string; label: string; middle: number; headline: { date: string; title: string; link: string }
+  stocks: { ticker: string; name: string; prev_close: number; price: number; gap: number; stop_pct: number }[]
+}
+export interface NewsTrades {
+  today: string; last_session: string; generated_at: string; failed_at?: string; market: number; buys: NewsTrade[]; shorts: NewsTrade[]
+  buys_left: { group: string; why: string; middle: number }[]; shorts_left: { group: string; why: string; middle: number }[]
 }
 export interface PlanMove { name: string; move: number | null }
 export interface FocusSummary {
@@ -823,6 +831,12 @@ export interface MarketDay {
 }
 export interface MarketLive { on: boolean; why?: string; phase: 'before' | 'open' | 'after' | 'closed'; read_at?: string; traded?: number; members?: number }
 export interface MarketWindow extends MarketDay { live?: MarketLive; start: string; days: number; periods: string[]; best: MarketMover[]; worst: MarketMover[]; median_ret: number | null; weights_since: string | null; fund: string; index: string; funds: { fund: string; index: string }[]; top_share: number; up: number; down: number }
+export type LastingKind = 'steady' | 'turned' | 'new'
+export interface LastingRow { ticker: string; name: string; sector: string; kind: LastingKind; count: number; today: number | null; cells: { v: number | null; days: number | null; top: boolean }[] }
+export interface MarketPersistence {
+  fund: string; index: string; by: 'impact' | 'return'; as_of: string; windows: { key: string; days: number; start: string; ret: number }[]; top: number; weights_since: string | null
+  live: { on: boolean; why?: string; date?: string; read_at?: string; fund?: number | null }; up: LastingRow[]; down: LastingRow[]
+}
 export interface MarketTrend {
   months: number
   start: string | null
@@ -938,6 +952,7 @@ export const api = {
   marketDay: (date?: string) => get<MarketDay>('/market/day' + (date ? qs({ date }) : '')),
   marketLive: (fund: string) => get<MarketWindow>('/market/live' + qs({ fund })),
   marketWindow: (p: { fund: string; period?: string; start?: string; end?: string }) => get<MarketWindow>('/market/window' + qs(p)),
+  marketPersistence: (fund: string, by: string) => get<MarketPersistence>('/market/persistence' + qs({ fund, by })),
   marketTrend: (months: number, fund: string) => get<MarketTrend>('/market/trend' + qs({ months, fund })),
   marketHeatmap: (days: number) => get<MarketHeatmap>('/market/heatmap' + qs({ days })),
   ideaBuckets: () => get<IdeaBucket[]>('/ideas/buckets'),

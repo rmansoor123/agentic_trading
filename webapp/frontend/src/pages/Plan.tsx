@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { api, type MorningPlan, type PlanCard, type PlanMove } from '../lib/api'
+import { api, type MorningPlan, type NewsTrade, type PlanCard, type PlanMove, type PlanPick } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { usd, signedPct, mktcap } from '../lib/format'
 import { Card, PageHeader, Spinner, ErrorBanner, Empty } from '../components/ui'
@@ -56,23 +56,65 @@ function Side({ p, side }: { p: MorningPlan; side: 'buy' | 'short' }) {
   const rows = side === 'buy' ? p.buys : p.shorts
   return (
     <section className="mb-6">
-      <h2 className="mb-3 text-lg font-semibold text-gray-900">{side === 'buy' ? 'Buy' : 'Short'}</h2>
+      <h2 className="mb-3 text-lg font-semibold text-gray-900">{side === 'buy' ? 'Buy' : 'Short'} on price rules</h2>
       {rows.length ? <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">{rows.map((c) => <Pick key={c.ticker} c={c} side={side} />)}</div>
         : <Card className="p-5 text-sm text-gray-700">Nothing passed every check on this side today.</Card>}
     </section>
   )
 }
 
-function Record({ p }: { p: MorningPlan }) {
-  const done = p.trades.filter((t) => t.status !== 'waiting').reverse()
+function NewsCard({ t, side }: { t: NewsTrade; side: 'buy' | 'short' }) {
+  return (
+    <Card className="flex flex-col p-5">
+      <div className="text-lg font-semibold text-gray-900">{t.title}</div>
+      <div className="text-xs text-gray-500">{t.label}, {signedPct(t.middle, 1)} against the S&amp;P before the open</div>
+      <News h={t.headline} />
+      <table className="tnum mt-3 w-full text-sm">
+        <thead><tr className="text-xs text-gray-500"><th className="pb-1 text-left font-medium">{side === 'buy' ? 'Buy' : 'Short'}</th><th className="pb-1 text-right font-medium">Before the open</th><th className="pb-1 text-right font-medium">Stop</th></tr></thead>
+        <tbody>{t.stocks.map((s) => (
+          <tr key={s.ticker} className="border-t border-gray-100">
+            <td className="py-1.5"><Link to={`/research?ticker=${s.ticker}`} className="font-semibold text-gray-900 hover:text-indigo-700" title={s.name}>{s.ticker}</Link></td>
+            <td className="text-right">{usd(s.price, 2)} <span className={`text-xs ${tone(s.gap)}`}>{signedPct(s.gap, 1)}</span></td>
+            <td className="text-right">{usd(s.price * (1 + s.stop_pct), 2)} <span className="text-xs text-gray-500">{signedPct(s.stop_pct, 1)}</span></td>
+          </tr>))}</tbody>
+      </table>
+    </Card>
+  )
+}
+
+function NewsToday({ p }: { p: MorningPlan }) {
+  const n = p.news && p.news.today === p.trade_date && p.news.buys ? p.news : null
+  const part = (side: 'buy' | 'short') => {
+    const rows = (side === 'buy' ? n?.buys : n?.shorts) ?? [], left = (side === 'buy' ? n?.buys_left : n?.shorts_left) ?? []
+    return (
+      <div className="mb-4">
+        <h3 className="mb-2 text-sm font-semibold text-gray-900">{side === 'buy' ? 'Buy on news' : 'Short on news'}</h3>
+        {rows.length > 0 ? <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">{rows.map((t) => <NewsCard key={t.title} t={t} side={side} />)}</div>
+          : <Card className="p-4 text-sm text-gray-700">No {side === 'buy' ? 'rising' : 'falling'} group or stock had solid news this morning. The {side === 'buy' ? 'buys' : 'shorts'} further down come from price rules.</Card>}
+        {left.length > 0 && <p className="mt-2 text-xs text-gray-500">Moving together, but left out: {left.map((x) => `${x.group} (${signedPct(x.middle, 1)}, ${x.why})`).join('; ')}.</p>}
+      </div>
+    )
+  }
+  return (
+    <section className="mb-8">
+      <h2 className="text-lg font-semibold text-gray-900">News trades today</h2>
+      <p className="mb-3 text-sm text-gray-600">Groups of stocks moving together on one story, then single stocks on solid news. Enter at the open, out by the same day's close.{n && ` Prices as of ${clock(n.generated_at)} PT.`}</p>
+      {n ? <>{part('buy')}{part('short')}</> : <Card className="p-4 text-sm text-gray-700">The list for {day(p.trade_date)} is made before the open, from 5:45 AM PT.</Card>}
+      <p className="mt-3 text-xs text-gray-500">Not proven. Since 2014, trading with a group that moved together at the open came out even with the S&amp;P by the close, for buys and for shorts, before looking at the news behind it. Every trade here is written down before the open and scored.</p>
+    </section>
+  )
+}
+
+function Record({ title, trades, summary }: { title: string; trades: PlanPick[]; summary: MorningPlan['summary'] }) {
+  const done = trades.filter((t) => t.status !== 'waiting').reverse()
   const line = (k: 'buy' | 'short') => {
-    const s = p.summary[k], name = k === 'buy' ? 'Buys' : 'Shorts'
+    const s = summary[k], name = k === 'buy' ? 'Buys' : 'Shorts'
     if (s.ret == null) return <p key={k}><span className="font-medium text-gray-900">{name}:</span> {s.waiting ? `${s.waiting} waiting for the open` : 'none yet'}</p>
     return <p key={k}><span className="font-medium text-gray-900">{name}:</span> {s.closed ? `${s.closed} closed` : `${s.open} open`}, average <span className={`tnum ${tone(s.ret)}`}>{signedPct(s.ret)}</span>, <span className={`tnum ${tone(s.vs_spy)}`}>{signedPct(s.vs_spy ?? 0)}</span> against the S&amp;P, {Math.round((s.win ?? 0) * 100)}% gained</p>
   }
   return (
     <Card className="mb-5 overflow-x-auto">
-      <div className="space-y-1 px-5 py-4 text-sm text-gray-700"><h2 className="font-semibold text-gray-900">How earlier plans did</h2>{line('buy')}{line('short')}</div>
+      <div className="space-y-1 px-5 py-4 text-sm text-gray-700"><h2 className="font-semibold text-gray-900">{title}</h2>{line('buy')}{line('short')}</div>
       {done.length > 0 && (
         <table className="w-full min-w-[640px] text-sm">
           <thead><tr className="border-t border-gray-100 text-xs text-gray-500"><th className="py-2 pl-5 text-left font-medium">Pick</th><th className="px-2 text-left font-medium">Chosen</th><th className="px-2 text-left font-medium">Status</th>
@@ -112,9 +154,11 @@ export default function Plan() {
             </div>
             {p.economy.length > 0 && <p className="mt-4 border-t border-gray-100 pt-3 text-sm text-gray-700"><span className="font-medium text-gray-900">Due that day (PT):</span> {p.economy.map((e) => `${pacific(e.et_time)} ${e.event}`).join(' · ')}</p>}
           </Card>
+          <NewsToday p={p} />
           <Side p={p} side="buy" />
           <Side p={p} side="short" />
-          <Record p={p} />
+          {p.news_trades && p.news_summary && p.news_trades.length > 0 && <Record title="How earlier news trades did" trades={p.news_trades} summary={p.news_summary} />}
+          <Record title="How earlier plans did" trades={p.trades} summary={p.summary} />
           <div className="text-xs leading-relaxed text-gray-500">
             <p>Not proven yet. The short score passed a 13-year test with a small average edge and rare huge losses. The dip buys beat the S&amp;P by 0.5% a trade since 2014, which could be luck. This plan has its own record from its first day, judged after 60 sessions.</p>
             {p.left_out.length > 0 && <p className="mt-2">Passed over: {p.left_out.map((x) => `${x.ticker} (${x.side}: ${x.why})`).join(', ')}.</p>}

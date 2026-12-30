@@ -1805,3 +1805,20 @@ prices already include (LILA, LILAK). Of 261 extreme year-to-date movers, 257 ag
 requests (3 to 4 seconds), only while the page is open, shared by all funds for 45 seconds, nothing stored, no EODHD calls. Weights are last night's. After the bell, and for a day not stored yet, the
 regular session's last price counts. Checked by hiding December 29 from a copy: all seven index returns equal to two decimals, sector contributions within 0.01 points, performers the same but for two small ONEQ stocks.
 Without a login or before the first trade the page shows the last close and says why.
+
+## 2026-12-30 — News trades before the open, and the names that keep moving an index
+
+The user: the morning brief must turn news into trades, every morning, for buys and shorts. On Dec 30 the brief held seven cybersecurity stocks
+and their headlines, but read each stock alone and called three of them "no story found".
+
+**News trades** (`barstore.news_trades`, section `news_trades` of data/morning.json, first section of the Morning plan; spec
+`docs/superpowers/specs/2026-12-30-news-trades-design.md`): groups moving together on one story, then single stocks on solid news. In at the
+open, out at that day's close, written to `news_trades_log.parquet` before the open and scored each evening. The price-only test
+(`scripts/run_news_trades_study.py`, 23,024 group moves since 2014): buys -0.00% and shorts +0.06% a day against SPY, t -0.1 and 1.2; over 5 sessions
+-0.03% and -0.28%. Moving together alone is worth nothing. Single gaps without a group fell back slightly the same day (buying the up ones -0.19%, t -9.4).
+Whether a story changes this is tested separately; until then the page says "not proven".
+
+**Persistence** (`MarketService.persistence`, "Names that keep moving" on /spy): 12 windows from 1 day to 2 years, by points for the fund or by own
+return, kinds steady, turned and new. `history_months` went from 13 to 25 for it. `scripts/run_persistence_study.py`, today's S&P 500 members since 2014:
+by effect nothing (|t| 1.2 or less); by return steady winners +0.39% over 5 sessions (t 2.3) and steady losers +0.47% (t 2.5), so it does not tell the
+direction. It is a map of who drives the index, not a signal, and the page says so.

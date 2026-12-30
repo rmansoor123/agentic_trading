@@ -56,6 +56,7 @@ def stubbed(tmp_path, monkeypatch):
     monkeypatch.setattr(pm, "macro_section", lambda *a: {"score": 0.5})
     monkeypatch.setattr(pm, "company_cds_section", lambda *a: {"rows": []})
     monkeypatch.setattr(pm, "industries_section", lambda *a: {"industries": []})
+    monkeypatch.setattr(pm, "news_trades_section", lambda *a: {"buys": [], "shorts": []})
     monkeypatch.setattr(pm, "trending_section", lambda *a: {"rows": [], "industries": a[5]})
     monkeypatch.setattr(pm, "correlation_section", lambda *a: {"industries": []})
     monkeypatch.setattr(pm, "board_section", lambda *a: {"groups": []})
@@ -148,3 +149,30 @@ def test_a_trending_row_carries_its_move_its_news_and_its_backdrop(tmp_path):
     assert bad["label"] == "News feed unavailable" and not bad["tested_short"]
     with pytest.raises(RuntimeError):
         pm.trending_section(str(tmp_path), Adapter(), "2026-12-28", u, pd.Series(dtype=float), ind, cds)
+
+
+def test_news_trades_are_written_down_once_an_open(tmp_path, monkeypatch):
+    class Store:
+        def __init__(self, d): pass
+        def benchmark(self, *a, **k): return pd.DataFrame({"close": [100.0]})
+        def history(self, *a, **k): return pd.DataFrame({"date": [f"2026-11-{d:02d}" for d in range(1, 21)], "high": 10.5, "low": 9.5, "close": 10.0})
+
+    class News:
+        def fetch_news(self, t, start, limit): return [{"date": "2026-12-24T22:00:00+00:00", "title": f"{t} wins FDA approval", "link": "https://x"}]
+    monkeypatch.setattr(pm, "BarStore", Store)
+    uni = pd.DataFrame({"close": [10.0, 10.0], "name": ["Abc", "Def"], "industry": ["X", "Y"]}, index=["ABC", "DEF"])
+    q = pd.DataFrame({"eth_volume": [1e6, 1e6]}, index=["ABC", "DEF"])
+    since, now = dt.datetime(2026, 12, 24, 13, tzinfo=pm.ET), dt.datetime(2026, 12, 28, 9, 15, tzinfo=pm.ET)
+
+    def go(price, at=now):
+        return pm.news_trades_section(str(tmp_path), News(), uni, q, pd.Series({"SPY": 100.0, "ABC": price, "DEF": 10.0}), since, at)
+    out = go(11.0)
+    s = out["buys"][0]["stocks"][0]
+    assert s["ticker"] == "ABC" and s["gap"] == pytest.approx(0.1) and s["stop_pct"] == pytest.approx(-0.1) and out["shorts"] == []
+    go(11.5)
+    log = pd.read_parquet(tmp_path / "news_trades_log.parquet")
+    assert len(log) == 1 and log.iloc[0][["as_of", "side", "ticker"]].tolist() == ["2026-12-24", "buy", "ABC"]
+    go(10.0, now.replace(hour=10))                    # after the open nothing is rewritten
+    assert len(pd.read_parquet(tmp_path / "news_trades_log.parquet")) == 1
+    go(10.0)                                          # the last list before the open counts, even an empty one
+    assert pd.read_parquet(tmp_path / "news_trades_log.parquet").empty

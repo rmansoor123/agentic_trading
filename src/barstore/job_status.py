@@ -72,8 +72,8 @@ def _briefing(data_dir, now):
     m = _load(data_dir, "morning.json")
     if m:                                    # absent only before its first run
         late = [n for k, n in (("macro", "macro view"), ("board", "markets board"), ("company_cds", "company CDS"), ("fx", "currencies"), ("countries", "country news"), ("industries", "industries"),
-                                 ("news", "market news"), ("movers", "pre-market movers"), ("trending", "trending stocks"), ("correlation", "index correlation"))
-                if ((m.get(k) or {}).get("today") or "") < day]
+                                 ("news", "market news"), ("movers", "pre-market movers"), ("news_trades", "news trades"), ("trending", "trending stocks"), ("correlation", "index correlation"))
+                if k in m and ((m[k] or {}).get("today") or "") < day]
         if late:
             return "problem", f"Missing this morning: {', '.join(late)}", b["today"]
     return "ok", f"{b['priced']} names priced", b["today"]

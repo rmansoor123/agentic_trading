@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { api, type MarketDay, type MarketLive, type MarketMover, type MarketTrend } from '../lib/api'
+import { api, type LastingKind, type LastingRow, type MarketDay, type MarketLive, type MarketMover, type MarketPersistence, type MarketTrend } from '../lib/api'
 import { diverging } from '../lib/diverging'
 import { useAsync } from '../lib/useAsync'
 import { signedPct } from '../lib/format'
@@ -247,6 +247,124 @@ function DayView({ fund }: { fund: string }) {
   )
 }
 
+// ---- persistence view -------------------------------------------------------------
+
+const WINDOW_LABELS: Record<string, string> = { '1D': '1 day', '3D': '3 days', '5D': '5 days', '10D': '2 wks', '3W': '3 wks', '1M': '1 mo', '2M': '2 mo', '3M': '3 mo', '6M': '6 mo', YTD: 'YTD', '1Y': '1 yr', '2Y': '2 yrs' }
+const KINDS: LastingKind[] = ['steady', 'turned', 'new']
+const KIND_TEXT: Record<'up' | 'down', Record<LastingKind, [string, string]>> = {
+  up: { steady: ['Steady', 'pushed it up over the long and the short windows'], turned: ['Turned down', 'pushed it up for months, but pulled it down over the last 5 days and 2 weeks'], new: ['New', 'pushing it up mainly in the last days'] },
+  down: { steady: ['Steady', 'pulled it down over the long and the short windows'], turned: ['Turned up', 'pulled it down for months, but pushed it up over the last 5 days and 2 weeks'], new: ['New', 'pulling it down mainly in the last days'] },
+}
+
+const RETURN_TEXT: typeof KIND_TEXT = {
+  up: { steady: ['Steady', 'among the best over the long and the short windows'], turned: ['Turned down', 'among the best for months, but down over the last 5 days and 2 weeks'], new: ['New', 'among the best mainly in the last days'] },
+  down: { steady: ['Steady', 'among the worst over the long and the short windows'], turned: ['Turned up', 'among the worst for months, but up over the last 5 days and 2 weeks'], new: ['New', 'among the worst mainly in the last days'] },
+}
+
+function LastingTable({ d, side, show }: { d: MarketPersistence; side: 'up' | 'down'; show: 'size' | 'days' }) {
+  const text = (d.by === 'impact' ? KIND_TEXT : RETURN_TEXT)[side], rows = d[side], unit = d.by === 'impact' ? 'points' : 'return'
+  const scale = d.windows.map((_, i) => Math.max(1e-6, ...[...d.up, ...d.down].map((r) => Math.abs(r.cells[i].v ?? 0))))
+  const size = (v: number | null) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d.by === 'impact' ? 2 : 0)}${d.by === 'impact' ? '' : '%'}`)
+  const cell = (r: LastingRow, i: number) => {
+    const c = r.cells[i], days = c.days == null ? '—' : `${Math.round(c.days * 100)}%`, n = d.windows[i].days
+    const col = show === 'size' ? diverging(c.v, scale[i]) : diverging(c.days == null || n === 1 ? null : (side === 'up' ? 1 : -1) * (c.days - 0.5), 0.3)
+    return (
+      <td key={d.windows[i].key} className="px-0.5 py-1 text-right">
+        <span className={`inline-block w-full min-w-11 rounded px-1 py-0.5 ${c.top ? 'font-semibold' : ''}`} style={{ background: col.bg, color: col.fg }}
+              title={`${r.ticker}, ${WINDOW_LABELS[d.windows[i].key]}: ${size(c.v)} ${unit}, ${days} of ${n} days${c.top ? `, among the ${d.top} strongest` : ''}`}>
+          {show === 'size' ? size(c.v) : days}
+        </span>
+      </td>
+    )
+  }
+  return (
+    <Card className="overflow-x-auto p-5">
+      <h3 className="text-sm font-semibold text-gray-900">{d.by === 'impact' ? (side === 'up' ? `Kept pushing ${d.fund} up` : `Kept pulling ${d.fund} down`) : side === 'up' ? 'Kept rising the most' : 'Kept falling the most'}</h3>
+      {rows.length === 0 ? <Empty message="No stock did this consistently" /> : (
+        <table className="tnum mt-3 w-full min-w-[960px] text-xs">
+          <thead>
+            <tr className="text-gray-500">
+              <th className="pb-2 text-left font-medium">Stock</th>
+              <th className="px-1 pb-2 text-right font-medium" title={`Windows in which it was among the ${d.top} strongest`}>Windows</th>
+              {d.live.on && <th className="px-1 pb-2 text-right font-medium">Today</th>}
+              {d.windows.map((w) => <th key={w.key} className="px-1 pb-2 text-right font-medium">{WINDOW_LABELS[w.key]}</th>)}
+            </tr>
+            <tr className="border-t border-gray-100 text-gray-500">
+              <td className="py-1.5">{d.fund} itself</td><td />
+              {d.live.on && <td className="px-1 text-right">{ret(d.live.fund, 1)}</td>}
+              {d.windows.map((w) => <td key={w.key} className="px-1 text-right">{ret(w.ret, 1)}</td>)}
+            </tr>
+          </thead>
+          <tbody>
+            {KINDS.filter((k) => rows.some((r) => r.kind === k)).map((k) => (
+              <Fragment key={k}>
+                <tr><td colSpan={d.windows.length + 3} className="pb-1 pt-4 text-gray-500"><span className="font-semibold text-gray-900">{text[k][0]}</span>: {text[k][1]}</td></tr>
+                {rows.filter((r) => r.kind === k).map((r) => (
+                  <tr key={r.ticker} className="border-t border-gray-50">
+                    <td className="max-w-40 truncate py-1 pr-2" title={`${r.name}, ${r.sector}`}>
+                      <Link to={`/research?ticker=${r.ticker}`} className="text-sm font-semibold text-gray-900 hover:text-indigo-700">{r.ticker}</Link> <span className="text-gray-500">{r.name}</span>
+                    </td>
+                    <td className="px-1 text-right text-gray-700">{r.count} of {d.windows.length}</td>
+                    {d.live.on && <td className={`px-1 text-right font-medium ${(r.today ?? 0) >= 0 ? 'text-blue-700' : 'text-red-700'}`}>{r.today == null ? '—' : d.by === 'impact' ? size(r.today) : ret(r.today, 1)}</td>}
+                    {d.windows.map((_, i) => cell(r, i))}
+                  </tr>
+                ))}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
+  )
+}
+
+function PersistenceView({ fund, index }: { fund: string; index: string }) {
+  const [by, setBy] = useState<'impact' | 'return'>('impact')
+  const [show, setShow] = useState<'size' | 'days'>('size')
+  const { data: d, loading, error, reload } = useAsync(() => api.marketPersistence(fund, by), [fund, by])
+  useEffect(() => {
+    const id = setInterval(() => { if (!document.hidden) reload() }, 60_000)
+    return () => clearInterval(id)
+  }, [reload])
+  const pick = (on: boolean) => `rounded-md px-3 py-1 text-sm ${on ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`
+  const box = 'flex rounded-lg border border-gray-200 bg-white p-0.5'
+  return (
+    <section id="persistence" className="scroll-mt-6 space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold text-gray-900">Names that keep moving the {index}</h2>
+        <p className="mt-1 max-w-3xl text-sm text-gray-600">
+          Stocks that were among the {d?.top ?? 30} strongest on the same side in window after window, from 1 day to 2 years. A dark cell is a big push; bold means it made the top {d?.top ?? 30} in that window.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <div className={box} role="group" aria-label="Rank by">
+          <button type="button" aria-pressed={by === 'impact'} className={pick(by === 'impact')} onClick={() => setBy('impact')}>By effect on {fund}</button>
+          <button type="button" aria-pressed={by === 'return'} className={pick(by === 'return')} onClick={() => setBy('return')}>By own return, any size</button>
+        </div>
+        <div className={box} role="group" aria-label="Show">
+          <button type="button" aria-pressed={show === 'size'} className={pick(show === 'size')} onClick={() => setShow('size')}>{by === 'impact' ? 'Points' : 'Return'}</button>
+          <button type="button" aria-pressed={show === 'days'} className={pick(show === 'days')} onClick={() => setShow('days')}>Share of days</button>
+        </div>
+      </div>
+      {error && <ErrorBanner message={error} />}
+      {!d && loading && <Spinner />}
+      {d && (
+        <>
+          <LastingTable d={d} side="up" show={show} />
+          <LastingTable d={d} side="down" show={show} />
+          <p className="max-w-3xl text-xs text-gray-500">
+            Windows end at the close of {longDay(d.as_of)}{d.live.on ? '; Today is live and not part of them' : ''}. {show === 'days' ? (by === 'impact' ? 'Share of days: how often the stock pushed that way.' : `Share of days: how often it did better (or worse) than ${d.fund}.`) : by === 'impact' ? `Points are percentage points of ${d.fund}'s return.` : "Return is the stock's own."} 2 weeks is 10 trading days.
+            {d.weights_since && ` We save the members every week since ${longDay(d.weights_since)}, so for earlier dates stocks that have left the index are missing.`}
+          </p>
+          <p className="max-w-3xl text-xs text-gray-500">
+            This shows who is driving the index; it is not a buy or short signal by itself. Tested on today's S&amp;P 500 members since 2014: ranked by effect, these names did no better or worse than the average member over the next 5 or 10 days. Ranked by own return, the steady winners did 0.4% better over 5 days, but so did the steady losers, so shorting a steady loser has not paid.
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
+
 // ---- trend view ------------------------------------------------------------------
 
 function foldSectors(t: MarketTrend) {
@@ -390,8 +508,13 @@ export default function Spy() {
           </button>
         ))}
       </div>
+      <nav className="-mt-4 flex flex-wrap gap-x-4 text-sm" aria-label="On this page">
+        <a href="#persistence" className="text-indigo-700 hover:underline">Names that keep moving the {index} ↓</a>
+        <a href="#sectors" className="text-indigo-700 hover:underline">Sectors over time ↓</a>
+      </nav>
       <DayView fund={fund} />
-      <TrendView fund={fund} index={index} />
+      <PersistenceView fund={fund} index={index} />
+      <div id="sectors" className="scroll-mt-6"><TrendView fund={fund} index={index} /></div>
     </div>
   )
 }

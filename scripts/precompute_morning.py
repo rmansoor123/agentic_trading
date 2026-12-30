@@ -27,7 +27,7 @@ import pandas as pd
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
-from barstore import market_news as N, movers as M, news_store, trending as T   # noqa: E402
+from barstore import market_news as N, movers as M, news_store, news_trades as NT, trending as T   # noqa: E402
 from barstore.adapters.eodhd import EODHDAdapter                  # noqa: E402
 from barstore.briefing import ET, confirmed                       # noqa: E402
 from barstore.lab.panel import load_adjusted_bars                 # noqa: E402
@@ -52,7 +52,7 @@ INDEXES = {"N225.INDX": "Japan (Nikkei)", "HSI.INDX": "Hong Kong (Hang Seng)", "
            "EURUSD.FOREX": "Euro vs dollar", "BTC-USD.CC": "Bitcoin"}
 EARLY = {"SPY": "S&P 500", "QQQ": "Nasdaq 100", "IWM": "Small caps", "TLT": "Long Treasury bonds",
          "GLD": "Gold", "USO": "Oil", "UUP": "Dollar"}
-SECTIONS = ("macro", "board", "company_cds", "fx", "countries", "industries", "news", "movers", "trending", "correlation")
+SECTIONS = ("macro", "board", "company_cds", "fx", "countries", "industries", "news", "movers", "news_trades", "trending", "correlation")
 EVENING = ("macro", "board", "company_cds", "fx", "countries")
 AFTER_INDICATORS = ("industries", "trending", "correlation")
 MAX_ARTICLES = 100
@@ -305,6 +305,58 @@ def movers_section(adapter, uni: pd.DataFrame, q: pd.DataFrame, early: pd.Series
     return {"up": up, "down": down, "scanned": int(len(uni)), "traded": int(early.index.isin(uni.index).sum())}
 
 
+def news_trades_section(data_dir: str, adapter, uni: pd.DataFrame, q: pd.DataFrame, early: pd.Series, since: dt.datetime, now: dt.datetime) -> dict:
+    """Up to three news trades a side for this open (barstore.news_trades), written down for scoring while the open is still ahead."""
+    if q.empty or "SPY" not in early:
+        raise RuntimeError("no pre-market quotes")
+    last, today = since.date().isoformat(), now.date().isoformat()
+    utc = since.astimezone(dt.timezone.utc).isoformat()[:19]
+    store = BarStore(data_dir)
+    price = early.reindex(uni.index).dropna()
+    spy = early["SPY"] / float(store.benchmark(last, last, as_of=last)["close"].iloc[-1]) - 1
+    gap = price / uni["close"].reindex(price.index) - 1
+    dollars = price * q["eth_volume"].reindex(price.index).astype("float64")
+    kept: dict[str, list] = {}
+    asked, failed = 0, 0
+
+    def news(t):
+        nonlocal asked, failed
+        if t not in kept:
+            asked += 1
+            try:
+                kept[t] = adapter.fetch_news(t, utc[:10], 40)
+            except Exception as e:                   # noqa: BLE001 — its text holds the API token
+                failed += 1
+                log.warning("no news for %s: %s", t, type(e).__name__)
+                kept[t] = []
+        return kept[t]
+
+    def stock(t, side):
+        h = store.history(t, (since.date() - dt.timedelta(days=60)).isoformat(), last, as_of=last).drop_duplicates("date").set_index("date")
+        prev = h["close"].shift(1)
+        day = float(pd.concat([h["high"] - h["low"], (h["high"] - prev).abs(), (h["low"] - prev).abs()], axis=1).max(axis=1).tail(14).mean())
+        return {"ticker": t, "name": _TAIL.sub("", str(uni.at[t, "name"] or t)).strip(" ,-"), "prev_close": float(uni.at[t, "close"]), "price": float(price[t]), "gap": float(gap[t]),
+                "stop_pct": -side * day / float(uni.at[t, "close"])}
+    out = {}
+    for key, side in (("buys", 1), ("shorts", -1)):
+        cards, left = NT.choose(side, gap, spy, dollars, uni, news, utc)
+        out[key] = [{**c, "stocks": [stock(t, side) for t in c["stocks"]]} for c in cards]
+        out[f"{key}_left"] = left[:5]
+    if asked and failed > asked / 2:
+        raise RuntimeError("the stock news feed is not answering")
+    if now.time() < OPEN and last < today:
+        path = os.path.join(data_dir, "news_trades_log.parquet")
+        old = pd.read_parquet(path) if os.path.exists(path) else pd.DataFrame(columns=NT.COLUMNS)
+        new = [{"as_of": last, "side": side, "ticker": s["ticker"], "name": s["name"], "source": c["title"] if c["kind"] == "group" else c["label"], "stop": s["stop_pct"], "target": None,
+                "recorded_at": now.astimezone(dt.timezone.utc).isoformat(timespec="seconds")} for key, side in (("buys", "buy"), ("shorts", "short")) for c in out[key] for s in c["stocks"]]
+        old = old[old["as_of"] != last]              # the later run before the same open replaces the earlier one
+        new = pd.DataFrame(new, columns=NT.COLUMNS).astype({"stop": float, "target": float})
+        both = new if old.empty else old if new.empty else pd.concat([old, new], ignore_index=True)
+        both.to_parquet(path + ".tmp", index=False)
+        os.replace(path + ".tmp", path)
+    return {**out, "market": float(spy)}
+
+
 def trending_section(data_dir: str, adapter, last: str, uni: pd.DataFrame, early: pd.Series, industries: dict | None, cds: dict | None) -> dict:
     """Stocks with a large move since the close, in the last session or over a week, and the story behind each."""
     cols = {"ret_1d": "1D", "ret_5d": "5D", "mom_21": "1M", "mom_126": "6M", "ma200": "ma200"}
@@ -428,8 +480,8 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
     path = os.path.join(data_dir, "morning.json")
     old = _load(path)
     live = now >= since and last < today
-    uni = universe(data_dir, last) if {"movers", "industries", "trending"} & set(only) else pd.DataFrame()
-    q = quotes(adapter, sorted({*uni.index, *V.TICKERS, *K.FUNDS, *I.FUNDS.values()})) if live and {"macro", "board", "movers", "industries", "trending"} & set(only) else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
+    uni = universe(data_dir, last) if {"movers", "news_trades", "industries", "trending"} & set(only) else pd.DataFrame()
+    q = quotes(adapter, sorted({*uni.index, *V.TICKERS, *K.FUNDS, *I.FUNDS.values()})) if live and {"macro", "board", "movers", "news_trades", "industries", "trending"} & set(only) else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
     early = early_prices(q, since, uni["close"] if len(uni) else pd.Series(dtype="float64"))
     at = now.isoformat(timespec="minutes")
     build = {"macro": lambda: macro_section(data_dir, adapter, today, last, early),
@@ -438,6 +490,7 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
              "fx": lambda: fx_section(adapter, today), "countries": lambda: countries_section(data_dir, adapter, now, last),
              "industries": lambda: industries_section(data_dir, last, uni, early, now),
              "news": lambda: news_section(since), "movers": lambda: movers_section(adapter, uni, q, early, since),
+             "news_trades": lambda: news_trades_section(data_dir, adapter, uni, q, early, since, now),
              "trending": lambda: trending_section(data_dir, adapter, last, uni, early, out.get("industries"), out.get("company_cds")),
              "correlation": lambda: correlation_section(data_dir, adapter, last)}
     out = {"today": today, "last_session": last}

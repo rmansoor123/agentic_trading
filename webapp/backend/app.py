@@ -350,11 +350,11 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         def short(x):
             return {"name": x["name"], "move": x["moves"].get("6M")}
         up = sorted((x for x in themes if x.get("above200") and x.get("m3") is not None), key=lambda x: -x["m3"])[:3]
-        b = load("briefing.json")
+        b, news = load("briefing.json"), m.get("news_trades") or {}
         events = [e for e in (b.get("economy") or {}).get("week", []) + (b.get("economy") or {}).get("today", []) if e.get("et_date") == d["trade_date"] and e.get("importance") in ("high", "medium")]
         return {"available": True, **d, "macro": {k: macro.get(k) for k in ("score", "label", "stance", "week_ago", "generated_at")} if macro else None,
                 "industries": {"strong": [short(x) for x in ind[:3]], "weak": [short(x) for x in ind[::-1][:3]]},
-                "themes": [{"name": x["theme"], "move": x["m3"]} for x in up], "economy": sorted(events, key=lambda e: e["et_time"])}
+                "themes": [{"name": x["theme"], "move": x["m3"]} for x in up], "news": news or None, "economy": sorted(events, key=lambda e: e["et_time"])}
 
     @app.get("/api/jobs")
     def scheduled_jobs():
@@ -461,6 +461,11 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
     def market_live(fund: str = "SPY"):
         """What is driving an index fund today, on Schwab's real-time quotes (read-only); the last close when there are none."""
         return market.live(fund)
+
+    @app.get("/api/market/persistence")
+    def market_persistence(fund: str = "SPY", by: str = "impact"):
+        """The names that keep pushing an index fund up or down, from 1 day to 2 years."""
+        return market.persistence(fund, by)
 
     @app.get("/api/market/window")
     def market_window(period: str | None = None, start: str | None = None, end: str | None = None, fund: str = "SPY"):

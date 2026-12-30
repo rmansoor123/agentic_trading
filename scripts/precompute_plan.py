@@ -105,6 +105,18 @@ def card(side: str, c: dict, as_of: str, news: list[dict]) -> dict:
             "headline": news[0] if news else None, "now": None}
 
 
+def news_record(data_dir: str, store: BarStore, as_of: str) -> list[dict]:
+    """Every news trade written down before an open (scripts/precompute_morning.py): from that open to the same day's close."""
+    path = os.path.join(data_dir, "news_trades_log.parquet")
+    log = pd.read_parquet(path) if os.path.exists(path) else pd.DataFrame()
+    if log.empty:
+        return []
+    start = str(log["as_of"].min())
+    spy = store.benchmark(start, as_of, as_of=as_of).drop_duplicates("date").set_index("date")
+    bars = {t: store.history(t, start, as_of, as_of=as_of).drop_duplicates("date").set_index("date") for t in log["ticker"].unique()}
+    return P.trades(log, bars, spy, {"buy": 1, "short": 1})
+
+
 def evening(data_dir: str, adapter=None, now: dt.datetime | None = None) -> dict:
     now, store = now or dt.datetime.now(dt.timezone.utc), BarStore(data_dir)
     as_of = str(store._ticker_bars("SPY")["date"].astype(str).max())
@@ -143,8 +155,9 @@ def evening(data_dir: str, adapter=None, now: dt.datetime | None = None) -> dict
         start = str(log["as_of"].min())
         spy = store.benchmark(start, as_of, as_of=as_of).drop_duplicates("date").set_index("date")
         rows = P.trades(log, {t: store.history(t, start, as_of, as_of=as_of).drop_duplicates("date").set_index("date") for t in log["ticker"].unique()}, spy)
+    news_rows = news_record(data_dir, store, as_of)
     out = {"as_of": as_of, "trade_date": trade_date, "updated": now.isoformat(timespec="seconds"), "prices_at": None, "buys": buys, "shorts": shorts, "left_out": left_b + left_s,
-           "trades": rows, "summary": P.summary(rows)}
+           "trades": rows, "summary": P.summary(rows), "news_trades": news_rows, "news_summary": P.summary(news_rows)}
     _write(data_dir, out)
     print(f"plan for {trade_date}: buy {[c['ticker'] for c in buys]}, short {[c['ticker'] for c in shorts]}, left out {out['left_out']}")
     return out
