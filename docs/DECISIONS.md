@@ -1818,7 +1818,8 @@ open, out at that day's close, written to `news_trades_log.parquet` before the o
 -0.03% and -0.28%. Moving together alone is worth nothing. Single gaps without a group fell back slightly the same day (buying the up ones -0.19%, t -9.4).
 Whether a story changes this is tested separately; until then the page says "not proven".
 
-**Persistence** (`MarketService.persistence`, "Names that keep moving" on /spy): 12 windows from 1 day to 2 years, by points for the fund or by own
-return, kinds steady, turned and new. `history_months` went from 13 to 25 for it. `scripts/run_persistence_study.py`, today's S&P 500 members since 2014:
-by effect nothing (|t| 1.2 or less); by return steady winners +0.39% over 5 sessions (t 2.3) and steady losers +0.47% (t 2.5), so it does not tell the
-direction. It is a map of who drives the index, not a signal, and the page says so.
+**What keeps moving it** (`MarketService.keeps`, a tab on /spy). The first version, a table of 12 windows by 23 stocks, was live for half an hour; the
+user: "awkward and unreadable, it tells me nothing" (it is in commit 6938ff9). Now one period at a time: a sentence with the answer, then the industries
+and stocks that went the same way on at least 55% of its days (weeks from 6 months, months for 2 years), each with a strip of its days, and the
+big ones that were not steady. GOOG and GOOGL count as one. `history_months` went from 13 to 25 for it. `scripts/run_persistence_study.py`, today's
+S&P 500 members since 2014, 20 tests (5 windows, both sides, next 5 and 10 sessions): |t| 1.8 or less, so it explains the index and predicts nothing.

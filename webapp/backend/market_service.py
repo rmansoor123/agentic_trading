@@ -37,7 +37,10 @@ _TOP_N = 10
 _TOP_PERF = 30          # best and worst performers
 _MAX_GAP = 5            # sessions without a trade before a holding counts as unpriced
 PERIODS = {"1D": 1, "5D": 5, "10D": 10, "1M": 21, "3M": 63, "6M": 126, "1Y": 252}      # sessions, as on the macro board
-LASTING = {"1D": 1, "3D": 3, "5D": 5, "10D": 10, "3W": 15, "1M": 21, "2M": 42, "3M": 63, "6M": 126, "YTD": 0, "1Y": 252, "2Y": 504}      # the persistence view's
+LASTING = {"1D": 1, "3D": 3, "5D": 5, "10D": 10, "3W": 15, "1M": 21, "2M": 42, "3M": 63, "6M": 126, "YTD": 0, "1Y": 252, "2Y": 504}      # windows of "what keeps moving it"
+STEADY, MIN_POINTS = 0.55, 0.0001          # the same way in 55% of the bars, and at least 0.01 points in all
+KEEP_ROWS = {"industries": 6, "stocks": 10}
+SHARES = {"GOOG": "GOOGL", "FOX": "FOXA", "NWS": "NWSA"}
 
 
 class MarketService:
@@ -201,12 +204,12 @@ class MarketService:
     def _holding_info(self, fund: str = "SPY") -> pd.DataFrame:
         p = self._path(self._name("holdings", fund))
         if not os.path.exists(p):
-            return pd.DataFrame(columns=["name", "sector"])
+            return pd.DataFrame(columns=["name", "sector", "industry"])
         h = pd.read_parquet(p)
         h = h[h["snapshot_date"] == h["snapshot_date"].max()]
         aliases = self.cfg.get("holdings_aliases") or {}
         h = h.assign(ticker=h["ticker"].map(lambda t: aliases.get(t, t)))
-        return h.drop_duplicates("ticker").set_index("ticker")[["name", "sector"]]
+        return h.reindex(columns=["ticker", "name", "sector", "industry"]).drop_duplicates("ticker").set_index("ticker")[["name", "sector", "industry"]]
 
     def day(self, date: str | None = None) -> dict:
         all_dates = self.dates()
@@ -338,40 +341,68 @@ class MarketService:
         q, at = self.quotes.get({*funds, *self._etf_labels(), *(t for s in end.values() for t in s.index)}, self.data_dir)
         return q, at, end
 
-    def persistence(self, fund: str = "SPY", by: str = "impact", now: dt.datetime | None = None) -> dict:
-        """The names that keep pushing the fund up or down: for each window of LASTING, every stock's points (`by` impact) or return
-        (`by` return), the share of days it was on that side, and in how many windows it was among the _TOP_PERF strongest."""
-        if by not in ("impact", "return"):
-            raise BadRequest("by must be impact or return")
+    def keeps(self, fund: str = "SPY", period: str = "1M", now: dt.datetime | None = None) -> dict:
+        """What has kept moving the fund the same way over one window of LASTING: industries and stocks that lifted or dragged it in
+        most of its days (weeks, months for the long ones), and the big ones that did not do so steadily."""
         dates = self.dates(fund)
         if not dates:
             raise BadRequest("market map is empty")
-        st = self._table(self._name("stocks", fund))
-        index = self._table(self._name("index", fund)).set_index("date")["spy_ret"].reindex(dates).fillna(0.0)
-        part = st.pivot(index="date", columns="ticker", values="contrib").reindex(dates)
-        rets = st.pivot(index="date", columns="ticker", values="ret").reindex(dates)
         ytd = self._period("YTD", dates)
         spans = {w: n or (dates.index(ytd[1]) - dates.index(ytd[0]) + 1 if ytd else 0) for w, n in LASTING.items()}
         spans = {w: n for w, n in spans.items() if 0 < n <= len(dates)}
-        out = lasting(part, rets, index, spans, by)
+        if period not in spans:
+            raise BadRequest(f"no history for {period}")
+        st = self._table(self._name("stocks", fund))
+        index = self._table(self._name("index", fund)).set_index("date")["spy_ret"].reindex(dates).fillna(0.0)
+        points, rets = (st.pivot(index="date", columns="ticker", values=k).reindex(dates) for k in ("contrib", "ret"))
         info = self._holding_info(fund)
-        today, live = {}, {"on": False}
+        for other, main in SHARES.items():           # two share classes are one company
+            if {other, main} <= set(points.columns):
+                points[main] = points[main].add(points.pop(other), fill_value=0.0)
+        industry = info["industry"].reindex(points.columns).replace("", "Other").fillna("Other")
+        tables = {"stocks": points, "industries": points.T.groupby(industry.to_numpy()).sum(min_count=1).T.drop(columns="Other", errors="ignore")}
+        day, live = pd.DataFrame(columns=["weight", "ret"]), {"on": False}
         try:
             when = now or dt.datetime.now(dt.timezone.utc)
             q, at, end = self._quotes([f for f in self.funds() if os.path.exists(self._path(self._name("stocks", f)))])
-            day = q.at[fund, "day"] if fund in q.index else ""
-            if day > dates[-1]:
-                over = phase(when) == "after" or day < when.astimezone(ET).date().isoformat()
+            latest = q.at[fund, "day"] if fund in q.index else ""
+            if latest > dates[-1]:
+                over = phase(when) == "after" or latest < when.astimezone(ET).date().isoformat()
                 price = q["regular"].where(q["regular"] > 0, q["last"]) if over else q["last"]
-                ret = (price / self._previous(q, dates[-1]) - 1).where(q["day"] == day)
-                today = (ret.reindex(end[fund].index) * (_drifted(end[fund]) if by == "impact" else 1.0)).dropna().to_dict()
-                live = {"on": True, "date": day, "read_at": dt.datetime.fromtimestamp(at, dt.timezone.utc).isoformat(), "fund": _num(ret.get(fund))}
+                ret = (price / self._previous(q, dates[-1]) - 1).where(q["day"] == latest)
+                w = _drifted(end[fund])
+                day = pd.DataFrame({"weight": w, "ret": ret.reindex(w.index)}).dropna()
+                live = {"on": True, "date": latest, "read_at": dt.datetime.fromtimestamp(at, dt.timezone.utc).isoformat(), "fund": _num(ret.get(fund))}
         except RuntimeError as e:
             live = {"on": False, "why": str(e)}
-        rows = {side: [{**r, "name": str(info["name"].get(r["ticker"], "")), "sector": str(info["sector"].get(r["ticker"], "")), "today": _num(today.get(r["ticker"]))} for r in x] for side, x in out.items()}
-        moves = {w: float((1 + index.tail(n)).prod() - 1) for w, n in spans.items()}
-        return {"fund": fund, "index": self.funds()[fund], "by": by, "as_of": dates[-1], "windows": [{"key": w, "days": n, "start": dates[-n], "ret": moves[w]} for w, n in spans.items()],
-                "top": min(_TOP_PERF, part.shape[1] // 2), "live": live, "weights_since": self._first_snapshot(fund), **rows}
+        moved = (day["ret"] * day["weight"]).groupby(info["industry"].reindex(day.index)).sum() / day["weight"].groupby(info["industry"].reindex(day.index)).sum()
+        today = {"stocks": day["ret"], "industries": moved}
+        n = spans[period]
+        own = np.expm1(np.log1p(rets.tail(n)).sum(min_count=n))
+        out = {}
+        for kind, part in tables.items():
+            by = {w: steady(part, index, k) for w, k in spans.items()}
+            d, bar = by[period]
+            top = {}
+
+            def row(t, r, part=part, kind=kind, by=by, bar=bar):
+                more = {"name": str(info["name"].get(t, "")), "ret": _num(own.get(t))} if kind == "stocks" else {
+                    "names": (points.loc[:, (industry == t).to_numpy()].tail(n).sum() * np.sign(r.points)).nlargest(3).index.tolist()}
+                return {"key": t, "points": float(r.points), "hits": int(r.hits), "bars": int(r.bars), "strip": [_num(v) for v in bar[t]], "today": _num(today[kind].get(t)),
+                        "also": [w for w in spans if w not in (period, "1D") and by[w][0].at[t, "side"] == np.sign(r.points)], **more}
+            for name, side in (("up", 1), ("down", -1)):
+                x = d[d["side"] == side]
+                x = x.reindex(x["points"].abs().sort_values(ascending=False).index)
+                top[name] = [row(r.Index, r) for r in x.head(KEEP_ROWS[kind]).itertuples()]
+                top[f"{name}_total"], top[f"{name}_count"] = float(x["points"].sum()), len(x)
+            x = d[(d["side"] == 0) & d["points"].notna()]
+            x = x.reindex(x["points"].abs().sort_values(ascending=False).index).head(4)
+            top["jumpy"] = [{"key": r.Index, "points": float(r.points), "hits": int(r.hits), "bars": int(r.bars)} for r in x.itertuples()]
+            out[kind] = top
+        size = blocks(n)
+        inside = index.tail(n)
+        return {"fund": fund, "index": self.funds()[fund], "period": period, "periods": list(spans), "start": dates[-n], "as_of": dates[-1], "days": n, "unit": {1: "day", 5: "week", 21: "month"}[size],
+                "ret": float((1 + inside).prod() - 1), "up_days": int((inside > 0).sum()), "live": live, **out}
 
     def _previous(self, q: pd.DataFrame, last: str) -> pd.Series:
         """Previous closes: Schwab's, which know about today's splits, unless it still shows the day before (seen in SPY's), then ours."""
@@ -475,42 +506,23 @@ def _drifted(day: pd.DataFrame) -> pd.Series:
     return w / w.sum()
 
 
-def lasting(part: pd.DataFrame, rets: pd.DataFrame, index: pd.Series, spans: dict[str, int], by: str = "impact", top: int = _TOP_PERF, limit: int = 30) -> dict[str, list[dict]]:
-    """{'up': rows, 'down': rows}. `part`, `rets`: dates x tickers, each stock's points for the fund and its return; `index` the fund's return.
-    In a window a stock counts for a side when it is among its `top` strongest. Kinds, by which windows those are:
-    steady  most of the long ones (1 month and longer) and at least half of the short ones (to 10 days);
-    turned  most of the long ones, but over both 5 and 10 days it went the other way;
-    new     most of the short ones, and at most a third of the long ones."""
-    top = min(top, part.shape[1] // 2)
-    grown = (1 + index).cumprod()
-    before = grown.shift(1).fillna(1.0)
-    value, share = {}, {}
-    for w, n in spans.items():
-        p, r, ix = part.tail(n), rets.tail(n), index.tail(n)
-        whole = r.notna().all()
-        if by == "impact":
-            value[w] = p.mul(before.tail(n) / before.iloc[-n], axis=0).sum(min_count=1)
-            good, bad, seen = p > 0, p < 0, p.notna()
-        else:
-            value[w] = np.expm1(np.log1p(r).sum(min_count=1)).where(whole)
-            good, bad, seen = r.gt(ix, axis=0), r.lt(ix, axis=0), r.notna()
-        share[w] = {1: good.sum() / seen.sum(), -1: bad.sum() / seen.sum()}
-    value = pd.DataFrame(value)
-    short, long = [w for w, n in spans.items() if n <= 10], [w for w, n in spans.items() if n >= 21]
-    out = {}
-    for name, side in (("up", 1), ("down", -1)):
-        v = side * value
-        inside = (v.rank(ascending=False, method="first") <= top) & (v > 0)
-        days = pd.DataFrame({w: share[w][side] for w in spans})
-        s, l = inside[short].mean(axis=1), inside[long].mean(axis=1) if long else pd.Series(0.0, index=v.index)
-        other = (v[[w for w in ("5D", "10D") if w in v]] < 0).all(axis=1)
-        kind = pd.Series("", index=v.index).mask((s > 0.5) & (l <= 1 / 3), "new").mask((l > 0.5) & other, "turned").mask((l > 0.5) & (s >= 0.5), "steady")
-        d = pd.DataFrame({"kind": kind, "count": inside.sum(axis=1), "days": days.mean(axis=1)})
-        d = d[d["kind"].ne("")].sort_values(["count", "days"], ascending=False)
-        d = pd.concat([d[d["kind"] == k].head(limit) for k in ("steady", "turned", "new")])
-        out[name] = [{"ticker": t, "kind": r.kind, "count": int(r.count_), "cells": [{"v": _num(value.at[t, w]), "days": _num(days.at[t, w]), "top": bool(inside.at[t, w])} for w in spans]}
-                     for t, r in zip(d.index, d.rename(columns={"count": "count_"}).itertuples())]
-    return out
+def blocks(n: int) -> int:
+    """Sessions to a bar: days up to 3 months, weeks up to a year, then months."""
+    return 1 if n <= 63 else 5 if n <= 252 else 21
+
+
+def steady(part: pd.DataFrame, index: pd.Series, n: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Over the last `n` sessions, for each column of `part` (dates x names, points for the fund): side (1 or -1 when it went the way of its
+    total in at least STEADY of the bars, else 0), points, hits and bars; and the bars themselves. Points count on what the fund had grown to."""
+    grown = (1 + index.tail(n)).cumprod()
+    p = part.tail(n).mul(grown.shift(1).fillna(1.0), axis=0)
+    size = blocks(n)
+    bar = p.groupby((np.arange(len(p)) - len(p)) // size).sum(min_count=1)          # counted back from the last session
+    points = bar.sum(min_count=1)
+    seen = bar.notna().sum()
+    hits = (bar.mul(np.sign(points), axis=1) > 0).sum()
+    side = np.sign(points).where((hits >= STEADY * seen) & (points.abs() >= MIN_POINTS) & (seen == len(bar)), 0.0).fillna(0.0)
+    return pd.DataFrame({"side": side.astype(int), "points": points, "hits": hits, "bars": seen}), bar
 
 
 def _num(v) -> float | None:

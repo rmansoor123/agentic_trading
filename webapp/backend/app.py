@@ -462,10 +462,10 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         """What is driving an index fund today, on Schwab's real-time quotes (read-only); the last close when there are none."""
         return market.live(fund)
 
-    @app.get("/api/market/persistence")
-    def market_persistence(fund: str = "SPY", by: str = "impact"):
-        """The names that keep pushing an index fund up or down, from 1 day to 2 years."""
-        return market.persistence(fund, by)
+    @app.get("/api/market/keeps")
+    def market_keeps(fund: str = "SPY", period: str = "1M"):
+        """The industries and stocks that keep lifting or dragging an index fund, over one window from 1 day to 2 years."""
+        return market.keeps(fund, period)
 
     @app.get("/api/market/window")
     def market_window(period: str | None = None, start: str | None = None, end: str | None = None, fund: str = "SPY"):
