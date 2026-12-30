@@ -1,8 +1,10 @@
-import { api, type MacroView } from '../lib/api'
+import { api, type MacroView, type TodayMoves } from '../lib/api'
+import { todayName } from '../lib/useToday'
 import { useAsync } from '../lib/useAsync'
 import { LABEL_TONE, pct, tone } from '../lib/macro'
 import { BoardPanel, CompanyCdsPanel } from './BoardPanel'
 import { CountryPanel, FxPanel } from './GlobalPanel'
+import { TodayNote } from './TodayBits'
 import { Badge, Card, Empty, ErrorBanner, Spinner } from './ui'
 
 function ScoreLine({ h, cut }: { h: MacroView['history']; cut: number }) {
@@ -22,16 +24,18 @@ function ScoreLine({ h, cut }: { h: MacroView['history']; cut: number }) {
 
 const MARK = { 1: ['+', 'text-emerald-700', 'good'], 0: ['=', 'text-gray-400', 'flat'], [-1]: ['−', 'text-red-700', 'bad'] } as Record<number, string[]>
 
-export default function MacroPanel() {
+export default function MacroPanel({ today }: { today: TodayMoves | null }) {
   const { data: m, loading, error } = useAsync(() => api.morning(), [])
   if (loading) return <Spinner />
   if (error) return <ErrorBanner message={error} />
   const v = m?.macro
   if (!v) return <Empty message="No macro view yet. It is built weekdays at 5:45 and 6:15 AM PT" />
   const o = v.oil
+  const crude = (k: 'WTI' | 'BRENT') => { const x = today?.values[k]; return x?.level ? `$${x.level.toFixed(2)} (${pct(x.move)})` : '—' }
   const built = new Date(v.generated_at).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   return (
     <section className="space-y-4">
+      <TodayNote t={today} />
       <Card className="p-5">
         <div className="grid gap-6 lg:grid-cols-2">
           <div>
@@ -78,16 +82,16 @@ export default function MacroPanel() {
         ))}
       </div>
 
-      <BoardPanel b={m?.board} />
+      <BoardPanel b={m?.board} today={today} />
       <CompanyCdsPanel c={m?.company_cds} />
-      <FxPanel fx={m?.fx} />
-      <CountryPanel countries={m?.countries} fx={m?.fx} />
+      <FxPanel fx={m?.fx} today={today} />
+      <CountryPanel countries={m?.countries} fx={m?.fx} today={today} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-4">
           <h3 className="text-sm font-semibold text-gray-800">Oil: {o.trend}{o.supply && `, near-term supply ${o.supply}`}</h3>
           <dl className="tnum mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
-            {([['US crude (WTI)', o.wti ? `$${o.wti.value.toFixed(2)} (${o.wti.date.slice(5)})` : '—'], ['Brent', o.brent ? `$${o.brent.value.toFixed(2)} (${o.brent.date.slice(5)})` : '—'],
+            {([...(today?.on ? [[`US crude futures, ${todayName(today).toLowerCase()}`, crude('WTI')], [`Brent futures, ${todayName(today).toLowerCase()}`, crude('BRENT')]] : []), ['US crude (WTI)', o.wti ? `$${o.wti.value.toFixed(2)} (${o.wti.date.slice(5)})` : '—'], ['Brent', o.brent ? `$${o.brent.value.toFixed(2)} (${o.brent.date.slice(5)})` : '—'],
               ['1 month', pct(o.month)], ['3 months', pct(o.quarter)], ['vs 50-day', pct(o.vs_50)], ['vs 200-day', pct(o.vs_200)],
               ['Near vs later contracts, 3 months', pct(o.curve)], ['Energy stocks, 3 months', pct(o.energy_quarter)]] as [string, string][]).map(([k, x]) => (
               <div key={k} className="flex justify-between gap-2 border-t border-gray-100 pt-1.5"><dt className="text-gray-500">{k}</dt><dd className="text-gray-900">{x}</dd></div>
@@ -98,11 +102,11 @@ export default function MacroPanel() {
         <Card className="p-4">
           <h3 className="mb-1 text-sm font-semibold text-gray-800">World markets (US-listed funds, in dollars)</h3>
           <table className="tnum w-full text-sm">
-            <thead><tr className="text-xs text-gray-400"><th className="py-1 text-left font-medium">Market</th><th className="text-right font-medium">1 month</th><th className="text-right font-medium">3 months</th><th className="text-right font-medium">vs 200-day</th></tr></thead>
+            <thead><tr className="text-xs text-gray-400"><th className="py-1 text-left font-medium">Market</th>{today?.on && <th className="text-right font-semibold text-gray-900">{todayName(today)}</th>}<th className="text-right font-medium">1 month</th><th className="text-right font-medium">3 months</th><th className="text-right font-medium">vs 200-day</th></tr></thead>
             <tbody>
               {[...v.world].sort((a, b) => b.vs_200 - a.vs_200).map((w) => (
                 <tr key={w.ticker} className="border-t border-gray-100">
-                  <td className="py-1 text-gray-700">{w.name}</td>
+                  <td className="py-1 text-gray-700">{w.name}</td>{today?.on && <td className={`text-right ${tone(today.values[w.ticker]?.move)}`}>{pct(today.values[w.ticker]?.move)}</td>}
                   <td className={`text-right ${tone(w.month)}`}>{pct(w.month)}</td><td className={`text-right ${tone(w.quarter)}`}>{pct(w.quarter)}</td><td className={`text-right font-medium ${tone(w.vs_200)}`}>{pct(w.vs_200)}</td>
                 </tr>
               ))}

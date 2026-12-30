@@ -462,6 +462,7 @@ export interface MoveLean { n: number; fade: number | null; t: number | null; wi
 export interface Move {
   ticker: string; name: string; sector: string | null; ret: number; close: number; market_cap: number | null
   reason: string | null; label: string; headline: { date: string; title: string; link: string } | null
+  found?: { label: string; headline: { date: string; title: string; link: string } | null }
   evidence: { basis: 'reason' | 'size'; '5': MoveLean; '21': MoveLean } | null
 }
 export interface MoversResponse {
@@ -670,6 +671,8 @@ export interface Correlation {
   etfs?: EtfRow[]; periods?: string[]; minutes_day?: string | null; minutes_missing?: string[]; pairs?: StretchedPair[]
   implied?: { now: number; date: string; percentile: number; median: number; since: string } | null
 }
+export type TodayPage = 'macro' | 'industries' | 'trending' | 'movers' | 'running' | 'morning'
+export interface TodayMoves { on: boolean; why?: string; date?: string; is_today?: boolean; read_at?: string; values: Record<string, { move: number; at: number; level?: number }> }
 export interface TrendingStock {
   ticker: string; name: string; sector: string | null; industry: string | null; industry_rank: number | null; market_cap: number | null; price: number
   side: 1 | -1; over: string[]; moves: Record<'now' | '1D' | '5D' | '1M' | '6M', number | null>; volume_x: number | null; trend: 'up' | 'down' | 'mixed' | null
@@ -917,6 +920,7 @@ export const api = {
   movers: () => get<MoversResponse>('/movers'),
   library: () => get<LibraryResponse>('/library'),
   running: () => get<RunningResponse>('/watchlist/running'),
+  todayMoves: (page: TodayPage) => get<TodayMoves>('/today-moves' + qs({ page })),
   morning: () => get<MorningResponse>('/morning'),
   briefing: () => get<BriefingResponse>('/briefing'),
   jobs: () => get<JobsResponse>('/jobs'),

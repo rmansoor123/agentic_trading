@@ -42,7 +42,6 @@ from precompute_focus import _TAIL                                # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 log = logging.getLogger("morning")
 RETRY_SECONDS, OPEN = 300, dt.time(9, 30)
-MIN_DAY_DOLLARS, MIN_PRICE = 20e6, 5.0        # stocks one can trade in size
 MIN_GAP, MIN_EARLY_DOLLARS = 0.03, 250_000    # a real move, on real trading
 BIG_COMPANY, BIG_GAP = 50e9, 0.015            # half the move is news in a giant
 EACH_SIDE = 12
@@ -67,19 +66,6 @@ def last_session(data_dir: str) -> str:
 def close_time(day: str) -> dt.datetime:
     d = dt.date.fromisoformat(day)
     return session_close(d) or dt.datetime.combine(d, dt.time(16), tzinfo=ET)
-
-
-def universe(data_dir: str, last: str) -> pd.DataFrame:
-    """Common stocks trading $20M+ a day, with their last close, name and size."""
-    since = (dt.date.fromisoformat(last) - dt.timedelta(days=30)).isoformat()
-    b = pd.read_parquet(os.path.join(data_dir, "bars.parquet"), columns=["ticker", "date", "close", "volume"],
-                        filters=[("date", ">=", since)])
-    s = pd.read_parquet(os.path.join(data_dir, "securities.parquet"), columns=["ticker", "name", "type", "sector", "industry", "market_cap"])
-    s = s[s["type"] == "common"].drop_duplicates("ticker").set_index("ticker")
-    dollars = (b["close"] * b["volume"]).groupby(b["ticker"]).median()
-    u = b[b["date"].astype(str) == last].drop_duplicates("ticker", keep="last").set_index("ticker")[["close"]]
-    u = u.join(s, how="inner")
-    return u[(dollars.reindex(u.index) >= MIN_DAY_DOLLARS) & (u["close"] >= MIN_PRICE)]
 
 
 def quotes(adapter, tickers: list[str]) -> pd.DataFrame:
@@ -480,7 +466,7 @@ def run(data_dir: str, adapter, now: dt.datetime | None = None, only=SECTIONS) -
     path = os.path.join(data_dir, "morning.json")
     old = _load(path)
     live = now >= since and last < today
-    uni = universe(data_dir, last) if {"movers", "news_trades", "industries", "trending"} & set(only) else pd.DataFrame()
+    uni = T.universe(data_dir, last) if {"movers", "news_trades", "industries", "trending"} & set(only) else pd.DataFrame()
     q = quotes(adapter, sorted({*uni.index, *V.TICKERS, *K.FUNDS, *I.FUNDS.values()})) if live and {"macro", "board", "movers", "news_trades", "industries", "trending"} & set(only) else pd.DataFrame(columns=["eth_price", "eth_time", "eth_volume"])
     early = early_prices(q, since, uni["close"] if len(uni) else pd.Series(dtype="float64"))
     at = now.isoformat(timespec="minutes")

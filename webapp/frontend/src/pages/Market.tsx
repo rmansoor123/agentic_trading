@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import MacroPanel from '../components/MacroPanel'
-import { api, type MarketHeatmap } from '../lib/api'
+import { api, type MarketHeatmap, type TodayMoves } from '../lib/api'
+import { useToday } from '../lib/useToday'
 import { diverging } from '../lib/diverging'
 import { useAsync } from '../lib/useAsync'
 import { signedPct } from '../lib/format'
@@ -11,9 +12,13 @@ const ret = (v: number | null | undefined, dp = 2) => (v == null ? '—' : signe
 
 // ---- heatmap ------------------------------------------------------------------------
 
-function Heatmap() {
+function Heatmap({ today }: { today: TodayMoves | null }) {
   const [days, setDays] = useState(30)
-  const { data: h, loading, error } = useAsync(() => api.marketHeatmap(days), [days])
+  const { data: stored, loading, error } = useAsync(() => api.marketHeatmap(days), [days])
+  const h = useMemo(() => {                    // today's live moves as the last column, until the evening run stores the day
+    if (!stored || !today?.on || !today.date || stored.dates[stored.dates.length - 1] >= today.date) return stored
+    return { dates: [...stored.dates, today.date], rows: stored.rows.map((r) => ({ ...r, rets: [...r.rets, today.values[r.ticker]?.move ?? null] })) }
+  }, [stored, today])
   const [hover, setHover] = useState<{ t: string; label: string; d: string; v: number | null } | null>(null)
 
   return (
@@ -102,13 +107,14 @@ function HeatmapGrid({ h, hover, onHover }: {
 // ---- page -------------------------------------------------------------------------
 
 export default function Market() {
+  const today = useToday('macro')
   return (
     <div className="space-y-10">
       <PageHeader title="Global macro view"
                   subtitle="The market's mood, currencies, countries and oil. Ready before the open." />
       <p className="-mt-6 text-sm"><Link to="/spy" className="font-medium text-indigo-600 hover:underline">See what moved SPY, the Nasdaq and other indexes</Link></p>
-      <MacroPanel />
-      <Heatmap />
+      <MacroPanel today={today} />
+      <Heatmap today={today} />
     </div>
   )
 }

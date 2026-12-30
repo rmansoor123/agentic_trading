@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom'
-import { api, type EarlyMover, type MarketStory } from '../lib/api'
+import { api, type EarlyMover, type MarketStory, type TodayMoves } from '../lib/api'
+import { useToday } from '../lib/useToday'
+import { plainReason, TodayMove } from './TodayBits'
 import { useAsync } from '../lib/useAsync'
 import { LABEL_TONE, pct, tone } from '../lib/macro'
 import { Badge, Card, Empty } from './ui'
@@ -49,7 +51,7 @@ function Story({ s }: { s: MarketStory }) {
   )
 }
 
-function Movers({ title, rows }: { title: string; rows: EarlyMover[] }) {
+function Movers({ title, rows, today }: { title: string; rows: EarlyMover[]; today: TodayMoves | null }) {
   return (
     <div>
       <div className="mb-1 text-xs font-medium uppercase tracking-wide text-gray-400">{title}</div>
@@ -59,13 +61,14 @@ function Movers({ title, rows }: { title: string; rows: EarlyMover[] }) {
             <li key={r.ticker} className="border-t border-gray-100 py-2 first:border-t-0">
               <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
                 <span className="font-semibold text-gray-900">{r.ticker}</span>
-                <span className={`tnum font-semibold ${tone(r.gap)}`}>{pct(r.gap)}</span>
+                <span className={`tnum font-semibold ${tone(r.gap)}`} title="From the last close to this morning, before the open">{pct(r.gap)}</span>
                 <span className="tnum text-gray-600">${r.price.toFixed(2)}</span>
                 <span className="min-w-0 truncate text-xs text-gray-400">{r.name}</span>
+                <span className="tnum text-xs text-gray-500"><TodayMove t={today} id={r.ticker} /></span>
                 {r.giant && <Badge tone="indigo">giant</Badge>}
               </div>
-              <div className="mt-0.5 text-xs text-gray-600">
-                <span className={r.headline ? 'font-medium' : 'text-gray-400'}>{r.label}</span>
+              <div className="mt-0.5 text-xs text-gray-600">Why it's here: {r.gap > 0 ? 'up' : 'down'} {Math.abs(r.gap * 100).toFixed(1)}% before the open (needs {r.giant ? '1.5% above $50 billion' : '3%'}) on ${(r.dollars / 1e6).toFixed(1)}M traded</div>
+              <div className="mt-0.5 text-xs text-gray-600">Reason: <span className={r.headline ? 'font-medium' : 'text-gray-400'}>{plainReason(r.label)}</span>
                 {r.headline && <>: {r.headline.link.startsWith('https://')
                   ? <a href={r.headline.link} target="_blank" rel="noopener noreferrer" className="hover:text-indigo-700 hover:underline">{r.headline.title}</a>
                   : r.headline.title}</>}
@@ -79,6 +82,7 @@ function Movers({ title, rows }: { title: string; rows: EarlyMover[] }) {
 }
 
 export default function MorningNews() {
+  const today = useToday('morning')
   const { data: m } = useAsync(() => api.morning(), [])
   if (!m) return null
   return (
@@ -90,7 +94,7 @@ export default function MorningNews() {
         </div>
         {!m.news ? <Empty message="No news for this morning yet" />
           : m.news.stories.length === 0 ? <Empty message="No market stories since the last close" />
-          : <ul>{m.news.stories.map((s) => <Story key={s.link} s={s} />)}</ul>}
+          : <><p className="mb-1 text-xs text-gray-500">Why these: a headline since the last close that names a market topic. Ordered by the topic's weight, then by how many outlets carry it; at most 4 a topic.</p><ul>{m.news.stories.map((s) => <Story key={s.link} s={s} />)}</ul></>}
       </Card>
       <Card className="p-4">
         <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -99,8 +103,8 @@ export default function MorningNews() {
         </div>
         {!m.movers ? <Empty message="No pre-market prices for this morning yet" /> : (
           <div className="space-y-4">
-            <Movers title="Up" rows={m.movers.up} />
-            <Movers title="Down" rows={m.movers.down} />
+            <Movers title="Up" rows={m.movers.up} today={today} />
+            <Movers title="Down" rows={m.movers.down} today={today} />
             <p className="text-[11px] text-gray-400">
               From {m.movers.scanned.toLocaleString()} stocks trading $20M+ a day: moves of 3%+, or 1.5%+ in companies over $50B. Information, not a tested signal.
             </p>

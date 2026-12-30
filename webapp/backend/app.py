@@ -32,10 +32,28 @@ from barstore.schwab import snapshots
 from reports_service import ReportsService
 from research_service import ResearchService
 from market_service import MarketService
+from today_service import Today
 from ideas_service import IdeasService
 
 
 DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend", "dist")
+
+
+def with_trending_reasons(movers: dict, data_dir: str) -> dict:
+    """The Trending page reads more of the news. Where it found the reason for the same session's move, News movers shows that one (`found`)."""
+    try:
+        with open(os.path.join(data_dir, "morning.json")) as f:
+            t = json.load(f).get("trending") or {}
+    except (OSError, ValueError):
+        return movers
+    if t.get("last_session") != movers.get("as_of"):
+        return movers
+    known = {r["ticker"]: r for r in t["rows"] if r["grade"] in ("solid", "explained", "industry") and "1D" in r["over"]}
+    for m in movers["moves"]:
+        r = known.get(m["ticker"])
+        if r and m["reason"] in ("none", "other", None) and (r["side"] > 0) == (m["ret"] > 0):
+            m["found"] = {"label": r["label"], "headline": r["headline"] if r["grade"] != "industry" else None}
+    return movers
 
 
 def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> FastAPI:
@@ -54,6 +72,7 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
     reports_svc = ReportsService(data_dir)
     market = MarketService(data_dir)
     ideas_svc = IdeasService(data_dir)
+    live_today = Today(data_dir, etfs=market._etf_labels)
     app = FastAPI(title="Agentic Trading — Web App", version="0.1.0")
 
     app.add_middleware(
@@ -215,7 +234,7 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         if not os.path.exists(path):
             return {"available": False}
         with open(path) as f:
-            return {"available": True, **json.load(f)}
+            return {"available": True, **with_trending_reasons(json.load(f), data_dir)}
 
     @app.get("/api/screens")
     def built_in_screens():
@@ -331,6 +350,11 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
             return {"available": False}
         with open(path) as f:
             return {"available": True, **json.load(f)}
+
+    @app.get("/api/today-moves")
+    def today_moves(page: str = "macro"):
+        """Today's live move for each row of a page that is built before the open."""
+        return live_today.page(page)
 
     @app.get("/api/plan")
     def morning_plan():

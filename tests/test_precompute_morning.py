@@ -51,7 +51,7 @@ def test_movers_need_a_real_move_on_real_trading(caplog):
 @pytest.fixture
 def stubbed(tmp_path, monkeypatch):
     pd.DataFrame({"date": ["2026-12-24"]}).to_parquet(tmp_path / "benchmark.parquet")
-    monkeypatch.setattr(pm, "universe", lambda *a: _uni([["GOOD", 100, "Good Corp", "Tech", 1e9]]))
+    monkeypatch.setattr(pm.T, "universe", lambda *a: _uni([["GOOD", 100, "Good Corp", "Tech", 1e9]]))
     monkeypatch.setattr(pm, "quotes", lambda *a: _q([["GOOD", 100, 110, NOW.timestamp(), 1e5, 109.9, 110.1]]))
     monkeypatch.setattr(pm, "macro_section", lambda *a: {"score": 0.5})
     monkeypatch.setattr(pm, "company_cds_section", lambda *a: {"rows": []})

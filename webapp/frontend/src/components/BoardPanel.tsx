@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
-import type { BoardRow, MorningResponse } from '../lib/api'
+import type { BoardRow, MorningResponse, TodayMoves } from '../lib/api'
+import { clock, todayName } from '../lib/useToday'
 import { pct, tone } from '../lib/macro'
 import { Missing } from './GlobalPanel'
 import { Badge, Card } from './ui'
@@ -33,23 +34,33 @@ export function heat(v: number | null | undefined, z: number | null | undefined,
 export function Range({ v }: { v: number | null }) {
   if (v == null) return <span className="text-gray-300">—</span>
   return (
-    <span className="relative ml-auto block h-1.5 w-16 rounded bg-gray-200" role="img" aria-label={`${Math.round(v * 100)}% of the way from the year's low to its high`} title={`${Math.round(v * 100)}% of the way from the year's low to its high`}>
+    <span className="relative ml-auto block h-1.5 w-12 rounded bg-gray-200" role="img" aria-label={`${Math.round(v * 100)}% of the way from the year's low to its high`} title={`${Math.round(v * 100)}% of the way from the year's low to its high`}>
       <span className="absolute -top-0.5 h-2.5 w-1 rounded-sm bg-gray-700" style={{ left: `calc(${v * 100}% - 2px)` }} />
     </span>
   )
 }
 
-export function MovesTable({ groups, noteTitle }: { groups: { name: string; rows: Row[] }[]; noteTitle?: string }) {
+/** Today's move, shaded by the same yardstick as the row's 1D move. */
+export function TodayCell({ r, id, today }: { r: Pick<BoardRow, 'moves' | 'z' | 'unit' | 'worse_up'>; id: string; today: TodayMoves }) {
+  const v = today.values[id]
+  if (!v) return <td className="px-1.5 text-gray-300" title="No price for today yet">—</td>
+  const z = r.z['1D'] && r.moves['1D'] ? (v.move * r.z['1D']) / r.moves['1D'] : null
+  return <td className={`px-1.5 ${heat(v.move, z, r.worse_up)}`} title={`${clock(v.at)}${z != null ? `, ${Math.abs(z).toFixed(1)} times its normal 1D move` : ''}`}>{move(v.move, r.unit)}</td>
+}
+
+export function MovesTable({ groups, noteTitle, today }: { groups: { name: string; rows: Row[] }[]; noteTitle?: string; today?: TodayMoves | null }) {
+  const live = today?.on ? today : null
   const early = groups.some((g) => g.rows.some((r) => r.now != null))
-  const cols = 4 + PERIODS.length + (early ? 1 : 0) + (noteTitle ? 1 : 0)
+  const cols = 4 + PERIODS.length + (early ? 1 : 0) + (live ? 1 : 0) + (noteTitle ? 1 : 0)
   return (
     <div className="mt-3 overflow-x-auto">
       <table className="tnum w-full min-w-[980px] text-[13px]">
         <thead><tr className="text-right text-xs text-gray-500">
-          <th className="sticky left-0 bg-white py-1 text-left font-medium">Market</th><th className="px-2 font-medium">Level</th>
-          {early && <th className="px-2 font-medium" title="Change since the last close">Since close</th>}
-          {PERIODS.map((p) => <th key={p} className="px-2 font-medium">{p}</th>)}
-          <th className="px-2 font-medium">1-year range</th>{noteTitle && <th className="pl-3 text-left font-medium">{noteTitle}</th>}<th className="pl-2 font-medium">As of</th>
+          <th className="sticky left-0 bg-white py-1 text-left font-medium">Market</th><th className="px-1.5 font-medium">Level</th>
+          {live && <th className="px-1.5 font-semibold text-gray-900">{todayName(live)}</th>}
+          {early && <th className="px-1.5 font-medium" title="Change from the last close to this morning, before the open">Pre</th>}
+          {PERIODS.map((p) => <th key={p} className="px-1.5 font-medium">{p}</th>)}
+          <th className="px-1.5 font-medium">1-year range</th>{noteTitle && <th className="pl-3 text-left font-medium">{noteTitle}</th>}<th className="pl-2 font-medium">As of</th>
         </tr></thead>
         <tbody>
           {groups.map((g) => (
@@ -60,10 +71,11 @@ export function MovesTable({ groups, noteTitle }: { groups: { name: string; rows
               {g.rows.map((r) => (
                 <tr key={r.id} className="border-t border-gray-100 text-right">
                   <td className="sticky left-0 whitespace-nowrap bg-white py-1 pr-3 text-left text-gray-800">{r.name}</td>
-                  <td className="px-2 text-gray-700">{level(r)}</td>
-                  {early && <td className={`px-2 ${tone(r.now)}`}>{r.now == null ? '' : pct(r.now)}</td>}
-                  {PERIODS.map((p) => <td key={p} className={`px-2 ${heat(r.moves[p], r.z[p], r.worse_up)}`} title={r.z[p] != null ? `${Math.abs(r.z[p]!).toFixed(1)} times its normal ${p} move` : undefined}>{move(r.moves[p], r.unit)}</td>)}
-                  <td className="px-2"><Range v={r.range} /></td>
+                  <td className="px-1.5 text-gray-700">{level(r)}</td>
+                  {live && <TodayCell r={r} id={r.id} today={live} />}
+                  {early && <td className={`px-1.5 ${tone(r.now)}`}>{r.now == null ? '' : pct(r.now)}</td>}
+                  {PERIODS.map((p) => <td key={p} className={`px-1.5 ${heat(r.moves[p], r.z[p], r.worse_up)}`} title={r.z[p] != null ? `${Math.abs(r.z[p]!).toFixed(1)} times its normal ${p} move` : undefined}>{move(r.moves[p], r.unit)}</td>)}
+                  <td className="px-1.5"><Range v={r.range} /></td>
                   {noteTitle && <td className="whitespace-nowrap pl-3 text-left text-gray-600">{r.note}</td>}
                   <td className={`whitespace-nowrap pl-2 text-xs ${r.stale ? 'font-medium text-amber-700' : 'text-gray-400'}`}>{r.date.slice(5)}{r.stale && ' old'}</td>
                 </tr>
@@ -76,7 +88,7 @@ export function MovesTable({ groups, noteTitle }: { groups: { name: string; rows
   )
 }
 
-export function BoardPanel({ b }: { b: MorningResponse['board'] }) {
+export function BoardPanel({ b, today }: { b: MorningResponse['board']; today: TodayMoves | null }) {
   if (!b) return <Missing title="Markets board" />
   const words: Record<string, string> = { '1D': 'in a day', '5D': 'in 5 days', '1M': 'in a month' }
   return (
@@ -100,7 +112,8 @@ export function BoardPanel({ b }: { b: MorningResponse['board'] }) {
           </ul>
         )}
       </div>
-      <MovesTable groups={b.groups} />
+      <MovesTable groups={b.groups} today={today} />
+      {today?.on && <p className="mt-2 text-xs text-gray-500">Hover a figure under {todayName(today)} for its time. Default insurance and corporate bond spreads come out once a day, so they have none. Bond yields abroad and the US 2-year are from this morning.</p>}
     </Card>
   )
 }

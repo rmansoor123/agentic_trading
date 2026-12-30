@@ -6,6 +6,9 @@ fall back over the next month (`tested_short`). Everything else here is informat
 """
 from __future__ import annotations
 
+import datetime as dt
+import os
+
 import numpy as np
 import pandas as pd
 
@@ -20,7 +23,21 @@ NEED = {"now": (0.03, 0.015), "1D": (0.05, 0.025), "5D": (0.10, 0.05)}   # move 
 JUMP = 0.10
 CROWD = 4                                                      # stocks moving the same way that make it an industry move
 RANK = {"solid": 0, "explained": 1, "other": 2, "none": 3}
+MIN_DAY_DOLLARS, MIN_PRICE = 20e6, 5.0                         # stocks one can trade in size
 EACH_SIDE = 60                                                 # news lookups a side, 5 API calls each
+
+
+def universe(data_dir: str, last: str) -> pd.DataFrame:
+    """Common stocks trading $20M+ a day, with their last close, name and size."""
+    since = (dt.date.fromisoformat(last) - dt.timedelta(days=30)).isoformat()
+    b = pd.read_parquet(os.path.join(data_dir, "bars.parquet"), columns=["ticker", "date", "close", "volume"],
+                        filters=[("date", ">=", since)])
+    s = pd.read_parquet(os.path.join(data_dir, "securities.parquet"), columns=["ticker", "name", "type", "sector", "industry", "market_cap"])
+    s = s[s["type"] == "common"].drop_duplicates("ticker").set_index("ticker")
+    dollars = (b["close"] * b["volume"]).groupby(b["ticker"]).median()
+    u = b[b["date"].astype(str) == last].drop_duplicates("ticker", keep="last").set_index("ticker")[["close"]]
+    u = u.join(s, how="inner")
+    return u[(dollars.reindex(u.index) >= MIN_DAY_DOLLARS) & (u["close"] >= MIN_PRICE)]
 
 
 def surprise(earn: pd.DataFrame, days: list[str]) -> dict:

@@ -1,6 +1,7 @@
-import type { Country, CountryEvent, FxPair, FxSummary, MorningResponse } from '../lib/api'
+import type { Country, CountryEvent, FxPair, FxSummary, MorningResponse, TodayMoves } from '../lib/api'
 import { pct, tone } from '../lib/macro'
 import { MovesTable } from './BoardPanel'
+import { TodayMove } from './TodayBits'
 import { Badge, Card } from './ui'
 
 function when(iso: string, time = false): string {
@@ -23,7 +24,7 @@ function Sentence({ s, span }: { s?: FxSummary; span: string }) {
 
 const GROUPS: [FxPair['group'], string][] = [['Major', 'Major pairs'], ['Emerging', 'Emerging-market pairs'], ['Cross', 'Pairs without the dollar']]
 
-export function FxPanel({ fx }: { fx: MorningResponse['fx'] }) {
+export function FxPanel({ fx, today }: { fx: MorningResponse['fx']; today: TodayMoves | null }) {
   if (!fx) return <Missing title="Currencies" />
   return (
     <Card className="p-4">
@@ -33,7 +34,7 @@ export function FxPanel({ fx }: { fx: MorningResponse['fx'] }) {
       </div>
       <div className="mt-2 space-y-1"><Sentence s={fx.summary.month} span="Past month" /><Sentence s={fx.summary.quarter} span="Past 3 months" /></div>
       <MovesTable groups={GROUPS.map(([g, title]) => ({ name: title, rows: fx.pairs.filter((p) => p.group === g).map((p) => (
-        { id: p.code, name: p.pair, unit: 'pct' as const, level: p.price, date: p.date, stale: false, worse_up: false, now: null, moves: p.moves, z: p.z, range: p.range, note: p.reading })) }))} noteTitle="Over the month" />
+        { id: p.code, name: p.pair, unit: 'pct' as const, level: p.price, date: p.date, stale: false, worse_up: false, now: null, moves: p.moves, z: p.z, range: p.range, note: p.reading })) }))} noteTitle="Over the month" today={today} />
       <p className="mt-2 text-xs text-gray-400">A pair rises when the currency named first gains. A strong dollar usually hurts emerging markets, commodities and US exporters. AUD/JPY tends to rise when investors take risk.</p>
     </Card>
   )
@@ -60,7 +61,7 @@ function currency(c: Country, pairs: FxPair[]): number | null {
   return c.pair.endsWith('USD') ? v : 1 / (1 + v) - 1
 }
 
-function CountryCard({ c, pairs }: { c: Country; pairs: FxPair[] }) {
+function CountryCard({ c, pairs, today }: { c: Country; pairs: FxPair[]; today: TodayMoves | null }) {
   const cur = currency(c, pairs)
   const released = c.calendar?.released ?? [], next = c.calendar?.next ?? []
   return (
@@ -68,7 +69,8 @@ function CountryCard({ c, pairs }: { c: Country; pairs: FxPair[] }) {
       <h4 className="text-sm font-semibold text-gray-900">{c.name}</h4>
       {c.stocks && (
         <div className="tnum mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
-          <span>Stocks: 1 week <b className={tone(c.stocks.week)}>{pct(c.stocks.week)}</b></span>
+          <span>Stocks: <TodayMove t={today} id={c.stocks.fund} /></span>
+          <span>1 week <b className={tone(c.stocks.week)}>{pct(c.stocks.week)}</b></span>
           <span>1 month <b className={tone(c.stocks.month)}>{pct(c.stocks.month)}</b></span>
           <span>3 months <b className={tone(c.stocks.quarter)}>{pct(c.stocks.quarter)}</b></span>
           {cur != null && <span>Currency vs dollar, 1 month <b className={tone(cur)}>{pct(cur)}</b></span>}
@@ -90,7 +92,7 @@ function CountryCard({ c, pairs }: { c: Country; pairs: FxPair[] }) {
   )
 }
 
-export function CountryPanel({ countries, fx }: { countries: MorningResponse['countries']; fx: MorningResponse['fx'] }) {
+export function CountryPanel({ countries, fx, today }: { countries: MorningResponse['countries']; fx: MorningResponse['fx']; today: TodayMoves | null }) {
   if (!countries) return <Missing title="Country by country" />
   return (
     <section>
@@ -100,7 +102,7 @@ export function CountryPanel({ countries, fx }: { countries: MorningResponse['co
         {countries.failed_at && <Badge tone="amber">refresh failed, from {when(countries.generated_at, true)} PT</Badge>}
       </div>
       <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {countries.countries.map((c) => <CountryCard key={c.code} c={c} pairs={fx?.pairs ?? []} />)}
+        {countries.countries.map((c) => <CountryCard key={c.code} c={c} pairs={fx?.pairs ?? []} today={today} />)}
       </div>
     </section>
   )

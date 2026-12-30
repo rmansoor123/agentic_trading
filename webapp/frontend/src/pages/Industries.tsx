@@ -1,27 +1,30 @@
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { heat, move, MovesTable, PERIODS, Range } from '../components/BoardPanel'
+import { heat, move, MovesTable, PERIODS, Range, TodayCell } from '../components/BoardPanel'
 import { Badge, Card, ErrorBanner, PageHeader, Spinner } from '../components/ui'
-import { api, type IndustryRow, type IndustryStock } from '../lib/api'
+import { TodayNote } from '../components/TodayBits'
+import { api, type IndustryRow, type IndustryStock, type TodayMoves } from '../lib/api'
+import { todayName, useToday } from '../lib/useToday'
 import { pct, tone } from '../lib/macro'
 import { useAsync } from '../lib/useAsync'
 
 const share = (v: number | null) => (v == null ? '—' : `${(v * 100).toFixed(0)}%`)
 const time = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-function Stocks({ title, rows }: { title: string; rows: IndustryStock[] }) {
+function Stocks({ title, rows, today }: { title: string; rows: IndustryStock[]; today: TodayMoves | null }) {
   if (!rows.length) return null
   return (
     <div className="min-w-0">
       <div className="text-xs font-semibold text-gray-700">{title}</div>
       <table className="tnum mt-1 w-full text-xs">
         <thead><tr className="text-right text-gray-500">
-          <th className="text-left font-medium">Stock</th><th className="px-1.5 font-medium">Since close</th>
+          <th className="text-left font-medium">Stock</th>{today?.on && <th className="px-1.5 font-semibold text-gray-900">{todayName(today)}</th>}<th className="px-1.5 font-medium">Pre-market</th>
           {(['1D', '5D', '1M', '3M'] as const).map((p) => <th key={p} className="px-1.5 font-medium">{p}</th>)}<th className="pl-1.5 font-medium">200-day avg</th>
         </tr></thead>
         <tbody>{rows.map((s) => (
           <tr key={s.ticker} className="border-t border-gray-200 text-right">
             <td className="max-w-44 truncate py-1 text-left"><Link to={`/research?ticker=${s.ticker}`} className="font-semibold text-indigo-700 hover:underline">{s.ticker}</Link> <span className="text-gray-500">{s.name}</span></td>
+            {today?.on && <td className={`px-1.5 ${tone(today.values[s.ticker]?.move)}`}>{pct(today.values[s.ticker]?.move)}</td>}
             <td className={`px-1.5 ${tone(s.now)}`}>{s.now == null ? '' : pct(s.now)}</td>
             {(['1D', '5D', '1M', '3M'] as const).map((p) => <td key={p} className={`px-1.5 ${tone(s[p])}`}>{pct(s[p])}</td>)}
             <td className="pl-1.5 text-gray-600">{s.above_200 == null ? '—' : s.above_200 ? 'above' : 'below'}</td>
@@ -34,7 +37,7 @@ function Stocks({ title, rows }: { title: string; rows: IndustryStock[] }) {
 
 type Fund = { ticker: string; weak: boolean }
 
-function IndustryTable({ rows, funds }: { rows: IndustryRow[]; funds: Record<string, Fund> }) {
+function IndustryTable({ rows, funds, today }: { rows: IndustryRow[]; funds: Record<string, Fund>; today: TodayMoves | null }) {
   const [open, setOpen] = useState<string | null>(null)
   const early = rows.some((r) => r.now != null)
   return (
@@ -42,7 +45,8 @@ function IndustryTable({ rows, funds }: { rows: IndustryRow[]; funds: Record<str
       <table className="tnum w-full min-w-[1000px] text-[13px]">
         <thead><tr className="text-right text-xs text-gray-500">
           <th className="py-1 text-left font-medium">Industry</th><th className="px-2 text-left font-medium" title="The fund that trades closest to this industry. Grey: it follows it poorly.">ETF</th><th className="px-2 font-medium" title="Place among all industries, by return from six months ago to one month ago">Rank</th>
-          {early && <th className="px-2 font-medium">Since close</th>}
+          {today?.on && <th className="px-2 font-semibold text-gray-900">{todayName(today)}</th>}
+          {early && <th className="px-2 font-medium" title="Change from the last close to this morning, before the open">Pre</th>}
           {PERIODS.map((p) => <th key={p} className="px-2 font-medium">{p}</th>)}
           <th className="px-2 font-medium" title="Share of its stocks above their 50-day average">Above 50-day</th><th className="pl-2 font-medium">1-year range</th>
         </tr></thead>
@@ -57,15 +61,16 @@ function IndustryTable({ rows, funds }: { rows: IndustryRow[]; funds: Record<str
               </td>
               <td className={`px-2 text-left ${funds[r.name]?.weak ? 'text-gray-400' : 'font-semibold text-gray-800'}`} title={funds[r.name]?.weak ? 'Follows this industry poorly' : undefined}>{funds[r.name]?.ticker ?? '—'}</td>
               <td className="px-2 text-gray-700">{r.rank == null ? '—' : Math.round(r.rank * 100)}</td>
+              {today?.on && <TodayCell r={r} id={`industry:${r.id}`} today={today} />}
               {early && <td className={`px-2 ${tone(r.now)}`}>{r.now == null ? '' : pct(r.now)}</td>}
               {PERIODS.map((p) => <td key={p} className={`px-2 ${heat(r.moves[p], r.z[p], false)}`} title={r.z[p] != null ? `${Math.abs(r.z[p]!).toFixed(1)} times its normal ${p} move` : undefined}>{move(r.moves[p], 'pct')}</td>)}
               <td className="px-2 text-gray-600">{share(r.breadth)}</td><td className="pl-2"><Range v={r.range} /></td>
             </tr>
             {open === r.id && (
-              <tr><td colSpan={PERIODS.length + 6} className="bg-gray-50 p-3">
+              <tr><td colSpan={PERIODS.length + 7} className="bg-gray-50 p-3">
                 {r.best.length + r.worst.length === 0 ? <p className="text-xs text-gray-500">No actively traded stock above $2 billion here.</p> : (
                   <div className="grid gap-6 lg:grid-cols-2">
-                    <Stocks title={r.worst.length ? 'Strongest over 3 months' : 'Stocks above $2 billion'} rows={r.best} /><Stocks title="Weakest over 3 months" rows={r.worst} />
+                    <Stocks title={r.worst.length ? 'Strongest over 3 months' : 'Stocks above $2 billion'} rows={r.best} today={today} /><Stocks title="Weakest over 3 months" rows={r.worst} today={today} />
                   </div>
                 )}
               </td></tr>
@@ -81,6 +86,7 @@ type View = 'strong' | 'weak' | 'all'
 
 export default function Industries() {
   const { data, loading, error } = useAsync(() => api.morning(), [])
+  const today = useToday('industries')
   const [view, setView] = useState<View>('strong')
   const [sector, setSector] = useState('')
   if (loading) return <Spinner label="Loading industries…" />
@@ -97,6 +103,7 @@ export default function Industries() {
   return (
     <div className="space-y-4">
       {header}
+      <TodayNote t={today} />
       <Card className="p-5">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-lg font-semibold text-gray-900">Where to look</h2>
@@ -120,7 +127,7 @@ export default function Industries() {
       <Card className="p-4">
         <h3 className="text-base font-semibold text-gray-900">Sectors</h3>
         <p className="mt-1 text-xs text-gray-500">The standard sector funds, best month first. "Above 50-day" is the share of all stocks in the sector above their 50-day average. Shading means the move is large for that sector: light is 1 to 2 times normal, dark is more than 2 times.</p>
-        <MovesTable groups={[{ name: '', rows: d.sectors.map((s) => ({ ...s, name: `${s.name} (${s.fund})`, note: share(s.breadth) })) }]} noteTitle="Above 50-day" />
+        <MovesTable groups={[{ name: '', rows: d.sectors.map((s) => ({ ...s, name: `${s.name} (${s.fund})`, note: share(s.breadth) })) }]} noteTitle="Above 50-day" today={today} />
       </Card>
 
       <Card className="p-4">
@@ -146,7 +153,7 @@ export default function Industries() {
             </ul>
           </div>
         )}
-        {shown.length ? <IndustryTable rows={shown} funds={funds} /> : <p className="mt-3 text-sm text-gray-500">None in this sector.</p>}
+        {shown.length ? <IndustryTable rows={shown} funds={funds} today={today} /> : <p className="mt-3 text-sm text-gray-500">None in this sector.</p>}
       </Card>
 
       <section>

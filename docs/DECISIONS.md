@@ -1824,3 +1824,12 @@ the days up, the days down, its return and how much of the index's move it made.
 drivers also moved that way on more than half the days. `history_months` went from 13 to 25 for it. `scripts/run_persistence_study.py`, today's
 S&P 500 members since 2014, 20 tests of stocks that kept one direction (5 windows, both sides, next 5 and 10 sessions): |t| 1.8 or less, so it
 explains the index and predicts nothing.
+
+## Today's move and "Why it's here" on the pages built before the open (2026-12-30)
+
+Global macro, Industry view, Trending, News movers, Running now and the Morning brief keep their figures from before the open (the user: "keep it as
+it is and just add today"). `/api/today-moves?page=` adds one live move a row (`webapp/backend/today_service.py`), asked for only while a page is on
+screen, nothing stored. Schwab gives stocks, funds, volatility, US 5-, 10- and 30-year yields and 12 currency pairs; EODHD gives world indexes, coins
+and four pairs, at most every ten minutes (19 calls). The dollar index is worked out from its six currencies. Foreign yields and the US 2-year and
+3-month show this morning's figure; default insurance and bond spreads come out once a day and stay blank. The macro score stays the morning one.
+Every ticker states the rule it met and the reason found. News movers takes the Trending page's reason where that page found one for the same session.

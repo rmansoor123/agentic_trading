@@ -1,17 +1,28 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Card, ErrorBanner, PageHeader, Spinner } from '../components/ui'
-import { api, type TrendingStock } from '../lib/api'
+import { plainReason, TodayMove, TodayNote, Why } from '../components/TodayBits'
+import { api, type TodayMoves, type TrendingStock } from '../lib/api'
+import { useToday } from '../lib/useToday'
 import { pct, tone } from '../lib/macro'
 import { useAsync } from '../lib/useAsync'
 
 const time = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 const utc = (s: string) => (/Z|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`)
-const MOVES = [['now', 'since close'], ['1D', '1D'], ['5D', '5D'], ['1M', '1M']] as const
+const MOVES = [['now', 'pre-market'], ['1D', '1D'], ['5D', '5D'], ['1M', '1M']] as const
 type View = 'reason' | 'industry' | 'unexplained' | 'all'
 const IN: Record<View, TrendingStock['grade'][]> = { reason: ['solid', 'explained'], industry: ['industry'], unexplained: ['other', 'none'], all: ['solid', 'explained', 'industry', 'other', 'none'] }
 
-function Stock({ s }: { s: TrendingStock }) {
+// the same limits as barstore.trending.NEED: [most stocks, companies above $50 billion]
+const NEED: Record<string, [number, number, string]> = { now: [3, 1.5, 'before the open'], '1D': [5, 2.5, 'in the last session'], '5D': [10, 5, 'in 5 days'] }
+function rule(s: TrendingStock): string {
+  const giant = (s.market_cap ?? 0) >= 50e9
+  const size = (p: string) => { const v = Math.abs(s.moves[p as 'now'] ?? 0) * 100; return v.toFixed(v < 9.95 ? 1 : 0) }
+  const parts = s.over.map((p) => `${size(p)}% ${NEED[p][2]} (needs ${NEED[p][giant ? 1 : 0]}%)`)
+  return `${s.side > 0 ? 'rose' : 'fell'} ${parts.join(' and ')}`
+}
+
+function Stock({ s, today }: { s: TrendingStock; today: TodayMoves | null }) {
   const against = s.trend && s.trend !== 'mixed' && (s.trend === 'up') !== (s.side > 0)
   return (
     <li className="border-t border-gray-100 py-3 first:border-t-0">
@@ -20,13 +31,15 @@ function Stock({ s }: { s: TrendingStock }) {
         <span className="min-w-0 flex-1 truncate text-gray-600">{s.name}</span><span className="tnum text-gray-800">${s.price.toFixed(2)}</span>
       </div>
       <div className="tnum mt-1 flex flex-wrap gap-x-4 text-xs text-gray-500">
+        <TodayMove t={today} id={s.ticker} />
         {MOVES.filter(([k]) => s.moves[k] != null).map(([k, label]) => <span key={k}>{label} <span className={`${s.over.includes(k) ? 'font-semibold' : ''} ${tone(s.moves[k])}`}>{pct(s.moves[k])}</span></span>)}
         {s.volume_x != null && s.volume_x >= 1.5 && <span className="text-gray-800">volume {s.volume_x.toFixed(1)}x normal</span>}
       </div>
-      <p className="mt-1.5 text-sm text-gray-800">
-        <span className={s.grade === 'solid' ? 'font-semibold' : 'text-gray-500'}>{s.label}{s.eps ? ` (${s.eps} estimates)` : ''}</span>
-        {s.headline && <>: {s.headline.link.startsWith('http') ? <a href={s.headline.link} target="_blank" rel="noreferrer" className="hover:text-indigo-700 hover:underline">{s.headline.title}</a> : s.headline.title} <span className="whitespace-nowrap text-xs text-gray-400">{time(utc(s.headline.date))}</span></>}
-      </p>
+      <Why label="Why it's here">{rule(s)}</Why>
+      <Why label="Reason">
+        <span className={s.grade === 'solid' ? 'font-semibold' : 'text-gray-500'}>{plainReason(s.label)}{s.eps ? ` (${s.eps} estimates)` : ''}</span>
+        {s.headline && <>{s.grade === 'other' ? '. Latest story: ' : ': '}{s.headline.link.startsWith('http') ? <a href={s.headline.link} target="_blank" rel="noreferrer" className="hover:text-indigo-700 hover:underline">{s.headline.title}</a> : s.headline.title} <span className="whitespace-nowrap text-xs text-gray-400">{time(utc(s.headline.date))}</span></>}
+      </Why>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
         {s.tested_short && <Badge tone="red">tested short</Badge>}
         {s.check_price && <Badge tone="amber">check the price: extreme move, no story</Badge>}
@@ -38,11 +51,11 @@ function Stock({ s }: { s: TrendingStock }) {
   )
 }
 
-function Side({ title, rows }: { title: string; rows: TrendingStock[] }) {
+function Side({ title, rows, today }: { title: string; rows: TrendingStock[]; today: TodayMoves | null }) {
   return (
     <Card className="min-w-0 p-4">
       <h3 className="text-base font-semibold text-gray-900">{title} <span className="font-normal text-gray-400">{rows.length}</span></h3>
-      {rows.length ? <ul className="mt-2">{rows.map((s) => <Stock key={s.ticker} s={s} />)}</ul> : <p className="mt-2 text-sm text-gray-500">None right now.</p>}
+      {rows.length ? <ul className="mt-2">{rows.map((s) => <Stock key={s.ticker} s={s} today={today} />)}</ul> : <p className="mt-2 text-sm text-gray-500">None right now.</p>}
     </Card>
   )
 }
@@ -50,6 +63,7 @@ function Side({ title, rows }: { title: string; rows: TrendingStock[] }) {
 export default function Trending() {
   const { data, loading, error } = useAsync(() => api.morning(), [])
   const [view, setView] = useState<View>('reason')
+  const today = useToday('trending')
   if (loading) return <Spinner label="Loading trending stocks…" />
   if (error) return <ErrorBanner message={error} />
   const d = data?.trending
@@ -64,6 +78,7 @@ export default function Trending() {
   return (
     <div className="space-y-4">
       {header}
+      <TodayNote t={today} />
       <Card className="p-5">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-lg font-semibold text-gray-900">What can be traded from this</h2>
@@ -104,7 +119,7 @@ export default function Trending() {
         {tabs.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)} className={`rounded-md px-3 py-1 ${view === k ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>{label} ({count(k)})</button>)}
       </div>
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Side title="Rising" rows={pick(view, 1)} /><Side title="Falling" rows={pick(view, -1)} />
+        <Side title="Rising" rows={pick(view, 1)} today={today} /><Side title="Falling" rows={pick(view, -1)} today={today} />
       </div>
       <p className="text-xs text-gray-500">Bold reasons are company events: results, contracts, drug decisions, changes at the top, takeovers, and for falls share sales and legal trouble. Opinion pieces and market-size reports are left out. Headlines are sorted by fixed rules, so check the story before you act on it. Times are PT.</p>
     </div>
