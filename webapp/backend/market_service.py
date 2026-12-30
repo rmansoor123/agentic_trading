@@ -93,6 +93,13 @@ class MarketService:
     def _etf_labels(self) -> dict[str, tuple[str, str]]:
         return {t: (g["name"], label) for g in self._groups() for t, label in g["etfs"].items()}
 
+    def _areas(self) -> list[dict]:
+        """The ETF returns table's funds; the groups when no areas are configured."""
+        return [{"name": g["name"], "etfs": dict(g.get("etfs") or {})} for g in self.cfg.get("areas") or self._groups()]
+
+    def all_etfs(self) -> list[str]:
+        return list(dict.fromkeys([*self._etf_labels(), *(t for g in self._areas() for t in g["etfs"])]))
+
     # ---- holdings snapshots ----------------------------------------------------
     def save_holdings(self, holdings: pd.DataFrame, snapshot_date: str, fund: str = "SPY") -> int:
         """Store one holdings snapshot; re-running on the same date replaces it."""
@@ -138,7 +145,7 @@ class MarketService:
 
         available = set(self.store._ensure_bars_index())
         snaps = {f: self._snapshots(available, f) for f in self.funds()}
-        etfs = [t for t in self._etf_labels() if t in available]
+        etfs = [t for t in self.all_etfs() if t in available]
         names = {*etfs, *(f for f in snaps if f in available), *(t for _, _, latest in snaps.values() for t in latest.index)}
         closes = pd.DataFrame(index=load_dates)          # stays empty when the store has none of the funds or their stocks
         if names:
@@ -147,7 +154,7 @@ class MarketService:
             closes = mm.clean_closes(w["open"], w["close"], w["volume"], ca[ca["type"].eq("split") & ca["ticker"].isin(names)], _MAX_GAP)
 
         # ETF returns
-        etf_ret = mm.daily_returns(closes[[t for t in etfs if t in closes.columns]])
+        etf_ret = mm.daily_returns(mm.drop_bad_prints(closes[[t for t in etfs if t in closes.columns]].astype("float64")))
         etf_long = (etf_ret.loc[etf_ret.index >= window_start]
                     .rename_axis("date").reset_index()
                     .melt(id_vars="date", var_name="ticker", value_name="ret")
@@ -483,7 +490,7 @@ class MarketService:
         daily = len(inside) <= DAILY_MAX
         base = _etf_summary(wide["SPY"]) if "SPY" in wide else None
         rows = []
-        for g in self._groups():
+        for g in self._areas():
             for t, label in g["etfs"].items():
                 r = wide[t] if t in wide else pd.Series(np.nan, index=inside)
                 x = _etf_summary(r)

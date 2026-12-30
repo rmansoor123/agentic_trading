@@ -115,6 +115,21 @@ def test_etfs_show_single_days_for_short_periods_and_a_summary_for_all(svc, monk
             svc.etfs(**bad)
 
 
+def test_areas_add_funds_to_the_returns_table_only(tmp_path):
+    generate_demo_store(str(tmp_path), seed=3)
+    s = MarketService(str(tmp_path), config={**CFG, "areas": [{"name": "Chips", "etfs": {"NVDA": "Chips", "XOM": "Energy"}}]})
+    s.precompute()
+    assert [(r["ticker"], r["group"]) for r in s.etfs("5D")["rows"]] == [("NVDA", "Chips"), ("XOM", "Chips")] and s.etfs("5D")["rows"][0]["summary"]
+    assert [e["ticker"] for g in s.day()["groups"] for e in g["etfs"]] == ["MSFT", "AAPL", "XOM", "NOPE"]      # the index page keeps its short list
+
+
+def test_the_real_config_lists_each_fund_once():
+    from barstore.config import load_config
+    areas = load_config(os.path.join(os.path.dirname(__file__), "..", "..", "..", "config.yaml")).market_map["areas"]
+    names = [t for g in areas for t in g["etfs"]]
+    assert len(names) == len(set(names)) and {"SPY", "BUG", "XBI"} <= set(names)
+
+
 def test_etf_summary_reads_the_path():
     x = _etf_summary(pd.Series([0.10, -0.20, 0.0, 0.05]))
     assert x["ret"] == pytest.approx(1.1 * 0.8 * 1.05 - 1) and (x["up"], x["down"]) == (2, 1)
@@ -199,3 +214,9 @@ def test_window_ranks_performers_by_return_and_skips_part_period_stocks(svc):
     late = w["best"][0]["ticker"]                   # pretend the winner only listed on the second day
     svc._write("stocks", stocks[~((stocks["ticker"] == late) & (stocks["date"] == w["start"]))])
     assert late not in {m["ticker"] for m in svc.window("1M")["best"]}
+
+
+def test_a_fund_price_that_is_wrong_for_one_day_is_skipped():
+    from barstore import market_map as mm
+    x = mm.drop_bad_prints(pd.DataFrame({"bad": [60.0, 20.0, 61.0, 62.0], "fell": [60.0, 20.0, 21.0, 20.0], "calm": [60.0, 66.0, 60.0, 61.0]}))
+    assert x["bad"].tolist() == [60.0, 60.0, 61.0, 62.0] and x["fell"].tolist() == [60.0, 20.0, 21.0, 20.0] and x["calm"].tolist() == [60.0, 66.0, 60.0, 61.0]

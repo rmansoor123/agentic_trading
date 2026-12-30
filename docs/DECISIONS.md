@@ -1837,3 +1837,5 @@ Later the same day: "Level" became "Last close" with a live "Price now" beside i
 ETF heatmap of coloured squares became a table of numbers, newest day first, with a total ("hard to read, just give the returns in numbers").
 The ETF returns table also takes 2, 3 and 6 months, YTD, 1 and 2 years, and two dates (`MarketService.etfs`). Over 30 trading days it is a summary
 instead of single days: return, against SPY, last month, days up, biggest fall, distance from the high, and a price line.
+Specialized ETFs were added to it by area (config `market_map.areas`; the user: "this will help me find out which sectors are generating returns"),
+with each area's plain average. Near twins (CIBR and HACK for BUG, SOXX for SMH) and funds trading under about $1M a day are left out.

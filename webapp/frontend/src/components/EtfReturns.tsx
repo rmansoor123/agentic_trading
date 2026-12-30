@@ -26,7 +26,8 @@ function Group({ name, span }: { name: string; span: number }) {
   return <tr><th colSpan={span} scope="colgroup" className="pb-1 pt-4 text-left text-xs font-semibold text-gray-700"><span className="sticky left-0">{name}</span></th></tr>
 }
 
-function Daily({ h, live }: { h: MarketEtfs; live: TodayMoves | null }) {
+function Daily({ h, rows: all, live, flat }: { h: MarketEtfs; rows: MarketEtf[]; live: TodayMoves | null; flat: boolean }) {
+  const rows = arrange(all, (r) => r.summary?.ret ?? -Infinity, flat)
   const cols = h.dates.map((d, i) => [d, i] as const).reverse()                    // newest first, next to Today
   return (
     <table className="tnum w-full text-[13px]">
@@ -35,11 +36,11 @@ function Daily({ h, live }: { h: MarketEtfs; live: TodayMoves | null }) {
         {live && <th className="px-2 font-semibold text-gray-900">{todayName(live)}</th>}
         {cols.map(([d]) => <th key={d} className="px-2 font-medium">{day(d)}</th>)}
       </tr></thead>
-      <tbody>{h.rows.map((r, k) => {
+      <tbody>{rows.map((r, k) => {
         const sum = r.summary?.ret ?? null, now = live?.values[r.ticker]?.move ?? null
         return (
           <Fragment key={r.ticker}>
-            {r.group !== h.rows[k - 1]?.group && <Group name={r.group} span={cols.length + (live ? 3 : 2)} />}
+            {!flat && r.group !== rows[k - 1]?.group && <Group name={r.group} span={cols.length + (live ? 3 : 2)} />}
             <tr className="border-t border-gray-100 text-right">
               <Fund r={r} /><td className={`px-2 font-semibold ${tone(sum)}`}>{num(sum)}</td>
               {live && <td className={`px-2 ${shade(now)}`}>{num(now)}</td>}
@@ -50,6 +51,45 @@ function Daily({ h, live }: { h: MarketEtfs; live: TodayMoves | null }) {
       })}</tbody>
     </table>
   )
+}
+
+const mean = (x: number[]) => x.reduce((a, v) => a + v, 0) / x.length
+
+/** One button an area: its average fund over the period, best first. Clicking shows only that area. */
+function Areas({ rows, area, setArea }: { rows: MarketEtf[]; area: string; setArea: (a: string) => void }) {
+  const list = [...new Set(rows.map((r) => r.group))].map((name) => {
+    const v = rows.filter((r) => r.group === name && r.summary).map((r) => r.summary!.ret)
+    return { name, avg: v.length ? mean(v) : null }
+  }).sort((a, b) => (b.avg ?? -9) - (a.avg ?? -9))
+  const cls = (on: boolean) => `rounded-lg border px-2.5 py-1 text-left text-xs ${on ? 'border-indigo-600 bg-indigo-50 text-indigo-800' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`
+  return (
+    <div className="mt-3">
+      <div className="mb-1.5 text-xs font-semibold text-gray-700">Average return by area, best first</div>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Area">
+        <button type="button" aria-pressed={!area} onClick={() => setArea('')} className={cls(!area)}>All areas</button>
+        {list.map((a) => <button key={a.name} type="button" aria-pressed={area === a.name} onClick={() => setArea(area === a.name ? '' : a.name)} className={cls(area === a.name)}>{a.name} <span className={`tnum font-semibold ${tone(a.avg)}`}>{pct(a.avg)}</span></button>)}
+      </div>
+    </div>
+  )
+}
+
+function Leaders({ rows }: { rows: MarketEtf[] }) {
+  const ranked = rows.filter((r) => r.summary && r.group !== 'Benchmarks').sort((a, b) => b.summary!.ret - a.summary!.ret)
+  const spy = rows.find((r) => r.ticker === 'SPY')?.summary, beat = ranked.filter((r) => (r.summary!.vs_spy ?? 0) > 0).length
+  const names = (x: MarketEtf[]) => x.map((r) => `${r.label} (${r.ticker}) ${pct(r.summary!.ret)}`).join(', ')
+  return (
+    <div className="mt-3 space-y-1 rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
+      <p><b className="font-semibold text-emerald-800">Strongest:</b> {names(ranked.slice(0, 6))}</p>
+      <p><b className="font-semibold text-red-800">Weakest:</b> {names(ranked.slice(-6).reverse())}</p>
+      {spy && <p><b className="font-semibold text-gray-900">S&P 500:</b> {pct(spy.ret)}. {beat} of the {ranked.length} other funds did better.</p>}
+    </div>
+  )
+}
+
+/** The rows in the order shown: area by area, or all funds in one ranking. */
+function arrange(rows: MarketEtf[], value: (r: MarketEtf) => number, flat: boolean): MarketEtf[] {
+  const best = (a: MarketEtf, b: MarketEtf) => value(b) - value(a)
+  return flat ? [...rows].sort(best) : [...new Set(rows.map((r) => r.group))].flatMap((g) => rows.filter((r) => r.group === g).sort(best))
 }
 
 type SortKey = 'ret' | 'vs_spy' | 'month' | 'up' | 'fall' | 'from_high'
@@ -67,25 +107,15 @@ function Line({ v }: { v: number[] }) {
   )
 }
 
-function Summary({ h, live }: { h: MarketEtfs; live: TodayMoves | null }) {
+function Summary({ h, rows: all, live, flat }: { h: MarketEtfs; rows: MarketEtf[]; live: TodayMoves | null; flat: boolean }) {
   const [sort, setSort] = useState<SortKey>('ret')
-  const value = (r: MarketEtf) => r.summary?.[sort] ?? -Infinity
-  const groups = [...new Set(h.rows.map((r) => r.group))]
-  const ranked = h.rows.filter((r) => r.summary && r.group !== 'Benchmarks').sort((a, b) => b.summary!.ret - a.summary!.ret)
-  const names = (rows: MarketEtf[]) => rows.map((r) => `${r.label} ${pct(r.summary!.ret)}`).join(', ')
-  const spy = h.rows.find((r) => r.ticker === 'SPY')?.summary, beat = ranked.filter((r) => (r.summary!.vs_spy ?? 0) > 0).length
+  const rows = arrange(all, (r) => r.summary?.[sort] ?? -Infinity, flat)
   const cell = (s: EtfSummary, k: SortKey) => {
     if (k === 'up') return <td key={k} className="px-2 text-gray-800">{s.up} <span className="text-xs text-gray-500">{Math.round((s.up / h.days) * 100)}%</span></td>
     const v = s[k], plain = k === 'fall' || k === 'from_high'
     return <td key={k} className={`px-2 ${k === 'ret' ? 'font-semibold' : ''} ${plain ? 'text-gray-800' : tone(v)}`}>{plain && Math.abs(v!) < 0.0005 ? (k === 'fall' ? '0.0%' : 'at its high') : k === 'vs_spy' ? num(v) : pct(v)}</td>
   }
   return (
-    <>
-      <div className="mb-3 space-y-1 rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
-        <p><b className="font-semibold text-emerald-800">Strongest:</b> {names(ranked.slice(0, 5))}</p>
-        <p><b className="font-semibold text-red-800">Weakest:</b> {names(ranked.slice(-5).reverse())}</p>
-        {spy && <p><b className="font-semibold text-gray-900">S&P 500:</b> {pct(spy.ret)}. {beat} of the {ranked.length} other funds did better.</p>}
-      </div>
       <table className="tnum w-full min-w-[860px] text-[13px]">
         <thead><tr className="whitespace-nowrap text-right text-xs text-gray-500">
           <th className="sticky left-0 bg-white py-1 pr-3 text-left font-medium">Fund</th>
@@ -94,28 +124,28 @@ function Summary({ h, live }: { h: MarketEtfs; live: TodayMoves | null }) {
           ))}
           {live && <th className="px-2 font-semibold text-gray-900">{todayName(live)}</th>}<th className="pl-2 font-medium">Price line</th>
         </tr></thead>
-        <tbody>{groups.map((g) => (
-          <Fragment key={g}>
-            <Group name={g} span={COLUMNS.length + (live ? 3 : 2)} />
-            {h.rows.filter((r) => r.group === g).sort((a, b) => value(b) - value(a)).map((r) => (
-              <tr key={r.ticker} className="border-t border-gray-100 text-right">
-                <Fund r={r} />
-                {r.summary ? COLUMNS.map(([k]) => cell(r.summary!, k)) : <td colSpan={COLUMNS.length} className="px-2 text-xs text-gray-400">did not trade for the whole period</td>}
-                {live && <td className={`px-2 ${tone(live.values[r.ticker]?.move)}`}>{pct(live.values[r.ticker]?.move)}</td>}
-                <td className="pl-2">{r.summary && r.summary.line.length > 1 && <Line v={r.summary.line} />}</td>
-              </tr>
-            ))}
+        <tbody>{rows.map((r, k) => (
+          <Fragment key={r.ticker}>
+            {!flat && r.group !== rows[k - 1]?.group && <Group name={r.group} span={COLUMNS.length + (live ? 3 : 2)} />}
+            <tr className="border-t border-gray-100 text-right">
+              <Fund r={r} />
+              {r.summary ? COLUMNS.map(([c]) => cell(r.summary!, c)) : <td colSpan={COLUMNS.length} className="px-2 text-xs text-gray-400">did not trade for the whole period</td>}
+              {live && <td className={`px-2 ${tone(live.values[r.ticker]?.move)}`}>{pct(live.values[r.ticker]?.move)}</td>}
+              <td className="pl-2">{r.summary && r.summary.line.length > 1 && <Line v={r.summary.line} />}</td>
+            </tr>
           </Fragment>
         ))}</tbody>
       </table>
-    </>
   )
 }
 
 export default function EtfReturns({ today }: { today: TodayMoves | null }) {
   const [pick, setPick] = useState<{ period?: string; start?: string; end?: string }>({ period: '10D' })
+  const [area, setArea] = useState('')
+  const [flat, setFlat] = useState(false)
   const { data: h, loading, error } = useAsync(() => api.marketEtfs(pick), [pick.period, pick.start, pick.end])
   const live = h && today?.on && today.date && h.newest < today.date ? today : null           // until the evening run stores the day
+  const shown = (h?.rows ?? []).filter((r) => !area || r.group === area)
   const range = (start: string, end: string) => { if (start && end) setPick(start <= end ? { start, end } : { start: end, end: start }) }
   const field = 'rounded-md border border-gray-200 bg-white px-2 py-1 text-sm text-gray-700'
   return (
@@ -139,7 +169,14 @@ export default function EtfReturns({ today }: { today: TodayMoves | null }) {
         : 'Click a column to sort by it, and hover its name for what it means. Periods of 30 trading days or fewer show every day.'}</p>}
       {error && <ErrorBanner message={error} />}
       {!h && loading && <Spinner />}
-      {h && <div className={`mt-3 overflow-x-auto ${loading ? 'opacity-70' : ''}`}>{h.daily ? <Daily h={h} live={live} /> : <Summary h={h} live={live} />}</div>}
+      {h && <>
+        <Areas rows={h.rows} area={area} setArea={setArea} />
+        <Leaders rows={h.rows} />
+        <div className="mt-3 flex w-fit rounded-lg border border-gray-200 p-0.5 text-sm" role="group" aria-label="Order">
+          {([[false, 'Area by area'], [true, 'Rank all funds']] as [boolean, string][]).map(([k, label]) => <button key={label} type="button" aria-pressed={flat === k} onClick={() => setFlat(k)} className={`rounded-md px-3 py-1 ${flat === k ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>{label}</button>)}
+        </div>
+        <div className={`mt-2 overflow-x-auto ${loading ? 'opacity-70' : ''}`}>{h.daily ? <Daily h={h} rows={shown} live={live} flat={flat} /> : <Summary h={h} rows={shown} live={live} flat={flat} />}</div>
+      </>}
     </Card>
   )
 }

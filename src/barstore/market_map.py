@@ -84,6 +84,15 @@ def clean_closes(opens: pd.DataFrame, closes: pd.DataFrame, volume: pd.DataFrame
     return out.ffill(limit=max_gap)
 
 
+def drop_bad_prints(closes: pd.DataFrame, jump: float = 1.5) -> pd.DataFrame:
+    """For funds only: a close that jumps by half or more and is back the next day is a wrong price (ETHA, 5 October 2026: a split
+    applied a day early). It takes the close before it."""
+    step = np.log(closes).diff()
+    back = step.shift(-1)
+    bad = (step.abs() > np.log(jump)) & ((step + back).abs() < step.abs() * 0.1)
+    return closes.where(~bad, closes.shift(1))
+
+
 def daily_returns(closes: pd.DataFrame) -> pd.DataFrame:
     """Close-to-close returns; the first date (no prior close) is dropped."""
     return closes.pct_change(fill_method=None).iloc[1:]

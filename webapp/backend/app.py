@@ -72,7 +72,7 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
     reports_svc = ReportsService(data_dir)
     market = MarketService(data_dir)
     ideas_svc = IdeasService(data_dir)
-    live_today = Today(data_dir, etfs=market._etf_labels)
+    live_today = Today(data_dir, etfs=market.all_etfs)
     app = FastAPI(title="Agentic Trading — Web App", version="0.1.0")
 
     app.add_middleware(

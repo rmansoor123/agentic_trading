@@ -317,3 +317,35 @@ market_map:
     - name: Cross-asset
       etfs: {TLT: 20y Treasuries, HYG: High-yield credit, GLD: Gold, USO: Oil, UUP: US dollar,
              IBIT: Bitcoin}
+  # the ETF returns table on Global macro: the same funds and more specialized ones, by area
+  areas:
+    - name: Benchmarks
+      etfs: {SPY: S&P 500, QQQ: Nasdaq 100, IWM: Russell 2000, DIA: Dow 30, RSP: S&P 500 equal weight, MDY: Mid caps}
+    - name: Sectors
+      etfs: {XLK: Technology, XLC: Communication, XLY: Consumer discretionary, XLF: Financials, XLV: Health care, XLI: Industrials,
+             XLE: Energy, XLP: Consumer staples, XLU: Utilities, XLB: Materials, XLRE: Real estate}
+    - name: Chips and AI
+      etfs: {SMH: Semiconductors, XSD: Smaller chip makers, DRAM: Memory chips, AIQ: Artificial intelligence, BOTZ: Robotics, QTUM: Quantum computing, DTCR: Data centers}
+    - name: Software and internet
+      etfs: {IGV: Software, BUG: Cybersecurity, SKYY: Cloud, FDN: Internet, MAGS: Magnificent 7, ARKK: Innovation (ARK), IYZ: Telecom}
+    - name: Health care
+      etfs: {XBI: Biotech, IBB: Large biotech, PPH: Drug makers, IHI: Medical devices, IHF: Health insurers and hospitals, ARKG: Genomics (ARK)}
+    - name: Financials
+      etfs: {KBWB: Large banks, KRE: Regional banks, KIE: Insurance, IAI: Brokers and exchanges, BIZD: Private lenders, MORT: Mortgage REITs}
+    - name: Industrials and defense
+      etfs: {ITA: Aerospace & defense, SHLD: Defense technology, UFO: Space, IYT: Transport, JETS: Airlines, BOAT: Shipping, PAVE: Infrastructure, GRID: Power grid}
+    - name: Oil and gas
+      etfs: {XOP: Oil & gas E&P, OIH: Oil services, CRAK: Refiners, MLPX: Pipelines, FCG: Natural gas producers}
+    - name: Nuclear and clean energy
+      etfs: {URA: Uranium, NLR: Nuclear, TAN: Solar, ICLN: Clean energy, LIT: Lithium and batteries}
+    - name: Metals and mining
+      etfs: {GDX: Gold miners, SIL: Silver miners, COPX: Copper miners, REMX: Rare earths, XME: US metals and mining}
+    - name: Consumer and housing
+      etfs: {XRT: Retail, ITB: Homebuilders, REZ: Apartments and homes, PEJ: Leisure, MOO: Farming, MSOS: Cannabis}
+    - name: Countries
+      etfs: {EEM: Emerging markets, VGK: Europe, EWJ: Japan, FXI: China, KWEB: China internet, INDA: India, EWY: South Korea, EWT: Taiwan, EWZ: Brazil}
+    - name: Style
+      etfs: {MTUM: Momentum, SPLV: Low volatility, SPHB: High beta}
+    - name: Commodities, bonds and crypto
+      etfs: {GLD: Gold, SLV: Silver, CPER: Copper, USO: Oil, UNG: Natural gas, UUP: US dollar, TLT: 20y Treasuries, HYG: High-yield credit,
+             IBIT: Bitcoin, ETHA: Ether, WGMI: Bitcoin miners}
