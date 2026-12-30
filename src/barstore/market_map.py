@@ -93,6 +93,19 @@ def drop_bad_prints(closes: pd.DataFrame, jump: float = 1.5) -> pd.DataFrame:
     return closes.where(~bad, closes.shift(1))
 
 
+COMPARE = ("6M", "YTD", "1Y", "3Y", "5Y", "10Y")
+
+
+def compare(closes: pd.DataFrame) -> pd.DataFrame:
+    """Each fund's return to the last close over the COMPARE periods, one row a fund. 6 months and 1 year are 126 and 252 sessions, as on
+    the page's buttons; the longer ones start at the last close on or before the same date years ago. Empty when it did not trade then."""
+    d, last = closes.index, closes.index[-1]
+    years = {f"{n}Y": int(d.searchsorted((pd.Timestamp(last) - pd.DateOffset(years=n)).strftime("%Y-%m-%d"), side="right")) - 1 for n in (3, 5, 10)}
+    at = {"6M": len(d) - 127, "YTD": int(d.searchsorted(last[:4] + "-01-01")) - 1, "1Y": len(d) - 253, **years}
+    out = pd.DataFrame({k: closes.iloc[-1] / closes.iloc[at[k]] - 1 if at[k] >= 0 else np.nan for k in COMPARE}, index=closes.columns)
+    return out.rename_axis("ticker").reset_index()
+
+
 def daily_returns(closes: pd.DataFrame) -> pd.DataFrame:
     """Close-to-close returns; the first date (no prior close) is dropped."""
     return closes.pct_change(fill_method=None).iloc[1:]

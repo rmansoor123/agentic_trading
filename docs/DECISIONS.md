@@ -1839,3 +1839,5 @@ The ETF returns table also takes 2, 3 and 6 months, YTD, 1 and 2 years, and two 
 instead of single days: return, against SPY, last month, days up, biggest fall, distance from the high, and a price line.
 Specialized ETFs were added to it by area (config `market_map.areas`; the user: "this will help me find out which sectors are generating returns"),
 with each area's plain average. Near twins (CIBR and HACK for BUG, SOXX for SMH) and funds trading under about $1M a day are left out.
+Its headings stay in view while it scrolls, and 6M, YTD, 1Y, 3Y, 5Y and 10Y returns stand in every view (`etf_compare.parquet`): totals to the
+last close, not a yearly rate. A fund that did not trade at the start of a period shows a dash.

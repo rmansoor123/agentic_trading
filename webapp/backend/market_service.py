@@ -160,6 +160,7 @@ class MarketService:
                     .melt(id_vars="date", var_name="ticker", value_name="ret")
                     .dropna(subset=["ret"]))
         self._write("etf_returns", etf_long)
+        self._write("etf_compare", self._compare(etfs, dates))
 
         # the benchmark comes from the store (total-return SPY); the other funds from the same adjusted closes
         bench = self.store.benchmark(load_dates[0], as_of, as_of=as_of)
@@ -172,6 +173,17 @@ class MarketService:
             self._attribute(fund, price.pct_change(fill_method=None).iloc[1:], closes, snap, coverage, latest, window_start)
             done[fund] = {"holdings": len(latest), "coverage": round(coverage[max(coverage)], 4) if coverage else 0.0}
         return {"as_of": as_of, "days": len(in_window), "etfs": len(etfs), **done.get("SPY", {"holdings": 0}), "funds": done}
+
+    def _compare(self, etfs: list[str], dates: list[str]) -> pd.DataFrame:
+        """The funds' returns from 6 months to 10 years, which reach further back than the daily table."""
+        since = (pd.Timestamp(dates[-1]) - pd.DateOffset(years=10, days=15)).strftime("%Y-%m-%d")
+        days = [d for d in dates if d >= since]
+        if not etfs:
+            return pd.DataFrame(columns=["ticker", *mm.COMPARE])
+        w = fast_bars.tables(self.data_dir, etfs, days[0], days[-1], days, true_dividends=True)
+        ca = self.store._read_table("corporate_actions")
+        closes = mm.clean_closes(w["open"], w["close"], w["volume"], ca[ca["type"].eq("split") & ca["ticker"].isin(etfs)], _MAX_GAP)
+        return mm.compare(mm.drop_bad_prints(closes.astype("float64")))
 
     def _attribute(self, fund: str, fund_ret: pd.Series, closes: pd.DataFrame, snaps: dict, coverage: dict[str, float],
                    latest: pd.DataFrame, window_start: str) -> None:
@@ -489,12 +501,14 @@ class MarketService:
         wide = etf[etf["date"].isin(inside)].pivot(index="date", columns="ticker", values="ret").reindex(inside)
         daily = len(inside) <= DAILY_MAX
         base = _etf_summary(wide["SPY"]) if "SPY" in wide else None
+        far = self._table("etf_compare").set_index("ticker") if os.path.exists(self._path("etf_compare")) else pd.DataFrame(columns=mm.COMPARE)
         rows = []
         for g in self._areas():
             for t, label in g["etfs"].items():
                 r = wide[t] if t in wide else pd.Series(np.nan, index=inside)
                 x = _etf_summary(r)
-                rows.append({"ticker": t, "label": label, "group": g["name"], "rets": [_num(v) for v in r] if daily else [], "summary": x and {**x, "vs_spy": x["ret"] - base["ret"] if base else None}})
+                rows.append({"ticker": t, "label": label, "group": g["name"], "rets": [_num(v) for v in r] if daily else [],
+                             "compare": {k: _num(far.at[t, k]) if t in far.index else None for k in mm.COMPARE}, "summary": x and {**x, "vs_spy": x["ret"] - base["ret"] if base else None}})
         return {"period": period, "days": len(inside), "daily": daily, "dates": inside if daily else [], "start": inside[0], "end": inside[-1], "oldest": dates[0], "newest": dates[-1], "rows": rows}
 
 

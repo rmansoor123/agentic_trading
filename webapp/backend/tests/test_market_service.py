@@ -2,6 +2,7 @@ import math
 import os
 import sys
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -128,6 +129,25 @@ def test_the_real_config_lists_each_fund_once():
     areas = load_config(os.path.join(os.path.dirname(__file__), "..", "..", "..", "config.yaml")).market_map["areas"]
     names = [t for g in areas for t in g["etfs"]]
     assert len(names) == len(set(names)) and {"SPY", "BUG", "XBI"} <= set(names)
+
+
+def test_compare_columns_are_the_same_in_every_period(svc):
+    svc.precompute()
+    a, b = svc.etfs("5D")["rows"], svc.etfs("10D")["rows"]
+    assert [r["compare"] for r in a] == [r["compare"] for r in b] and list(a[0]["compare"]) == ["6M", "YTD", "1Y", "3Y", "5Y", "10Y"]
+    assert all(v is None for v in a[3]["compare"].values())                              # NOPE is not stored
+
+
+def test_compare_starts_each_period_on_the_right_close():
+    from barstore import market_map as mm
+    days = pd.bdate_range("2015-01-01", "2026-12-29").strftime("%Y-%m-%d")
+    x = pd.DataFrame({"old": np.arange(1.0, len(days) + 1), "new": np.arange(1.0, len(days) + 1)}, index=days)
+    x.loc[:"2024-01-01", "new"] = np.nan
+    old, new = mm.compare(x).set_index("ticker").loc[["old", "new"]].to_dict("records")
+    end = float(len(days))
+    for k, base in {"6M": end - 126, "1Y": end - 252, "YTD": x["old"][:"2025-12-31"].iloc[-1], "3Y": x.at["2023-12-29", "old"], "5Y": x.at["2021-12-29", "old"], "10Y": x.at["2016-12-29", "old"]}.items():
+        assert old[k] == pytest.approx(end / base - 1), k
+    assert new["1Y"] == old["1Y"] and np.isnan(new["3Y"]) and np.isnan(new["10Y"])
 
 
 def test_etf_summary_reads_the_path():

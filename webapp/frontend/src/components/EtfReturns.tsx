@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type EtfSummary, type MarketEtf, type MarketEtfs, type TodayMoves } from '../lib/api'
+import { api, type EtfCompare, type EtfSummary, type MarketEtf, type MarketEtfs, type TodayMoves } from '../lib/api'
 import { pct, tone } from '../lib/macro'
 import { useAsync } from '../lib/useAsync'
 import { todayName } from '../lib/useToday'
@@ -20,29 +20,47 @@ function shade(v: number | null): string {
 }
 
 function Fund({ r }: { r: MarketEtf }) {
-  return <td className="sticky left-0 whitespace-nowrap bg-white py-1 pr-3 text-left"><Link to={`/research?ticker=${r.ticker}`} className="font-semibold text-gray-900 hover:text-indigo-700">{r.ticker}</Link> <span className="text-xs text-gray-500">{r.label}</span></td>
+  return <td className="sticky left-0 z-10 whitespace-nowrap bg-white py-1 pr-3 text-left"><Link to={`/research?ticker=${r.ticker}`} className="font-semibold text-gray-900 hover:text-indigo-700">{r.ticker}</Link> <span className="text-xs text-gray-500">{r.label}</span></td>
 }
 function Group({ name, span }: { name: string; span: number }) {
   return <tr><th colSpan={span} scope="colgroup" className="pb-1 pt-4 text-left text-xs font-semibold text-gray-700"><span className="sticky left-0">{name}</span></th></tr>
 }
 
+const COMPARE: [EtfCompare, string][] = [['6M', 'the last 126 trading days'], ['YTD', 'since the last close of last year'], ['1Y', 'the last 252 trading days'], ['3Y', 'three years, in total'], ['5Y', 'five years, in total'], ['10Y', 'ten years, in total']]
+const isCompare = (k: string): k is EtfCompare => COMPARE.some(([c]) => c === k)
+/** Headings stay in view while the table scrolls; the first one stays at the left as well. */
+const HEAD = 'sticky top-0 z-20 bg-white py-2 shadow-[inset_0_-1px_0_#d1d5db]', CORNER = 'sticky left-0 top-0 z-30 bg-white py-2 pr-3 text-left font-medium shadow-[inset_0_-1px_0_#d1d5db]'
+const big = (v: number | null) => (v != null && Math.abs(v) >= 1 ? `${v > 0 ? '+' : ''}${Math.round(v * 100).toLocaleString('en-US')}%` : pct(v))
+
+function SortHead({ on, title, onClick, first, children }: { on: boolean; title: string; onClick: () => void; first?: boolean; children: string }) {
+  return <th className={`${HEAD} px-2 font-medium ${first ? 'border-l border-gray-200' : ''}`} aria-sort={on ? 'descending' : undefined}><button type="button" title={title} onClick={onClick} className={on ? 'font-semibold text-indigo-700' : 'hover:text-gray-900'}>{children}{on ? ' ↓' : ''}</button></th>
+}
+function CompareHeads({ sort, setSort }: { sort: string; setSort: (k: EtfCompare) => void }) {
+  return <>{COMPARE.map(([k, title], i) => <SortHead key={k} first={!i} on={sort === k} title={`Return over ${title}, to the last close`} onClick={() => setSort(k)}>{k}</SortHead>)}</>
+}
+function CompareCells({ r }: { r: MarketEtf }) {
+  return <>{COMPARE.map(([k], i) => <td key={k} className={`px-2 ${i ? '' : 'border-l border-gray-200'} ${tone(r.compare[k])}`}>{big(r.compare[k])}</td>)}</>
+}
+
 function Daily({ h, rows: all, live, flat }: { h: MarketEtfs; rows: MarketEtf[]; live: TodayMoves | null; flat: boolean }) {
-  const rows = arrange(all, (r) => r.summary?.ret ?? -Infinity, flat)
+  const [sort, setSort] = useState<'ret' | EtfCompare>('ret')
+  const rows = arrange(all, (r) => (sort === 'ret' ? r.summary?.ret : r.compare[sort]) ?? -Infinity, flat)
   const cols = h.dates.map((d, i) => [d, i] as const).reverse()                    // newest first, next to Today
   return (
     <table className="tnum w-full text-[13px]">
       <thead><tr className="whitespace-nowrap text-right text-xs text-gray-500">
-        <th className="sticky left-0 bg-white py-1 pr-3 text-left font-medium">Fund</th><th className="px-2 font-medium">{h.days}-day total</th>
-        {live && <th className="px-2 font-semibold text-gray-900">{todayName(live)}</th>}
-        {cols.map(([d]) => <th key={d} className="px-2 font-medium">{day(d)}</th>)}
+        <th className={CORNER}>Fund</th><SortHead on={sort === 'ret'} title="Over the days shown" onClick={() => setSort('ret')}>{`${h.days}-day total`}</SortHead>
+        <CompareHeads sort={sort} setSort={setSort} />
+        {live && <th className={`${HEAD} border-l border-gray-200 px-2 font-semibold text-gray-900`}>{todayName(live)}</th>}
+        {cols.map(([d]) => <th key={d} className={`${HEAD} px-2 font-medium`}>{day(d)}</th>)}
       </tr></thead>
       <tbody>{rows.map((r, k) => {
         const sum = r.summary?.ret ?? null, now = live?.values[r.ticker]?.move ?? null
         return (
           <Fragment key={r.ticker}>
-            {!flat && r.group !== rows[k - 1]?.group && <Group name={r.group} span={cols.length + (live ? 3 : 2)} />}
+            {!flat && r.group !== rows[k - 1]?.group && <Group name={r.group} span={cols.length + COMPARE.length + (live ? 3 : 2)} />}
             <tr className="border-t border-gray-100 text-right">
-              <Fund r={r} /><td className={`px-2 font-semibold ${tone(sum)}`}>{num(sum)}</td>
+              <Fund r={r} /><td className={`px-2 font-semibold ${tone(sum)}`}>{num(sum)}</td><CompareCells r={r} />
               {live && <td className={`px-2 ${shade(now)}`}>{num(now)}</td>}
               {cols.map(([d, i]) => <td key={d} className={`px-2 ${shade(r.rets[i])}`}>{num(r.rets[i])}</td>)}
             </tr>
@@ -108,28 +126,28 @@ function Line({ v }: { v: number[] }) {
 }
 
 function Summary({ h, rows: all, live, flat }: { h: MarketEtfs; rows: MarketEtf[]; live: TodayMoves | null; flat: boolean }) {
-  const [sort, setSort] = useState<SortKey>('ret')
-  const rows = arrange(all, (r) => r.summary?.[sort] ?? -Infinity, flat)
+  const [sort, setSort] = useState<SortKey | EtfCompare>('ret')
+  const rows = arrange(all, (r) => (isCompare(sort) ? r.compare[sort] : r.summary?.[sort]) ?? -Infinity, flat)
   const cell = (s: EtfSummary, k: SortKey) => {
     if (k === 'up') return <td key={k} className="px-2 text-gray-800">{s.up} <span className="text-xs text-gray-500">{Math.round((s.up / h.days) * 100)}%</span></td>
     const v = s[k], plain = k === 'fall' || k === 'from_high'
     return <td key={k} className={`px-2 ${k === 'ret' ? 'font-semibold' : ''} ${plain ? 'text-gray-800' : tone(v)}`}>{plain && Math.abs(v!) < 0.0005 ? (k === 'fall' ? '0.0%' : 'at its high') : k === 'vs_spy' ? num(v) : pct(v)}</td>
   }
   return (
-      <table className="tnum w-full min-w-[860px] text-[13px]">
+      <table className="tnum w-full min-w-[1080px] text-[13px]">
         <thead><tr className="whitespace-nowrap text-right text-xs text-gray-500">
-          <th className="sticky left-0 bg-white py-1 pr-3 text-left font-medium">Fund</th>
-          {COLUMNS.map(([k, label, title]) => (
-            <th key={k} className="px-2 font-medium" aria-sort={sort === k ? 'descending' : undefined}><button type="button" title={title} onClick={() => setSort(k)} className={sort === k ? 'font-semibold text-indigo-700' : 'hover:text-gray-900'}>{label}{sort === k ? ' ↓' : ''}</button></th>
-          ))}
-          {live && <th className="px-2 font-semibold text-gray-900">{todayName(live)}</th>}<th className="pl-2 font-medium">Price line</th>
+          <th className={CORNER}>Fund</th>
+          {COLUMNS.map(([k, label, title]) => <SortHead key={k} on={sort === k} title={title} onClick={() => setSort(k)}>{label}</SortHead>)}
+          <CompareHeads sort={sort} setSort={setSort} />
+          {live && <th className={`${HEAD} border-l border-gray-200 px-2 font-semibold text-gray-900`}>{todayName(live)}</th>}<th className={`${HEAD} pl-2 font-medium`}>Price line</th>
         </tr></thead>
         <tbody>{rows.map((r, k) => (
           <Fragment key={r.ticker}>
-            {!flat && r.group !== rows[k - 1]?.group && <Group name={r.group} span={COLUMNS.length + (live ? 3 : 2)} />}
+            {!flat && r.group !== rows[k - 1]?.group && <Group name={r.group} span={COLUMNS.length + COMPARE.length + (live ? 3 : 2)} />}
             <tr className="border-t border-gray-100 text-right">
               <Fund r={r} />
               {r.summary ? COLUMNS.map(([c]) => cell(r.summary!, c)) : <td colSpan={COLUMNS.length} className="px-2 text-xs text-gray-400">did not trade for the whole period</td>}
+              <CompareCells r={r} />
               {live && <td className={`px-2 ${tone(live.values[r.ticker]?.move)}`}>{pct(live.values[r.ticker]?.move)}</td>}
               <td className="pl-2">{r.summary && r.summary.line.length > 1 && <Line v={r.summary.line} />}</td>
             </tr>
@@ -164,7 +182,7 @@ export default function EtfReturns({ today }: { today: TodayMoves | null }) {
           </div>
         )}
       </div>
-      {h && <p className="mt-2 text-xs text-gray-500">{day(h.start, true)} to {day(h.end, true)}, {h.days} trading day{h.days === 1 ? '' : 's'}{live ? ', without today' : ''}. Dividends are included. {h.daily
+      {h && <p className="mt-2 text-xs text-gray-500">{day(h.start, true)} to {day(h.end, true)}, {h.days} trading day{h.days === 1 ? '' : 's'}{live ? ', without today' : ''}. Dividends are included. The 6M to 10Y columns run to the last close whatever period you pick; — means the fund is younger than that. {h.daily
         ? "Each day's return in percent, newest first. Light shading is a move of 0.5% or more, dark is 1.5% or more."
         : 'Click a column to sort by it, and hover its name for what it means. Periods of 30 trading days or fewer show every day.'}</p>}
       {error && <ErrorBanner message={error} />}
@@ -175,7 +193,7 @@ export default function EtfReturns({ today }: { today: TodayMoves | null }) {
         <div className="mt-3 flex w-fit rounded-lg border border-gray-200 p-0.5 text-sm" role="group" aria-label="Order">
           {([[false, 'Area by area'], [true, 'Rank all funds']] as [boolean, string][]).map(([k, label]) => <button key={label} type="button" aria-pressed={flat === k} onClick={() => setFlat(k)} className={`rounded-md px-3 py-1 ${flat === k ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>{label}</button>)}
         </div>
-        <div className={`mt-2 overflow-x-auto ${loading ? 'opacity-70' : ''}`}>{h.daily ? <Daily h={h} rows={shown} live={live} flat={flat} /> : <Summary h={h} rows={shown} live={live} flat={flat} />}</div>
+        <div className={`mt-2 max-h-[80vh] overflow-auto ${loading ? 'opacity-70' : ''}`}>{h.daily ? <Daily h={h} rows={shown} live={live} flat={flat} /> : <Summary h={h} rows={shown} live={live} flat={flat} />}</div>
       </>}
     </Card>
   )

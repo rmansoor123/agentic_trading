@@ -851,7 +851,8 @@ export interface MarketTrend {
   spy_total: number | null
 }
 export interface EtfSummary { ret: number; vs_spy: number | null; month: number | null; up: number; down: number; fall: number; from_high: number; line: number[] }
-export interface MarketEtf { ticker: string; label: string; group: string; rets: (number | null)[]; summary: EtfSummary | null }
+export type EtfCompare = '6M' | 'YTD' | '1Y' | '3Y' | '5Y' | '10Y'
+export interface MarketEtf { ticker: string; label: string; group: string; rets: (number | null)[]; compare: Record<EtfCompare, number | null>; summary: EtfSummary | null }
 export interface MarketEtfs { period: string | null; days: number; daily: boolean; dates: string[]; start: string; end: string; oldest: string; newest: string; rows: MarketEtf[] }
 
 // ---- idea book (/ideas) ------------------------------------------------------
