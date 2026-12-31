@@ -21,3 +21,8 @@ def test_a_strategy_is_rejected_only_when_every_side_is_and_hypotheses_have_no_r
         if s["status"] == "rejected":
             assert set(sides[s["n"]]) == {"rejected"}
     assert not set(sides) & set(X.NEW) and set(X.HOW) == set(sides) | set(X.NEW)
+
+
+def test_the_corrected_trading_results_cover_the_same_rules():
+    r = rulebook.payload()["results"]; key = lambda rows: {(x["n"], x["side"]) for x in rows}
+    assert key(r["traded"]) == key(r["rows"]) and all(x["cost"] > 0 and x["grade"] in ("promising", "inconclusive", "rejected", "under validation") for x in r["traded"])

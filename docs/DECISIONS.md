@@ -1899,3 +1899,10 @@ The user wants every strategy implemented and visible whatever its result, and t
 - **Sector leaders as it runs** (S&P above its 200-day average): 0.6 points ahead since 2014, but 0.2 behind since 2021. Without the filter 1.0 ahead. The filter stays until the user decides; the page says this.
 - Nightly: `scripts/precompute_strategies.py` after the waves, no API calls. Page: tab "Every strategy" (by strategy or by stock).
 - **No daily list:** 4, 13, 15, 16 (one-minute history for 46 stocks only), 75 (headlines not sorted by meaning), 100 (needs signals that hold up), and those marked missing data.
+
+## 2026-12-30 — Phase 1 of the user's blueprint: the testing is corrected
+Full report: `docs/PHASE_1_REPORT.md`. The user's 16 phases (`docs/research/2026-12-30-user-system-blueprint.md`) set the order of work.
+- **Dead companies** were missing altogether (1,794 of 4,786 tested stocks since 2012). They are in `data/delisted/` and, merged, in `data/testset/`; every test from now on reads the test set, never the live store alone.
+- **Dates:** `lab/testset.py` `public_day` and `believable_reports`; `detectors.Data(as_first_tested=True)` repeats round 1.
+- **Engine:** `lab/engine.py`, next open, stops during the day, costs by liquidity, 1% a year to borrow. The 14 checks are `tests/test_lab_engine.py`.
+- **The 40 rules again, unchanged:** 1 promising (14 short: +0.9% after costs, 1.1 ahead, t 2.5, but it lost on 2003 to 2013), 21 inconclusive, 18 rejected. 25 buy, the user's trend pullback: -0.15% after costs.

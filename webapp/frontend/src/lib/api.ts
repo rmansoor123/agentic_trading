@@ -532,9 +532,10 @@ export interface SystemGroup { name: string; kind: 'industry' | 'theme'; n: numb
 export interface SystemStock { t: string; n: string; i: string; c: number | null; g: (number | null)[]; r: (number | null)[]; s: [string, string]; co: string; p: boolean; d: number | null }
 export interface SystemRule { name: string; side: string; persona: string; idea: string; rules: string[]; record: string; warning: string }
 export interface SystemStrategy { n: number; name: string; family: string; persona: string; status: string; when: string; entry: string; exit: string; why: string; note: string }
+export interface TradedResult { n: number; name: string; side: 'buy' | 'short'; trades: number; net: number; cost: number; win: number; worst: number; ex: number; early: number; late: number; t: number; need: number; dead: number; grade: string }
 export interface SystemResult { n: number; name: string; side: 'buy' | 'short'; trades: number; hold: number; avg: number; win: number; avg_win: number; avg_loss: number; worst_month: number | null; vs_spy: number; ex?: number; edge?: number; need?: number; early: number | null; late: number | null; t: number | null; grade: string; exam: number | null; exam_avg: number | null }
 export interface Rulebook {
-  status: Record<string, string>; rules: { dip: SystemRule; book: SystemRule; sector: SystemRule; jump: SystemRule }; families: string[]; when: Record<string, string>; results: { tested: string; label: string; rows: SystemResult[]; first_run: SystemResult[] }
+  status: Record<string, string>; rules: { dip: SystemRule; book: SystemRule; sector: SystemRule; jump: SystemRule }; families: string[]; when: Record<string, string>; results: { tested: string; label: string; rows: SystemResult[]; first_run: SystemResult[]; traded: TradedResult[] }
   personas: { key: string; name: string; hold: string; edge: string; have: string; lack: string; count: number; live: string[]; next: string[] }[]
   strategies: SystemStrategy[]; signals: { group: string; name: string; tells: string; source: string; state: 'lead' | 'shown' | 'next' | 'missing' }[]
 }

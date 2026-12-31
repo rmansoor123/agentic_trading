@@ -267,6 +267,28 @@ function Traders({ b, tags }: { b: Rulebook; tags: string[] }) {
   )
 }
 
+const TRADED: Record<string, [string, 'green' | 'red' | 'gray']> = { promising: ['Promising', 'green'], inconclusive: ['Inconclusive', 'gray'], rejected: ['Rejected', 'red'], 'under validation': ['Under validation', 'green'] }
+
+function Traded({ b }: { b: Rulebook }) {
+  const [side, setSide] = useState<'all' | 'buy' | 'short'>('all'), all = b.results.traded, n = (g: string) => all.filter((r) => r.grade === g).length
+  const pc = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`, pt = (v: number) => { const r = Math.round(v * 10) / 10; return r === 0 ? '0.0' : `${r > 0 ? '+' : ''}${r.toFixed(1)}` }
+  const col = (v: number) => tone(Math.abs(v) < 0.05 ? null : v), th = 'px-1.5 pb-2 text-right font-medium', td = 'tnum whitespace-nowrap px-1.5 py-1.5 text-right'
+  return (
+    <Card className="overflow-x-auto p-5">
+      <h2 className="text-base font-semibold text-gray-900">The same rules, tested as they would really trade</h2>
+      <p className="mt-1 text-sm text-gray-700">2014 to 2026, with companies that have since failed or been bought, bought at the next open, stops filled during the day, and trading costs paid. Company reports count only from the day they were public. Of {all.length} buy and short rules, {n('promising')} is promising, {n('inconclusive')} are inconclusive and {n('rejected')} are rejected in this version. {all.filter((r) => r.net > 0).length} made money after costs.</p>
+      <div className="my-3 flex gap-2 text-sm">{(['all', 'buy', 'short'] as const).map((s) => <button key={s} onClick={() => setSide(s)} aria-pressed={side === s} className={`rounded-md px-3 py-1 font-medium ${side === s ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}>{{ all: 'All', buy: 'Buys', short: 'Shorts' }[s]}</button>)}</div>
+      <table className="w-full min-w-[860px] text-sm">
+        <thead><tr className="align-bottom text-xs text-gray-500"><th className="pb-2 text-left font-medium">Strategy</th><th className={th}>Trades</th><th className={th}>In companies now gone</th><th className={th}>Return a trade after costs</th><th className={th}>Costs</th><th className={th}>Gained</th><th className={th}>Worst trade</th><th className={th}>Against average stock, points</th><th className={th}>Same, 2014–20</th><th className={th}>2021–26</th><th className={th}>Lead needed</th><th className={th}>t</th><th className={th}>Result</th></tr></thead>
+        <tbody>{all.filter((r) => side === 'all' || r.side === side).map((r) => (
+          <tr key={r.n + r.side} className="border-t border-gray-100"><td className="py-1.5 pr-2 text-gray-900"><span className="tnum mr-1 text-xs text-gray-500">{r.n}</span> {r.name} <Badge tone={r.side === 'buy' ? 'green' : 'red'}>{r.side === 'buy' ? 'Buy' : 'Short'}</Badge></td>
+            <td className={td}>{r.trades.toLocaleString()}</td><td className={td}>{r.dead.toLocaleString()}</td><td className={`${td} font-medium ${col(r.net)}`}>{pc(r.net)}</td><td className={td}>{r.cost.toFixed(2)}%</td><td className={td}>{Math.round(r.win)}%</td><td className={td}>{Math.round(r.worst)}%</td><td className={`${td} ${col(r.ex)}`}>{pt(r.ex)}</td><td className={`${td} ${col(r.early)}`}>{pt(r.early)}</td><td className={`${td} ${col(r.late)}`}>{pt(r.late)}</td><td className={td}>{r.need.toFixed(1)}</td><td className={td}>{r.t.toFixed(1)}</td><td className={td}><Badge tone={(TRADED[r.grade] ?? TRADED.inconclusive)[1]}>{(TRADED[r.grade] ?? TRADED.inconclusive)[0]}</Badge></td></tr>))}</tbody>
+      </table>
+      <p className="mt-3 text-xs text-gray-500">Numbers 63, 65 and 71 use insider, short interest and news data that hold only living companies, so they are less certain than they look. Costs are assumptions: 0.07% to 0.22% each way, and 1% a year to borrow for shorts. A short can lose more than 100%.</p>
+    </Card>
+  )
+}
+
 function Results({ b }: { b: Rulebook }) {
   const [side, setSide] = useState<'all' | 'buy' | 'short'>('all'), [first, setFirst] = useState(false), rows = first ? b.results.first_run : b.results.rows
   const pc = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`),
@@ -327,7 +349,7 @@ export default function System() {
       {d?.available && tab === 'Market state' && <Regime d={d} />}
       {tab === 'Waves' && <Waves />}
       {d && tab === 'Every strategy' && <Strategies b={d.rulebook} />}
-      {d && tab === 'Baseline tests' && <Results b={d.rulebook} />}
+      {d && tab === 'Baseline tests' && <div className="space-y-5"><Traded b={d.rulebook} /><Results b={d.rulebook} /></div>}
       {d?.available && tab === 'What is trending' && <Trending d={d} />}
       {d && tab === 'Signals' && <Signals b={d.rulebook} />}
       {d && tab === 'Traders and strategies' && <Traders b={d.rulebook} tags={d.available ? d.regime.tags : []} />}
