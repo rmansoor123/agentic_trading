@@ -137,9 +137,12 @@ def _write_bigger(today: pd.DataFrame, as_of: str, store, data_dir: str) -> None
     names = store._read_table("securities").drop_duplicates("ticker").set_index("ticker")["name"].fillna("")
     leads = [{"rank": i, "ticker": r["ticker"], "name": _TAIL.sub("", names.get(r["ticker"]) or r["ticker"]).strip(" ,-"),
               "strength": float(r["strength"]), "close": float(r["close"])} for i, r in enumerate(x.to_dict("records"), 1)]
+    from barstore.lab.increment import side_score
+    s = side_score(today, [reg.get(n) for n in practice.SIGNALS], "short")[today["dollar_volume"] >= practice.BIGGER_DOLLAR_VOLUME].dropna().sort_values(ascending=False).head(100)
+    ranked = [{"ticker": today.at[i, "ticker"], "strength": float(v)} for i, v in s.items()]              # everybody who was considered, for the journal
     path = os.path.join(data_dir, "practice_bigger.json")
     with open(path + ".tmp", "w") as f:
-        json.dump({"as_of": as_of, "leads": leads}, f, allow_nan=False)
+        json.dump({"as_of": as_of, "leads": leads, "ranked": ranked}, f, allow_nan=False)
     os.replace(path + ".tmp", path)
 
 

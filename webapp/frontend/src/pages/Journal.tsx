@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type BigMovesResponse, type JournalResponse, type JournalRow, type JournalRule, type StockDay, type What } from '../lib/api'
+import { api, type BigMovesResponse, type WaveRow, type JournalResponse, type JournalRow, type JournalRule, type StockDay, type What } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { usd, pct, signedPct, mktcap } from '../lib/format'
 import { Badge, Button, Card, Empty, ErrorBanner, PageHeader, Spinner } from '../components/ui'
@@ -67,6 +67,7 @@ function Lead({ rows, d, rule = false }: { rows: JournalRow[]; d: JournalRespons
       {rows.map((r) => <p key={r.source} className="mt-1 text-gray-700">{!rule && <><b className="font-medium text-gray-900">{r.source}.</b> {r.evidence} </>}<span className="tnum">Hold {r.hold} sessions{r.exit_date ? `, to ${day(r.exit_date)}` : ''}{r.stop != null ? `, stop ${pct(Math.abs(r.stop))} away` : ''}{r.target != null ? `, target ${pct(Math.abs(r.target))} away` : ''}.</span></p>)}
       {own.length > 0 && <Limits x={own} />}
       {Object.keys(x.known).length > 0 && <button onClick={() => setOpen(!open)} aria-expanded={open} className="mt-2 text-sm font-medium text-indigo-700 hover:text-indigo-900">{open ? 'Hide' : 'Show'} what was known that evening</button>}
+      {open && !rule && x.known_at !== 'that evening' && <p className="mt-2 text-sm text-gray-600">{x.known_at ? 'Worked out later, from data cut off that evening.' : 'Filled in later from the history database.'}</p>}
       {open && <div className="mt-3"><Known known={x.known} what={d.labels} /></div>}
     </div>
   )
@@ -90,6 +91,23 @@ function Tonight({ d }: { d: JournalResponse }) {
   )
 }
 
+/** Everybody the lists looked at, not only those they took. */
+function PassedOver({ d }: { d: JournalResponse }) {
+  const [open, setOpen] = useState(false), q = d.quality ?? [], p = d.passed_over ?? [], taken = q.reduce((a, x) => a + x.taken.named, 0), left = q.reduce((a, x) => a + x.left.named, 0)
+  if (!q.length) return null
+  const cell = (x: { named: number; over: number; ex: number | null }) => <><td className={td}>{x.named}</td><td className={td}>{x.over}</td><td className={`${td} ${tone(x.ex)}`}>{pts(x.ex)}</td></>
+  return (
+    <Card className="overflow-x-auto p-5 text-sm text-gray-700">
+      <h2 className="text-base font-semibold text-gray-900">Taken against passed over</h2>
+      <p className="mt-1">Since {day(d.quality_since ?? d.as_of)} every stock a list or strategy looked at is written down, with the reason when it was not taken: {taken.toLocaleString()} taken, {left.toLocaleString()} passed over. Both are followed for the same time, before costs and stops, against the average stock.</p>
+      <table className="mt-3 w-full min-w-[760px]"><thead><tr className="text-xs text-gray-500"><th className="pb-2 text-left font-medium">Source</th><th className={th}>Taken</th><th className={th}>Over</th><th className={th}>Points</th><th className={th}>Passed over</th><th className={th}>Over</th><th className={th}>Points</th></tr></thead>
+        <tbody>{q.map((x) => <tr key={x.source + x.side} className="border-t border-gray-100"><td className="py-1.5 pr-2 text-gray-900">{x.source} <Badge tone={x.side === 'buy' ? 'green' : 'red'}>{x.side === 'buy' ? 'Buy' : 'Short'}</Badge></td>{cell(x.taken)}{cell(x.left)}</tr>)}</tbody></table>
+      {p.length > 0 && <Button variant="secondary" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'} the {p.length.toLocaleString()} passed over tonight</Button>}
+      {open && <div className="mt-3 max-h-96 overflow-y-auto"><table className="w-full"><tbody>{p.map((x) => <tr key={x.source + x.side + x.ticker} className="border-t border-gray-100"><td className="py-1.5 pr-3"><Link to={`/research?ticker=${x.ticker}`} className="font-medium text-gray-900 hover:text-indigo-700">{x.ticker}</Link></td><td className="py-1.5 pr-3">{x.source}, {x.side}</td><td className="py-1.5">{x.why}</td></tr>)}</tbody></table></div>}
+    </Card>
+  )
+}
+
 const STATUS = { waiting: 'Waiting for the open', open: 'Open', closed: 'Closed', no_fill: 'Not filled' }
 function Record({ d }: { d: JournalResponse }) {
   const [side, setSide] = useState<'all' | Side>('all'), [source, setSource] = useState('all'), [n, setN] = useState(60), [open, setOpen] = useState<string | null>(null)
@@ -103,6 +121,7 @@ function Record({ d }: { d: JournalResponse }) {
           <tbody>{d.summary.map((s) => <tr key={s.source + s.side} className="border-t border-gray-100"><td className="py-1.5 pr-2 text-gray-900">{s.source} <Badge tone={s.side === 'buy' ? 'green' : 'red'}>{s.side === 'buy' ? 'Buy' : 'Short'}</Badge></td>
             <td className={td}>{s.waiting}</td><td className={td}>{s.open}</td><td className={td}>{s.closed}</td><td className={td}>{s.win == null ? '—' : pct(s.win, 0)}</td><td className={`${td} ${tone(s.net)}`}>{sp(s.net)}</td><td className={`${td} ${tone(s.vs_spy)}`}>{pts(s.vs_spy)}</td><td className={`${td} ${tone(s.worst)}`}>{sp(s.worst)}</td></tr>)}</tbody></table>
       </Card>
+      <PassedOver d={d} />
       <Card className="overflow-x-auto p-5">
         <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><h2 className="mr-2 text-base font-semibold text-gray-900">Every lead</h2>
           {(['all', 'buy', 'short'] as const).map((s) => <button key={s} onClick={() => setSide(s)} aria-pressed={side === s} className={`rounded-md px-3 py-1 font-medium ${side === s ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>{s === 'all' ? 'Both sides' : s === 'buy' ? 'Buys' : 'Shorts'}</button>)}
@@ -119,14 +138,35 @@ function Record({ d }: { d: JournalResponse }) {
   )
 }
 
+/** Two questions apart: will it move, and which way. */
+function Waves({ rows, name }: { rows: WaveRow[]; name: (k: string) => string }) {
+  const [own, setOwn] = useState(false), r = rows.filter((x) => (x.size === 'own') === own), shown = rows.filter((x) => x.shown.length)
+  const range = (x: { low: number; high: number } | null, f: (n: number) => string) => (x ? `${f(x.low)} to ${f(x.high)}` : '')
+  const words = (w: { feature: string; weight: number }[]) => w.slice(0, 4).map((x) => `${name(x.feature).toLowerCase()} (${x.weight > 0 ? 'high' : 'low'})`).join(', ')
+  const list = (x: WaveRow, s: Side) => { const l = x.check.lists[s]; return <td className={`${td} ${x.shown.includes(s) ? tone(l?.ex) : 'text-gray-600'}`}>{l ? pts(l.ex) : '—'}<div className="text-xs text-gray-500">{l && range(l, pts)}</div></td> }
+  return (
+    <Card className="overflow-x-auto p-5 text-sm text-gray-700">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold text-gray-900">Will it move, and which way?</h2>
+        <div className="flex gap-1">{([['Fixed size', false], ['Against its own swings', true]] as const).map(([t, v]) => <button key={t} aria-pressed={own === v} onClick={() => setOwn(v)} className={`rounded-md px-3 py-1 font-medium ${own === v ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>{t}</button>)}</div></div>
+      <p className="mt-1">Learned on 2014 to 2020, checked on 2021 to 2026. A score puts two stocks of the same evening in order: 50% is a coin. {own ? 'Here a move is big when it is twice what the stock usually does in that time. Calm stocks do that more often than jumpy ones, so usual swings alone score below 50%; read the other way round they would be right about 62% of the time.' : 'Here a move is big when it reaches the size shown, up or down.'}</p>
+      <table className="mt-3 w-full min-w-[820px]"><thead><tr className="align-bottom text-xs text-gray-500"><th className="pb-2 text-left font-medium">Within</th><th className={th}>Moved</th><th className={th}>Of the likeliest tenth</th><th className={th}>Will it move: right</th><th className={th}>By usual swings alone</th><th className={th}>Which way: right</th><th className={th}>Buy list, points</th><th className={th}>Short list, points</th></tr></thead>
+        <tbody>{r.map((x) => <tr key={x.h} className="border-t border-gray-100 align-top"><td className="py-1.5 text-gray-900">{x.h} sessions{x.size !== 'own' && `, ${pct(x.size, 0)}`}</td><td className={td}>{pct(x.check.moved, 0)}</td><td className={td}>{pct(x.check.top, 0)}</td><td className={td}>{x.check.potential ? pct(x.check.potential.mean, 1) : '—'}</td><td className={td}>{x.check.plain ? pct(x.check.plain.mean, 1) : '—'}</td>
+          <td className={td}>{x.check.direction ? pct(x.check.direction.mean, 1) : '—'}<div className="text-xs text-gray-500">{range(x.check.direction, (n) => pct(n, 1))}</div></td>{list(x, 'buy')}{list(x, 'short')}</tr>)}</tbody></table>
+      <p className="mt-3">The lists take, from the fifth most likely to move, the tenth leaning most up or down: points ahead of the average stock after costs, with the likely range. {shown.length ? `Direction held up in ${shown.length} of ${rows.length} cases, by our rule.` : <b className="font-medium text-gray-900">In none of the {rows.length} cases did the direction hold up, so this makes no leads.</b>}</p>
+      {r.length > 0 && <p className="mt-2">What weighs most at 21 sessions. Moving: {words((r.find((x) => x.h === 21) ?? r[0]).why_potential)}. Up rather than down: {words((r.find((x) => x.h === 21) ?? r[0]).why_direction)}.</p>}
+    </Card>
+  )
+}
+
 function Moves({ b, setYear }: { b: BigMovesResponse; setYear: (y: number) => void }) {
   const s = b.study, c = s.sides.buy.check, l = s.sides.buy.learn, [all, setAll] = useState(false), name = (k: string) => b.what[k]?.[1] ?? k
   const rows = useMemo(() => s.conditions.filter((x) => all || x.held).sort((x, y) => Math.abs(y.lean_later) - Math.abs(x.lean_later)), [s, all])
   const cols = ['r_126', 'rs_252', 'hi_252', 'atr', 'sales_g', 'profit_y', 'e_beat', 'si'].filter((k) => k in b.what)
   return (
     <div className="space-y-5">
+      {b.waves?.rows && <Waves rows={b.waves.rows} name={name} />}
       <Card className="p-5 text-sm text-gray-700">
-        <h2 className="text-base font-semibold text-gray-900">We can tell which stocks are likely to move, not yet which way</h2>
+        <h2 className="text-base font-semibold text-gray-900">The first study: 30% within 63 sessions, up against down</h2>
         <p className="mt-1">A big move is 30% within 63 sessions, counted from the next open. From 2021 on, {pct(s.base.check.rise, 0)} of stock-days came before a big rise and {pct(s.base.check.fall, 0)} before a big fall. Losers and companies that no longer trade are counted.</p>
         <p className="mt-2">Using 2014 to 2020 only, a fixed rule picked the best mix of conditions for buys: {s.sides.buy.profile.map((p) => `${name(p.feature).toLowerCase()} (${p.end})`).join(', ')}. In those years it was {pts(l.ex_63)} points ahead of the average stock after 63 sessions. <b className="font-medium text-gray-900">On the years it had not seen it failed: {pts(c.ex_63).replace('-', '−')} points</b> (likely between {pts(c.low_63).replace('-', '−')} and {pts(c.high_63)}), with {pct(c.hit, 0)} big rises against {pct(c.wrong, 0)} big falls. For shorts, no condition was good enough to start with. So this study makes no leads.</p>
       </Card>
@@ -171,8 +211,9 @@ function Lookup({ last }: { last?: string }) {
 }
 
 function Gaps({ b }: { b: BigMovesResponse }) {
-  const y = b.database.years, sum = (i: number) => y.reduce((a, x) => a + (x.states['63']?.[i] ?? 0), 0), total = y.reduce((a, x) => a + x.rows, 0)
-  const S: [string, number, string][] = [['Clean', 0, 'used'], ['Stopped trading on the way', 5, 'used, at the last price: bought, merged or failed'], ['Halted on the last day', 4, 'used, sold at the next open'], ['Not over yet', 1, 'left out until it is'], ['Crosses a doubtful price record', 2, 'left out'], ['No price on the last day, no proof of a halt', 3, 'left out'], ['No opening price to buy at', 6, 'left out']]
+  const y = b.database.years, sum = (i: number) => y.reduce((a, x) => a + (x.states['63']?.[i] ?? 0), 0), total = y.reduce((a, x) => a + x.rows, 0), e = b.database.endings, held = b.database.known_by_year
+  const kinds = held ? [...new Set(held.map((x) => x.what))] : [], share = (k: string, y: string, gone: boolean) => { const v = held?.find((x) => x.what === k && x.year === y && x.gone === gone)?.share; return v == null ? '—' : pct(v, 0) }
+  const S: [string, number, string][] = [['Clean', 0, 'used'], ['The company left the exchange', 5, 'used, at the last price: bought, merged or failed'], ['Our prices stop, and nothing proves the company left', 7, 'left out'], ['Halted on the last day', 4, 'used, sold at the next open'], ['Not over yet', 1, 'left out until it is'], ['Crosses a doubtful price record', 2, 'left out'], ['No price on the last day, no proof of a halt', 3, 'left out'], ['No opening price to buy at', 6, 'left out']]
   return (
     <div className="grid items-start gap-5 lg:grid-cols-2">
       <Card className="p-5 text-sm text-gray-700"><h2 className="text-base font-semibold text-gray-900">What the database holds</h2>
@@ -180,12 +221,17 @@ function Gaps({ b }: { b: BigMovesResponse }) {
         <table className="mt-3 w-full"><tbody>{S.map(([n, i, u]) => <tr key={n} className="border-t border-gray-100 align-top"><td className="py-1.5 pr-2 text-gray-900">{n}<div className="text-xs text-gray-500">{u}</div></td><td className={td}>{sum(i).toLocaleString()}</td><td className={td}>{(sum(i) / total * 100).toFixed(2)}%</td></tr>)}</tbody></table></Card>
       <Card className="p-5 text-sm text-gray-700"><h2 className="text-base font-semibold text-gray-900">What it cannot tell</h2>
         <ul className="mt-2 list-disc space-y-2 pl-5">
-          <li>For companies that no longer trade, the industry is known for about 73% of stock-days, earnings dates for 64% and short interest for 41%. Insider buying and news are missing for all of them, so {b.living_only.map((k) => (b.what[k]?.[1] ?? k).toLowerCase()).join(', ')} are shown but never tested.</li>
+          <li>For companies that no longer trade much is missing: see the table below. Insider buying and news are missing for all of them, so {b.living_only.map((k) => (b.what[k]?.[1] ?? k).toLowerCase()).join(', ')} are shown but never tested.</li>
           <li>Short interest starts in 2018, and whether a stock could be borrowed on a past day is not known.</li>
           <li>Statements count from the session after filing. For older filings the exact date is sometimes estimated.</li>
           <li>Industries are today's, so a company that changed its business is filed under the new one.</li>
           <li>A gap in trading counts as a halt only when the regulator's daily files show the stock was known but did not trade. Those files start in August 2018; older gaps without proof are left out.</li>
+          {e && <li>{many(Object.values(e).reduce((a, v) => a + v, 0), 'price record stops', 'price records stop')} before the last session. {((e['delisted'] ?? 0)).toLocaleString()} are confirmed: the company was removed from the exchange and the regulator's files show no trade afterwards. {(e['listed gone'] ?? 0).toLocaleString()} are listed as gone by our data vendor only, most from before those files begin. {((e['silent'] ?? 0) + (e['feed lost'] ?? 0)).toLocaleString()} are unresolved: the stock went on trading elsewhere, or nobody says why it stopped. Their results are left out.</li>}
         </ul></Card>
+      {held && <Card className="overflow-x-auto p-5 text-sm text-gray-700 lg:col-span-2"><h2 className="text-base font-semibold text-gray-900">How much is known, year by year</h2>
+        <p className="mt-1">Share of stock-days with the fact. The second number is for companies that no longer trade.</p>
+        <table className="mt-3 w-full min-w-[640px]"><thead><tr className="text-xs text-gray-500"><th className="pb-2 text-left font-medium">Year</th>{kinds.map((k) => <th key={k} className={th}>{k}</th>)}</tr></thead>
+          <tbody>{y.map((q) => <tr key={q.year} className="border-t border-gray-100"><td className="py-1.5 text-gray-900">{q.year}</td>{kinds.map((k) => <td key={k} className={td}>{share(k, q.year, false)} <span className="text-gray-500">/ {share(k, q.year, true)}</span></td>)}</tr>)}</tbody></table></Card>}
     </div>
   )
 }

@@ -452,7 +452,7 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         years = sorted({int(y) for y in e["year"]}, reverse=True)
         y = year if year in years else years[0]
         rows = [{k: ((round(v, 4) if math.isfinite(v) else None) if isinstance(v, float) else v) for k, v in r.items()} for r in e[e["year"] == y].drop(columns="year").to_dict("records")]
-        return {"available": True, "study": opportunity.shipped("movers.json"), "database": opportunity.meta(root), "year": y, "years": years, "rows": rows,
+        return {"available": True, "study": opportunity.shipped("movers.json"), "waves": opportunity.shipped("waves.json"), "database": opportunity.meta(root), "year": y, "years": years, "rows": rows,
                 "what": {k: list(v) for k, v in features.WHAT.items()}, "living_only": list(features.LIVING_ONLY)}
 
     @app.get("/api/stock-day")

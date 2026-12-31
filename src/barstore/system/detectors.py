@@ -104,6 +104,7 @@ class Data:
         self.mend = (month != month.shift(-1)).to_numpy().copy()
         self.mend[-1] = bool(next_day) and next_day[:7] != self.I[-1][:7]
         self._rulers: dict = {}
+        self.data_dir = data_dir
 
     def ruler(self, s) -> Ruler:
         w = s.world
@@ -111,6 +112,25 @@ class Data:
         if key not in self._rulers:
             self._rulers[key] = Ruler(w.c, w.ok, self.spy, self.mend) if w else Ruler(self.c, self.ok, self.spy, self.mend)
         return self._rulers[key]
+
+    @cached_property
+    def lost(self) -> np.ndarray:
+        """Per stock: its prices stop and nothing proves that the company left (lab/endings.py)."""
+        from barstore.lab import endings
+        return endings.lost(self.data_dir, self.cols)
+
+    @cached_property
+    def doubted(self) -> np.ndarray:
+        """doubted[k]: doubtful price days of each stock before session k (lab/doubts.py); None when the folder has no such list."""
+        f = os.path.join(self.data_dir, "doubts.parquet")
+        if not os.path.exists(f):
+            return None
+        z = self.read("doubts.parquet")
+        at = pd.Index(self.I).get_indexer(z["date"])
+        z, at = z[(at >= 0) & z["ticker"].isin(self.pos) & z["doubt"]], at[(at >= 0) & z["ticker"].isin(self.pos) & z["doubt"]]
+        bad = np.zeros((self.T + 1, self.N), np.int32)
+        bad[at + 1, z["ticker"].map(self.pos).to_numpy()] = 1
+        return bad.cumsum(0)
 
     def frame(self, a):
         return pd.DataFrame(a, self.idx, self.cols)

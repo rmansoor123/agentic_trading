@@ -113,7 +113,7 @@ class ApiError extends Error {
 export type What = Record<string, [string, string, string]>                 // feature -> group, words, format
 export interface JournalRow {
   as_of: string; side: 'buy' | 'short'; ticker: string; name: string; industry: string | null; source: string; kind: 'list' | 'candidate'; n: number | null; stop: number | null; target: number | null; hold: number; exit_date: string | null
-  close: number | null; dollars: number | null; grade: string; evidence: string; limits: string[]; known: Record<string, number | null>; recorded_at: string
+  close: number | null; dollars: number | null; grade: string; evidence: string; limits: string[]; known: Record<string, number | null>; recorded_at: string; known_at: string | null
   status: 'waiting' | 'open' | 'closed' | 'no_fill'; days: number; ret: number | null; net: number | null; vs_spy: number | null
 }
 export interface JournalRule {
@@ -124,8 +124,16 @@ export interface RuleOdds { rows: number; for: number; against: number; for_firs
 export interface JournalResponse {
   available: boolean; as_of: string; trade_date: string; updated: string; stocks: number; rules: JournalRule[]; rows: JournalRow[]; labels: What
   summary: { source: string; side: 'buy' | 'short'; kind: string; waiting: number; open: number; closed: number; win: number | null; net: number | null; vs_spy: number | null; worst: number | null }[]
+  quality?: { source: string; side: 'buy' | 'short'; evenings: number; taken: Chosen; left: Chosen }[]
+  quality_since?: string
+  passed_over?: { ticker: string; side: 'buy' | 'short'; source: string; rank: number; why: string }[]
   odds: Record<string, RuleOdds> & { all: { up: number; down: number; rows: number } }
 }
+export interface Chosen { named: number; over: number; ex: number | null }
+export interface Sure { mean: number; low: number; high: number; p: number }
+export interface WaveList { rows: number; net: number; ex: number; low: number; high: number; p: number; win: number }
+export interface WaveCheck { moved: number; both: number; up_share: number; top: number; top_plain: number; potential: Sure | null; plain: Sure | null; direction: Sure | null; lists: { buy: WaveList | null; short: WaveList | null } }
+export interface WaveRow { h: number; size: number | 'own'; learn: WaveCheck; check: WaveCheck; shown: ('buy' | 'short')[]; why_potential: { feature: string; weight: number }[]; why_direction: { feature: string; weight: number }[] }
 export interface MoveCondition {
   feature: string; end: 'high' | 'low'; rows: number; rise: number; fall: number; lean: number; lean_p: number; ret: number; rise_later: number; fall_later: number; lean_later: number; lean_p_later: number; ret_later: number; held: boolean
 }
@@ -134,7 +142,8 @@ export interface BigMovesResponse {
   available: boolean; year: number; years: number[]; what: What; living_only: string[]; rows: ({ ticker: string; date: string; side: string; industry: string | null } & Record<string, string | number | null>)[]
   study: { sample: Record<'learn' | 'check', [string, string, number]>; base: Record<'learn' | 'check', { rise: number; fall: number }>; market: { state: string; days: number; rise: number; fall: number }[]; conditions: MoveCondition[]
     sides: { buy: { profile: { feature: string; end: string }[]; learn: ProfileCheck; check: ProfileCheck }; short: { profile: unknown[] } } }
-  database: { built: string; first: string; last: string; rows: number; years: { year: string; rows: number; stocks: number; gone: number; states: Record<string, number[]> }[] }
+  waves: { built?: string; rows?: WaveRow[] }
+  database: { endings?: Record<string, number>; known_by_year?: { what: string; year: string; gone: boolean; share: number }[]; built: string; first: string; last: string; rows: number; years: { year: string; rows: number; stocks: number; gone: number; states: Record<string, number[]> }[] }
 }
 export interface StockDay {
   available: boolean; ticker: string; date: string; sector: string | null; industry: string | null; known: Record<string, number | null>; what: What; seen: number; gap: number | null
@@ -512,7 +521,7 @@ export interface PracticeTrade {
   ret: number | null; vs_spy: number | null; worst: number | null; can_short: boolean | null
 }
 export interface PracticeTrack {
-  key: string; label: string; rule: string; past: { vs_spy: number; win: number; worst: number; worst_list: number }
+  key: string; label: string; rule: string; past: { vs_spy: number; win: number; worst: number; worst_list: number; net?: number }
   lists: number; totals: PracticeTotals; shortable: { checked: number; yes: number; totals: PracticeTotals }; trades: PracticeTrade[]
 }
 export interface PracticeResponse {

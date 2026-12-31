@@ -2,100 +2,100 @@
  "all": {
   "up": 0.292,
   "down": 0.269,
-  "rows": 4822524
+  "rows": 4773510
  },
  "14 buy": {
-  "rows": 5840,
+  "rows": 5786,
   "for": 0.26,
   "against": 0.235,
-  "for_first": 0.249,
+  "for_first": 0.25,
   "against_first": 0.22,
   "best": 0.0558,
   "worst": -0.0489
  },
  "14 short": {
-  "rows": 4147,
-  "for": 0.361,
+  "rows": 4093,
+  "for": 0.359,
   "against": 0.267,
-  "for_first": 0.341,
-  "against_first": 0.25,
-  "best": 0.0708,
-  "worst": -0.053
+  "for_first": 0.34,
+  "against_first": 0.249,
+  "best": 0.0706,
+  "worst": -0.0531
  },
  "20 buy": {
-  "rows": 16057,
-  "for": 0.242,
+  "rows": 15886,
+  "for": 0.243,
   "against": 0.245,
-  "for_first": 0.225,
+  "for_first": 0.226,
   "against_first": 0.229,
-  "best": 0.0512,
+  "best": 0.0513,
   "worst": -0.0501
  },
  "20 short": {
-  "rows": 10176,
-  "for": 0.298,
+  "rows": 10041,
+  "for": 0.296,
   "against": 0.326,
-  "for_first": 0.277,
+  "for_first": 0.275,
   "against_first": 0.303,
-  "best": 0.059,
-  "worst": -0.0645
+  "best": 0.0588,
+  "worst": -0.0646
  },
  "22 buy": {
-  "rows": 8820,
+  "rows": 8789,
   "for": 0.437,
-  "against": 0.422,
+  "against": 0.424,
   "for_first": 0.382,
-  "against_first": 0.354,
-  "best": 0.0832,
-  "worst": -0.0822
+  "against_first": 0.356,
+  "best": 0.0831,
+  "worst": -0.0827
  },
  "22 short": {
-  "rows": 5578,
-  "for": 0.468,
-  "against": 0.444,
-  "for_first": 0.398,
-  "against_first": 0.393,
-  "best": 0.0922,
-  "worst": -0.0858
+  "rows": 5524,
+  "for": 0.466,
+  "against": 0.447,
+  "for_first": 0.396,
+  "against_first": 0.395,
+  "best": 0.0915,
+  "worst": -0.0861
  },
  "25 buy": {
-  "rows": 41896,
+  "rows": 41519,
   "for": 0.24,
   "against": 0.242,
   "for_first": 0.222,
-  "against_first": 0.222,
+  "against_first": 0.221,
   "best": 0.0513,
-  "worst": -0.0498
+  "worst": -0.0497
  },
  "25 short": {
-  "rows": 21828,
-  "for": 0.331,
+  "rows": 21531,
+  "for": 0.329,
   "against": 0.357,
-  "for_first": 0.303,
+  "for_first": 0.301,
   "against_first": 0.326,
-  "best": 0.0644,
-  "worst": -0.0707
+  "best": 0.0642,
+  "worst": -0.0709
  },
  "26 buy": {
-  "rows": 20585,
+  "rows": 20430,
   "for": 0.346,
-  "against": 0.282,
+  "against": 0.281,
   "for_first": 0.324,
-  "against_first": 0.258,
-  "best": 0.0691,
-  "worst": -0.0576
+  "against_first": 0.257,
+  "best": 0.069,
+  "worst": -0.0575
  },
  "26 short": {
-  "rows": 23923,
+  "rows": 23777,
   "for": 0.276,
   "against": 0.313,
   "for_first": 0.256,
   "against_first": 0.293,
   "best": 0.0568,
-  "worst": -0.0627
+  "worst": -0.0626
  },
  "27 buy": {
-  "rows": 57979,
+  "rows": 57470,
   "for": 0.234,
   "against": 0.236,
   "for_first": 0.219,
@@ -104,121 +104,121 @@
   "worst": -0.0501
  },
  "27 short": {
-  "rows": 36876,
-  "for": 0.322,
+  "rows": 36452,
+  "for": 0.321,
   "against": 0.368,
-  "for_first": 0.291,
-  "against_first": 0.336,
-  "best": 0.0627,
+  "for_first": 0.29,
+  "against_first": 0.337,
+  "best": 0.0626,
   "worst": -0.0734
  },
  "28 buy": {
-  "rows": 3347,
+  "rows": 3352,
   "for": 0.303,
   "against": 0.297,
   "for_first": 0.28,
-  "against_first": 0.274,
+  "against_first": 0.275,
   "best": 0.0626,
   "worst": -0.0581
  },
  "28 short": {
-  "rows": 1511,
-  "for": 0.316,
-  "against": 0.355,
-  "for_first": 0.287,
-  "against_first": 0.323,
-  "best": 0.0642,
-  "worst": -0.0687
+  "rows": 1516,
+  "for": 0.315,
+  "against": 0.356,
+  "for_first": 0.286,
+  "against_first": 0.324,
+  "best": 0.064,
+  "worst": -0.069
  },
  "35 buy": {
-  "rows": 592,
-  "for": 0.363,
-  "against": 0.382,
-  "for_first": 0.321,
-  "against_first": 0.338,
-  "best": 0.0681,
+  "rows": 583,
+  "for": 0.365,
+  "against": 0.381,
+  "for_first": 0.322,
+  "against_first": 0.336,
+  "best": 0.0683,
   "worst": -0.0735
  },
  "35 short": {
-  "rows": 615,
-  "for": 0.39,
+  "rows": 604,
+  "for": 0.387,
   "against": 0.46,
-  "for_first": 0.341,
-  "against_first": 0.408,
-  "best": 0.0764,
+  "for_first": 0.339,
+  "against_first": 0.409,
+  "best": 0.0762,
   "worst": -0.0871
  },
  "36 buy": {
-  "rows": 12668,
-  "for": 0.3,
+  "rows": 12583,
+  "for": 0.299,
   "against": 0.255,
   "for_first": 0.284,
   "against_first": 0.238,
-  "best": 0.0595,
+  "best": 0.0594,
   "worst": -0.053
  },
  "36 short": {
-  "rows": 6526,
-  "for": 0.372,
-  "against": 0.39,
-  "for_first": 0.313,
+  "rows": 6473,
+  "for": 0.37,
+  "against": 0.389,
+  "for_first": 0.311,
   "against_first": 0.346,
-  "best": 0.0706,
-  "worst": -0.0725
+  "best": 0.0702,
+  "worst": -0.0726
  },
  "37 buy": {
-  "rows": 21482,
+  "rows": 21341,
   "for": 0.336,
-  "against": 0.307,
+  "against": 0.306,
   "for_first": 0.313,
   "against_first": 0.28,
-  "best": 0.0664,
+  "best": 0.0665,
   "worst": -0.0595
  },
  "37 short": {
-  "rows": 19474,
+  "rows": 19400,
   "for": 0.304,
   "against": 0.348,
   "for_first": 0.274,
   "against_first": 0.323,
-  "best": 0.0563,
+  "best": 0.0562,
   "worst": -0.0669
  },
  "38 buy": {
-  "rows": 6630,
-  "for": 0.297,
-  "against": 0.317,
+  "rows": 6589,
+  "for": 0.296,
+  "against": 0.316,
   "for_first": 0.281,
   "against_first": 0.289,
-  "best": 0.0599,
-  "worst": -0.0627
+  "best": 0.06,
+  "worst": -0.0625
  },
  "38 short": {
-  "rows": 4467,
-  "for": 0.35,
+  "rows": 4399,
+  "for": 0.349,
   "against": 0.408,
-  "for_first": 0.308,
+  "for_first": 0.307,
   "against_first": 0.374,
-  "best": 0.0687,
+  "best": 0.0686,
   "worst": -0.0768
  },
  "44 buy": {
-  "rows": 16372,
+  "rows": 16393,
   "for": 0.347,
-  "against": 0.302,
-  "for_first": 0.317,
+  "against": 0.303,
+  "for_first": 0.316,
   "against_first": 0.274,
-  "best": 0.0705,
+  "best": 0.0704,
   "worst": -0.0588
  },
  "44 short": {
-  "rows": 22675,
-  "for": 0.276,
-  "against": 0.28,
-  "for_first": 0.255,
-  "against_first": 0.264,
-  "best": 0.0566,
-  "worst": -0.0592
+  "rows": 22759,
+  "for": 0.277,
+  "against": 0.281,
+  "for_first": 0.256,
+  "against_first": 0.263,
+  "best": 0.0567,
+  "worst": -0.0591
  },
  "63 buy": {
   "rows": 934,
@@ -230,115 +230,115 @@
   "worst": -0.0626
  },
  "64 buy": {
-  "rows": 13204,
+  "rows": 13122,
   "for": 0.262,
   "against": 0.246,
-  "for_first": 0.249,
+  "for_first": 0.25,
   "against_first": 0.235,
   "best": 0.0548,
   "worst": -0.0514
  },
  "64 short": {
-  "rows": 6644,
-  "for": 0.386,
+  "rows": 6573,
+  "for": 0.385,
   "against": 0.401,
   "for_first": 0.33,
   "against_first": 0.355,
-  "best": 0.0734,
+  "best": 0.0731,
   "worst": -0.0764
  },
  "65 buy": {
-  "rows": 1576,
+  "rows": 1562,
   "for": 0.556,
-  "against": 0.574,
+  "against": 0.573,
   "for_first": 0.437,
   "against_first": 0.447,
   "best": 0.1191,
-  "worst": -0.123
+  "worst": -0.1223
  },
  "65 short": {
-  "rows": 2534,
+  "rows": 2504,
   "for": 0.515,
   "against": 0.561,
-  "for_first": 0.41,
+  "for_first": 0.411,
   "against_first": 0.477,
   "best": 0.1045,
-  "worst": -0.1192
+  "worst": -0.1191
  },
  "66 short": {
-  "rows": 3436,
-  "for": 0.444,
-  "against": 0.415,
-  "for_first": 0.386,
-  "against_first": 0.366,
-  "best": 0.0873,
-  "worst": -0.0805
+  "rows": 3393,
+  "for": 0.443,
+  "against": 0.417,
+  "for_first": 0.384,
+  "against_first": 0.368,
+  "best": 0.0867,
+  "worst": -0.0808
  },
  "69 buy": {
-  "rows": 1476,
+  "rows": 1432,
   "for": 0.612,
-  "against": 0.645,
-  "for_first": 0.435,
-  "against_first": 0.505,
-  "best": 0.143,
-  "worst": -0.1459
+  "against": 0.649,
+  "for_first": 0.434,
+  "against_first": 0.508,
+  "best": 0.1426,
+  "worst": -0.1462
  },
  "71 buy": {
-  "rows": 4201,
+  "rows": 4205,
   "for": 0.391,
-  "against": 0.378,
+  "against": 0.377,
   "for_first": 0.354,
   "against_first": 0.337,
   "best": 0.0755,
-  "worst": -0.0727
+  "worst": -0.0726
  },
  "71 short": {
-  "rows": 4171,
-  "for": 0.332,
-  "against": 0.351,
+  "rows": 4164,
+  "for": 0.331,
+  "against": 0.352,
   "for_first": 0.292,
-  "against_first": 0.328,
-  "best": 0.0643,
-  "worst": -0.0713
+  "against_first": 0.329,
+  "best": 0.0642,
+  "worst": -0.0714
  },
  "73 short": {
-  "rows": 2907,
+  "rows": 2851,
   "for": 0.574,
-  "against": 0.613,
-  "for_first": 0.427,
-  "against_first": 0.49,
-  "best": 0.1229,
-  "worst": -0.1406
+  "against": 0.615,
+  "for_first": 0.424,
+  "against_first": 0.491,
+  "best": 0.1227,
+  "worst": -0.1412
  },
  "78 buy": {
-  "rows": 1421,
+  "rows": 1418,
   "for": 0.405,
-  "against": 0.403,
+  "against": 0.401,
   "for_first": 0.35,
-  "against_first": 0.342,
+  "against_first": 0.341,
   "best": 0.0788,
-  "worst": -0.0762
+  "worst": -0.0759
  },
  "78 short": {
-  "rows": 6436,
-  "for": 0.339,
+  "rows": 6446,
+  "for": 0.34,
   "against": 0.351,
-  "for_first": 0.307,
+  "for_first": 0.308,
   "against_first": 0.321,
-  "best": 0.0688,
-  "worst": -0.0704
+  "best": 0.0692,
+  "worst": -0.0703
  },
  "95 buy": {
-  "rows": 18928,
+  "rows": 18794,
   "for": 0.337,
-  "against": 0.333,
+  "against": 0.334,
   "for_first": 0.307,
-  "against_first": 0.294,
+  "against_first": 0.295,
   "best": 0.066,
-  "worst": -0.0631
+  "worst": -0.0632
  },
  "95 short": {
-  "rows": 18782,
+  "rows": 18645,
   "for": 0.291,
   "against": 0.326,
   "for_first": 0.266,
@@ -347,21 +347,21 @@
   "worst": -0.0641
  },
  "103 buy": {
-  "rows": 1844,
-  "for": 0.346,
-  "against": 0.319,
-  "for_first": 0.316,
+  "rows": 1845,
+  "for": 0.345,
+  "against": 0.32,
+  "for_first": 0.315,
   "against_first": 0.293,
-  "best": 0.0697,
-  "worst": -0.0624
+  "best": 0.0698,
+  "worst": -0.0625
  },
  "103 short": {
-  "rows": 443,
-  "for": 0.375,
-  "against": 0.381,
-  "for_first": 0.336,
-  "against_first": 0.336,
-  "best": 0.0722,
+  "rows": 441,
+  "for": 0.376,
+  "against": 0.379,
+  "for_first": 0.338,
+  "against_first": 0.333,
+  "best": 0.073,
   "worst": -0.0732
  }
 }

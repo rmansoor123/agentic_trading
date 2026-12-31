@@ -99,7 +99,7 @@ def test_logged_ideas_and_strategy_pages(seed):
     for k in (3, 10):
         assert got[k] == pytest.approx(engine_trade(w, 1, k - 1)["gross"])
     one = lambda k: pd.DataFrame(w[k], index=DAYS, columns=["A"]); sig = np.zeros((70, 1), bool); sig[0] = True
-    D = SimpleNamespace(o=one("open"), h=one("high"), l=one("low"), c=one("close"), ok=pd.DataFrame(True, DAYS, ["A"]), dv=pd.DataFrame(1e8, DAYS, ["A"]), I=np.array(DAYS), T=70, cols=["A"], pos={"A": 0}, mend=np.zeros(70, bool), spy_bars={k: spy[[k]].to_numpy() for k in ("open", "high", "low", "close")})
+    D = SimpleNamespace(o=one("open"), h=one("high"), l=one("low"), c=one("close"), ok=pd.DataFrame(True, DAYS, ["A"]), dv=pd.DataFrame(1e8, DAYS, ["A"]), I=np.array(DAYS), T=70, cols=["A"], lost=np.array([False]), doubted=None, pos={"A": 0}, mend=np.zeros(70, bool), spy_bars={k: spy[[k]].to_numpy() for k in ("open", "high", "low", "close")})
     e = w["open"][1, 0]; stop = np.full((70, 1), e * .94); D.mend[-1] = True
     z = Y.traded(D, SimpleNamespace(n=1, name="x", side=1, sig=sig, hold=20, stop=stop, target=1.5, goal=None, world=None), first="2000").iloc[0]; x = engine_trade(w, 1, 20, e * .94, e * 1.09)
     assert z["gross"] == pytest.approx(x["gross"]) and z["cost"] == pytest.approx(2 * .0012) and z["spy"] == pytest.approx(x["gross"] - .0024 - market_of(x, spy))

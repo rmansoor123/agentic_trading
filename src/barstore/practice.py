@@ -22,9 +22,9 @@ FIRST_LIST = "2026-12-24"                 # traded at the open of Monday 2026-12
 STAKE = 1000.0                            # the same amount in every trade, only to show dollars
 TRACKS = {                                # past: 13-year replay, scripts/run_stop_study.py
     "strongest": {"label": "Today's list", "rule": "The 10 strongest shorts of any size",
-                  "past": {"vs_spy": 0.0080, "win": 0.54, "worst": -8.60, "worst_list": -0.97}},
+                  "past": {"vs_spy": 0.0086, "win": 0.53, "worst": -5.51, "worst_list": -0.55, "net": 0.0048}},
     "bigger": {"label": "Bigger names", "rule": "The 10 strongest shorts among stocks trading $20M or more a day",
-               "past": {"vs_spy": 0.0073, "win": 0.52, "worst": -5.05, "worst_list": -0.54}},
+               "past": {"vs_spy": 0.0071, "win": 0.51, "worst": -5.05, "worst_list": -0.54, "net": 0.0040}},
 }
 BIGGER_DOLLAR_VOLUME, TOP = 20e6, 10
 SIGNALS = ("reversal_1d", "reversal_3d", "reversal_5d", "reversal_10d", "return_skew", "mfi_reversal", "earnings_surprise")

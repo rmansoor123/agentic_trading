@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from barstore.lab import doubts as Q, engine as E, listings as N
-from barstore.opportunity import features as F, journal as J, movers as M, outcomes as O
+from barstore.lab import doubts as Q, endings as G, engine as E, listings as N
+from barstore.opportunity import features as F, journal as J, movers as M, outcomes as O, store as DB, waves as W
 
 
 def market(T=400, S=12, seed=3, holes=()):
@@ -217,18 +217,21 @@ def signals(new=8):
 
 def test_only_rules_with_something_to_show_make_candidates():
     from barstore.system.rulebook import RESULTS
-    rows, rules = J.candidates(signals(), RESULTS)
+    rows, rules, pool = J.candidates(signals(), RESULTS)
     assert {(r["n"], r["side"]) for r in rows} == {(22, "buy"), (14, "short")}                  # 25 is rejected, 63 cannot be judged, 36 short loses
     assert [r["ticker"] for r in rows if r["n"] == 22] == ["T0", "T2", "T3", "T4", "T5"] and all(x["named"] == 8 and x["takeover"] == 1 and x["written"] == 5 for x in rules)
     assert all(r["limits"] and r["evidence"] and r["grade"] in ("Promising", "Inconclusive") and r["stop"] == pytest.approx(-.1) for r in rows)
+    why = {(p["n"], p["side"], p["ticker"]): p["why"] for p in pool}                          # everybody who was named is kept, with the reason
+    assert len(pool) == 5 * 8 and {(p["n"], p["side"], p["ticker"]) for p in pool if p["taken"]} == {(r["n"], r["side"], r["ticker"]) for r in rows}
+    assert "takeover" in why[(22, "buy", "T1")] and "most traded" in why[(22, "buy", "T7")] and "rejected" in why[(25, "buy", "T0")] and all(w for (n, s, t), w in why.items() if n in (25, 63))
     assert any("stand out from luck" in x for r in rows if r["n"] == 14 for x in r["limits"])
 
 
 def test_what_is_written_stays_as_it_was():
     from barstore.system.rulebook import RESULTS
-    rows, _ = J.candidates(signals(), RESULTS)
-    a = J.write(None, rows, "2026-12-31T22:00")
-    b = J.write(a, [{**rows[0], "stop": -.5}, {**rows[0], "as_of": "2027-01-04"}], "2027-01-05T22:00")
+    rows, _, _ = J.candidates(signals(), RESULTS)
+    a = J.write(None, rows, "2026-12-31T22:00:00+00:00")
+    b = J.write(a, [{**rows[0], "stop": -.5}, {**rows[0], "as_of": "2027-01-04"}], "2027-01-04T22:00:00+00:00")
     assert len(b) == len(a) + 1 and b.iloc[:len(a)].equals(a) and json.loads(b["limits"].iloc[0])
     assert J.write(b, [], "x").equals(b)
 
@@ -238,10 +241,143 @@ def test_a_lead_has_the_result_its_own_page_shows():
     days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09"]
     b = pd.DataFrame({"open": [10, 10, 11, 12, 12, 13, 13.], "high": 14., "low": 9.5, "close": [10, 11, 12, 12, 13, 13, 12.]}, index=days)
     spy = b * 0 + 100
-    log = pd.DataFrame([{"as_of": "2026-12-01", "side": s, "ticker": "AA", "name": "A", "source": "Tested short score" if s == "short" else "Daily Book", "stop": np.nan, "target": np.nan, "recorded_at": "x"} for s in ("buy", "short")])
+    log = pd.DataFrame([{"as_of": "2026-12-01", "side": s, "ticker": "AA", "name": "A", "source": "Tested short score" if s == "short" else "Daily Book", "stop": np.nan, "target": np.nan, "recorded_at": "2026-12-01T23:00:00+00:00"} for s in ("buy", "short")])
     none = log.iloc[:0].assign(track="", buy="", buy_name="")
     j = J.write(None, J.listed(log, none, none, none, 5, 10, 21), "x")
     mine, page = J.results(j, {"AA": b}, spy, pd.DataFrame()), P.trades(log, {"AA": b}, spy)
     assert [(x["ret"], x["status"], x["days"]) for x in mine] == [(x["ret"], x["status"], x["days"]) for x in page] and all(x["net"] < x["ret"] for x in mine)
     s = J.summary([{**r, **x} for r, x in zip(j.to_dict("records"), mine)])
     assert {x["side"] for x in s} == {"buy", "short"} and sum(x["closed"] + x["open"] for x in s) == 2
+
+
+# ---- the review of 2026-12-31
+def test_a_record_that_just_stops_is_not_a_company_that_left(tmp_path):
+    days = [str(x.date()) for x in pd.bdate_range("2023-01-02", periods=60)]
+    for i, d in enumerate(days):                                                              # GONE left on day 30; CUT went on after our prices stopped; HALT stopped, and nobody says why
+        pd.DataFrame({"ticker": ["CUT", *(["GONE", "HALT"] if i <= 30 else [])], "finra_volume": 1e5}).to_parquet(tmp_path / f"{d}.parquet")
+    last = pd.Series({"GONE~": days[30], "CUT~": days[30], "HALT": days[30], "OLD~": days[30], "NEW~": days[30], "HERE": days[-1]})
+    e = G.find(last, days, tmp_path, {"NEW~": "GONE~"}).set_index("ticker")["kind"].to_dict()
+    assert e == {"GONE~": G.PROVEN, "CUT~": G.FEED, "HALT": G.SILENT, "OLD~": G.BELIEVED, "NEW~": G.PROVEN}
+    G.find(last, days, tmp_path).to_parquet(tmp_path / "endings.parquet")
+    assert G.lost(tmp_path, ["GONE~", "CUT~", "HALT", "HERE", "OLD~"]).tolist() == [False, True, True, False, False]
+    assert G.lost(tmp_path / "none", ["GONE~", "HALT"]).tolist() == [False, True]
+
+
+def test_an_unresolved_ending_gives_no_outcome():
+    w = market(holes=[(300, 400, 5), (300, 400, 6)])
+    t, j, x = run(w, lost=np.arange(12) == 6)
+    a, b = [(t == 290) & (j == k) for k in (5, 6)]
+    assert x["state_21"][a][0] == O.ENDED and x["state_21"][b][0] == O.LOST and O.LOST not in O.USABLE
+    assert np.isfinite(x["ret_21"][a][0]) and np.isnan(x["ret_21"][b][0]) and x["state_5"][b][0] == O.OK
+
+
+def test_outcomes_find_their_stock_in_any_order(tmp_path):
+    a = pd.DataFrame({"sid": [f"S{i}.2020-01-02" for i in range(50)], "ticker": [f"S{i}" for i in range(50)], "date": "2024-01-02", "sector": "A", "industry": "x", "price": np.arange(50.)})
+    b = pd.DataFrame({"sid": a["sid"], "ticker": a["ticker"], "date": a["date"], "ret_21": np.arange(50.) / 100})
+    for k in ("features", "outcomes"):
+        (tmp_path / k).mkdir()
+    a.to_parquet(tmp_path / "features/2024.parquet")
+    save = lambda x: x.to_parquet(tmp_path / "outcomes/2024.parquet", index=False)
+    save(b.sample(frac=1, random_state=3))
+    z = DB.read(tmp_path, features=["price"], outcomes=["ret_21"])
+    assert (z["ret_21"] == z["price"] / 100).all() and DB.one(tmp_path, "S7", "2024-01-02")["outcomes"]["ret_21"] == .07
+    for wrong in (b.iloc[1:], pd.concat([b, b.iloc[:1]]), b.assign(sid=b["sid"].replace("S3.2020-01-02", "S3.2023-05-01"))):
+        save(wrong)
+        with pytest.raises(DB.Mismatch):
+            DB.read(tmp_path, features=["price"], outcomes=["ret_21"])
+    assert DB.sid("PARA_old9~", "1987-06-01") == "PARA.1987-06-01" and DB.sid("PARA", "2025-08-07T00") == "PARA.2025-08-07"
+
+
+def test_an_evening_knows_nothing_later(world, monkeypatch):
+    import os, sys
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(__file__), "..", "scripts"))
+    import precompute_journal as PJ
+    d, days = world
+    root, day = str(d / "opp"), days[-30]
+    x, D = PJ.evening(str(d), root, day)                                                      # thirty later sessions, filings and reports are in the files
+    assert D.I[-1] == day and set(x["date"]) == {day}
+    from barstore.system.detectors import Data
+    full, _, _ = F.table(Data(str(d), start=days[0]), first=day)
+    full = full[full["date"] == day].set_index("ticker")
+    assert len(x) and np.allclose(x["r_21"].to_numpy(float), full.loc[x.index, "r_21"].to_numpy(float), rtol=1e-3, equal_nan=True)
+    F.table(Data(str(d), start=days[0]), first=day)[0].to_parquet(os.path.join(root, "daily", f"{day}.parquet"))        # the old fault: later days in the evening's table
+    with pytest.raises(RuntimeError):
+        PJ.evening(str(d), root, day)
+    with pytest.raises(RuntimeError):
+        PJ.evening(str(d), root, "2099-01-01")
+
+
+def test_a_lead_cannot_be_written_after_its_open():
+    from barstore.system.rulebook import RESULTS
+    rows = J.candidates(signals(), RESULTS)[0]
+    assert J.opens_at("2026-12-31") == "2027-01-04T14:30:00+00:00"                            # New Year's Day and the weekend are skipped
+    with pytest.raises(ValueError):
+        J.write(None, rows, "2027-01-04T14:30:00+00:00")
+    assert len(J.write(None, rows, "2027-01-04T14:00:00+00:00")) == len(rows)
+
+
+def test_everybody_considered_is_kept_and_never_rewritten():
+    from barstore.system.rulebook import RESULTS
+    pool = J.candidates(signals(), RESULTS)[2]
+    a = J.write_pool(None, pool, {"T0": "T0.2020-01-01"}, "2026-12-31T22:00:00+00:00")
+    again = J.write_pool(a, [{**p, "taken": True, "why": ""} for p in pool] + [{**pool[0], "as_of": "2027-01-04"}], {}, "2027-01-04T22:00:00+00:00")
+    assert len(a) == 40 and again.iloc[:40].equals(a) and len(again) == 41 and a["sid"].iloc[0] == "T0.2020-01-01"
+    plan = {"as_of": "2026-12-31", "buys": [{"ticker": "A"}], "shorts": [], "left_out": [{"ticker": "B", "side": "buy", "why": "reports earnings soon"}]}
+    book = pd.DataFrame({"as_of": "2026-12-31", "side": "long", "ticker": ["A", "B", "C"], "score": [3., 2., 1.]})
+    ranked = {"as_of": "2026-12-31", "leads": [{"ticker": "X", "strength": 9.}], "ranked": [{"ticker": "X", "strength": 9.}, {"ticker": "Y", "strength": 8.}]}
+    moves = {"as_of": "2026-12-31", "moves": [{"ticker": "U", "ret": .2, "reason": "deal", "label": "Takeover"}, {"ticker": "V", "ret": .05, "reason": "none", "label": ""}, {"ticker": "W", "ret": -.2, "reason": "none", "label": ""}]}
+    c = J.considered(plan, book, ranked, book.iloc[:0].assign(strength=0.), {}, moves, {}, "2026-12-31", 5, 10, 21)
+    got = {(x["source"], x["side"], x["ticker"]): (x["taken"], x["why"]) for x in c}
+    assert got[("Morning plan", "buy", "A")] == (True, "") and got[("Morning plan", "buy", "B")] == (False, "reports earnings soon") and not got[("Morning plan", "buy", "C")][0]
+    assert got[("Practice short, bigger names", "short", "X")][0] and not got[("Practice short, bigger names", "short", "Y")][0]
+    assert "takeover" in got[("Jump fade", "short", "U")][1] and "less than 10%" in got[("Jump fade", "short", "V")][1] and ("Jump fade", "short", "W") not in got
+    assert J.considered(plan, book, ranked, book.iloc[:0].assign(strength=0.), {}, moves, {}, "2027-01-04", 5, 10, 21) == []          # files of another evening are not used
+
+
+def test_one_company_is_not_counted_twice():
+    days = [str(x.date()) for x in pd.bdate_range("2024-01-01", periods=300)]
+    c = 50 * np.exp(np.cumsum(np.random.default_rng(5).normal(0, .02, 300)))
+    old, new = bars("MSGS", c, days).iloc[:270], bars("MSGK", c, days)
+    assert N.renamed(pd.concat([new, old, bars("ZZ", c[::-1], days)])) == {"MSGS": "MSGK"}
+    full = lambda t, a, b, k=1.0: bars(t, c * k, days).iloc[a:b].assign(high=lambda x: x["close"], low=lambda x: x["close"], adjusted_close=lambda x: x["close"])
+    d = pd.concat([full("EVLV~", 0, 200), full("IMBI~", 120, 290, 10.0)]).sort_values(["ticker", "date"])
+    assert N.copies(d) == {"IMBI~": "EVLV~"}
+    j, alias, start = N.joined(d, {"IMBI~": "EVLV~"}, days)
+    assert alias == {"EVLV~": "IMBI~"} and not start and j["ticker"].unique().tolist() == ["EVLV~"] and len(j) == 290 and np.allclose(j["close"], c[:290])
+
+
+# ---- potential and direction
+def test_the_order_of_a_day():
+    day = np.array(["a"] * 8 + ["b"] * 8)
+    y = np.array([0, 0, 0, 0, 1, 1, 1, 1] * 2, float)
+    assert W.order(np.arange(16.), y, day).tolist() == [1.0, 1.0] and W.order(-np.arange(16.), y, day).tolist() == [0.0, 0.0] and W.order(np.zeros(16), y, day).tolist() == [.5, .5]
+
+
+def test_weights_find_the_feature_that_matters():
+    r = np.random.default_rng(0)
+    X, day = r.uniform(-.5, .5, (6000, 4)).astype("float32"), np.repeat(np.arange(60), 100)
+    y = (X[:, 2] + r.normal(0, .2, 6000) + day / 10 > day / 10).astype(float)
+    y[:50] = np.nan
+    w = W.learn(X, y, day)
+    assert np.argmax(np.abs(w)) == 2 and w[2] > 5 * np.abs(np.delete(w, 2)).max()
+
+
+def test_a_move_is_measured_both_ways():
+    z = pd.DataFrame({"vol_21": [.01, .01, .05], "state_5": [O.OK, O.LOST, O.OK], "mfe_5": [.12, .5, .12], "mae_5": [-.02, 0, -.3]})
+    f, own = W.moves(z, 5, False), W.moves(z, 5, True)
+    assert f["up"].tolist()[0] == 1 and np.isnan(f["up"][1]) and f["down"].tolist()[2] == 1 and own["up"].tolist()[0] == 1 and own["up"].tolist()[2] == 0
+
+
+def test_a_trade_that_hangs_on_an_unproven_price_is_not_averaged(world):
+    import types
+    from barstore.system.detectors import Data
+    from barstore.system import measure as Y
+    d, days = world
+    D = Data(str(d), start=days[0])
+    sig = np.zeros((D.T, D.N), bool)
+    sig[400, :3] = True
+    s = types.SimpleNamespace(n=1, name="x", side=1, sig=sig, hold=21, stop=None, target=None, world=None, goal=None)
+    D.doubted = np.zeros((D.T + 1, D.N), int)
+    D.doubted[411:, 0] = 1                                                                   # the price of day 410 of the first stock cannot be trusted
+    z = Y.traded(D, s, first=days[0]).set_index("ticker")["counted"]
+    assert not z[D.cols[0]] and z[D.cols[1]] and z[D.cols[2]]

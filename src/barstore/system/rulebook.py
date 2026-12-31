@@ -60,8 +60,8 @@ DIP_RULE = {
     "idea": "A growing company in a strong six-month rise pulls back. Buy when the price turns up again.",
     "rules": ["Strong six-month trend, and at least a medium three-month one", "Profit, sales and cash flow all growing", "5% to 15% below its highest close of the last 20 days",
               "Buy after a close above the last three closes", "Sell after 21 trading days"],
-    "record": "Older test, before costs and only with companies that still trade: +1.6% on average in 2014 to 2020 and again since 2021. 55% gained, by 10.0% on average; the rest lost 8.5%. Against the S&P 500 it was 0.6 and 0.4 points ahead.",
-    "warning": "Not proven. It was the steadiest of 150 rule sets, picked after seeing both periods, and the lead over the S&P could be luck.",
+    "record": "5,427 trades since 2014, after costs and with companies that no longer trade: +0.9% on average, 53% gained, 0.2 points ahead of the average stock (likely between −0.5 and +0.9) and 0.1 behind the S&P 500.",
+    "warning": "Not proven. It was the steadiest of 150 rule sets, picked after seeing the results. The lead was larger in an older test that left out costs and companies now gone.",
 }
 BOOK_RULE = {
     "name": "Daily Book", "side": "both", "persona": "Buy-and-short trader",
@@ -76,7 +76,7 @@ SECTOR_RULE = {
     "name": "Sector leaders", "side": "buy", "persona": "Momentum trader",
     "idea": "Find the industries that have led for six months, then the strongest stocks inside them.",
     "rules": ["Its industry is in the top fifth over six months", "It is in the top fifth of all stocks for how far it beat its own industry", "Chosen at the end of each month and held for 21 trading days", "Only while the S&P 500 is above its 200-day average"],
-    "record": "Since 2014, with the market rule and after costs: +1.1% a trade, 49% gained, 0.4 points ahead of the average stock. It was 1.4 ahead to 2020 and 0.6 behind since. Without the market rule: +1.8% a trade, 51% gained, 0.8 points ahead.",
+    "record": "7,442 trades since 2014, with the market rule and after costs: +0.9% a trade, 48% gained, 0.4 points ahead of the average stock (likely between −1.0 and +1.9). It was 1.5 ahead to 2020 and 0.6 behind since. Without the market rule: +1.8% a trade, 0.8 points ahead.",
     "warning": "Not proven. The market rule was added after seeing the results: it helped before 2014 and has cost points since, because the best trades came with the S&P below its average. On 2003 to 2013 the buys were 0.2 points ahead (an older test on companies that still trade).",
 }
 
@@ -84,8 +84,8 @@ JUMP_RULE = {
     "name": "Jump fade", "side": "short", "persona": "Event trader",
     "idea": "A stock leaps in one day and nobody can say why. Such jumps tend to fall back as the excitement fades.",
     "rules": ["Up 10% or more in the last session", "No story found in the news and no earnings report", "$20M or more traded a day", "Short at the next open, buy back after 21 trading days"],
-    "record": "Older test, before costs and only with companies that still trade. 3,992 cases since 2021: 1.3 points ahead of shorting the S&P 500 on average, and 59% did better than that. Ahead of the average stock in all five periods (t 3.1).",
-    "warning": "It passed our test, but only just. It fell behind in 2023 and 2025, and the worst trade lost over nine times its size. Search the news yourself first: our feed misses stories, and a jump on a takeover does not fall back.",
+    "record": "Without the news filter, 12,366 trades since 2014, after costs and with companies that no longer trade: −0.2 points against the average stock (likely between −1.7 and +1.4), 45% gained. With the filter, an older test on companies that still trade found a lead of 1.3 points over the S&P 500.",
+    "warning": "Not validated. The lead depends on the news filter, and headlines exist only for companies that still trade, so it cannot be tested fairly. The worst trade lost over seven times its size. Search the news yourself first: a jump on a takeover does not fall back.",
 }
 
 

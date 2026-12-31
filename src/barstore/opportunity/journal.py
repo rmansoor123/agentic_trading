@@ -14,20 +14,21 @@ import pandas as pd
 from barstore import plan as P
 from barstore.lab import engine as E
 
-COLUMNS = ["as_of", "side", "ticker", "name", "industry", "source", "kind", "n", "stop", "target", "hold", "exit_date", "close", "dollars", "grade", "evidence", "limits", "known", "recorded_at"]
+COLUMNS = ["as_of", "side", "ticker", "name", "industry", "source", "kind", "n", "stop", "target", "hold", "exit_date", "close", "dollars", "grade", "evidence", "limits", "known", "recorded_at", "sid", "known_at"]
+POOL = ["as_of", "sid", "ticker", "side", "source", "n", "hold", "rank", "score", "taken", "why", "recorded_at"]                 # everybody who was considered, taken or not
 PER_RULE = 5                                            # a month-end rule can name two hundred stocks: the most traded ones are written down, the number left out is kept
 GOOD = ("under validation", "promising", "inconclusive")
 SHOWN = ("r_21", "r_126", "rs_252", "own_63", "i_63", "hi_252", "d_200", "atr", "v_5", "sales_g", "margin", "profit_y", "shares_g", "e_age", "e_beat", "e_move", "si", "si_days", "dollars", "cap")      # written into the journal
-OLDER = "Older test"
-LISTS = {                                               # the lists that existed before Phase 1: what their own test said, and its weak spots
+OLDER, UNPROVEN = "Older test", "Not validated"
+LISTS = {                                               # the lists that existed before Phase 1, measured again on 2026-12-31 with companies now gone, costs and the shared engine (docs/research/code/older_lists.py)
     "Dip buy": (OLDER, "A dip in a leader, bought as it turns up. A practice idea without a passed test.", ["No test of this rule has passed."]),
-    "Daily Book": (OLDER, "Tested as 200 stocks together, 2022 to 2026: 78% of months up.", ["Tested as a group of 200 stocks: one pick alone says little.", "Partly chosen on the years it was judged on."]),
-    "Tested short score": (OLDER, "Ten names a day over 13 years with a 20% stop: 0.4 points a list ahead of the S&P 500.", ["A gap can jump over the stop: the worst trade lost one and a half times what was put in."]),
-    "Practice short, strongest": (OLDER, "Ten names a day over 13 years: 0.8 points a list ahead of the S&P 500.", ["About zero from 2014 to 2019; all of the lead came later.", "The worst pick lost over eight times what was put in."]),
-    "Practice short, bigger names": (OLDER, "Ten names a day with $20M or more traded, over 13 years: 0.7 points a list ahead of the S&P 500.", ["The worst pick lost five times what was put in."]),
-    "Leader dip": (OLDER, "Since 2014 it was 0.4 to 0.6 points a trade ahead of the S&P 500.", ["The steadiest of 150 rule sets, picked after seeing the results."]),
-    "Sector leaders": ("Inconclusive", "With the market rule 0.4 points a trade ahead of the average stock since 2014.", ["Behind the average stock since 2021."]),
-    "Jump fade": (OLDER, "3,992 cases since 2021: 1.3 points a trade ahead of the S&P 500.", ["Behind in 2023 and 2025.", "The worst trade lost over nine times its size."]),
+    "Daily Book": (OLDER, "Tested as 200 stocks together, 2022 to 2026: 78% of months up.", ["Tested as a group of 200 stocks: one pick alone says little.", "Partly chosen on the years it was judged on.", "Not yet measured again on the corrected data."]),
+    "Tested short score": ("Inconclusive", "14,339 past trades since 2014 with the 20% stop: 0.0% a trade after costs, +0.2 points against the average stock.", ["The true lead is likely between −0.2 and +0.6 points, so it may be nothing.", "Behind the average stock before 2020; all of the lead came later.", "The stop halves the lead, and a gap can jump over it: the worst trade lost one and a half times what was put in."]),
+    "Practice short, strongest": ("Inconclusive", "15,655 past trades since 2014: +0.2% a trade after costs, +0.5 points against the average stock.", ["The true lead is likely between −0.1 and +1.0 points.", "Behind the average stock before 2019; all of the lead came later.", "The worst pick lost almost nine times what was put in."]),
+    "Practice short, bigger names": ("Inconclusive", "13,431 past trades since 2014: +0.2% a trade after costs, +0.4 points against the average stock.", ["The true lead is likely between −0.1 and +0.9 points.", "Behind the average stock before 2020; all of the lead came later.", "The worst pick lost four times what was put in."]),
+    "Leader dip": ("Inconclusive", "5,427 past trades since 2014: +0.9% a trade after costs, +0.2 points against the average stock.", ["The true lead is likely between −0.5 and +0.9 points, so it may be nothing.", "The steadiest of 150 rule sets, picked after seeing the results.", "Slightly behind the S&P 500."]),
+    "Sector leaders": ("Inconclusive", "7,442 past trades since 2014 with the market rule: +0.9% a trade after costs, +0.4 points against the average stock.", ["The true lead is likely between −1.0 and +1.9 points.", "Behind the average stock since 2021."]),
+    "Jump fade": (UNPROVEN, "Without its news filter, which cannot be tested on companies now gone, the rule has no lead: 12,366 trades since 2014, −0.2 points against the average stock.", ["The earlier lead of 1.3 points came from a test on companies that still trade.", "The worst trade lost over seven times its size."]),
 }
 LIVING = "Tested only on companies that still trade, before costs."
 BORROW = "Not known whether shares can be borrowed, or at what fee."
@@ -38,7 +39,7 @@ def of_rule(r: dict, tried: int) -> tuple[str, str, list[str]]:
     pts = lambda v: f"{v:+.1f}".replace("-", "−")
     text = f"{r['trades']:,} past trades since {r['since']}: {pts(r['net'])}% a trade after costs, {pts(r['ex'])} points against the average stock."
     out = [f"The true lead is likely between {pts(r['low'])} and {pts(r['high'])} points, so it may be nothing."]
-    if r["grade"] == "promising":
+    if (1 if r.get("p_all") is None else r["p_all"]) >= .05:
         out.append(f"{tried} rule versions were tried. Counting them all, this one does not stand out from luck.")
     if (r["since"] or "2014") > "2014":
         out.append(f"Judged only since {r['since']}: earlier data on companies now gone is missing.")
@@ -71,15 +72,20 @@ def about_stock(side: str, f: dict, report: str | None, exit_date: str | None, d
     return out
 
 
-def candidates(signals: dict, results: dict) -> tuple[list[dict], list[dict]]:
-    """(research candidates among today's new signals, one row a rule: how many it named, how many are written down). signals: data/strategy_signals.json."""
-    graded, rows, rules = {(r["n"], r["side"]): r for r in results["traded"]}, [], []
+def candidates(signals: dict, results: dict) -> tuple[list[dict], list[dict], list[dict]]:
+    """(research candidates among today's new signals; one row a rule: how many it named, how many are written down; every new signal of every rule, with why it was not taken). signals: data/strategy_signals.json."""
+    graded, rows, rules, pool = {(r["n"], r["side"]): r for r in results["traded"]}, [], [], []
     for s in signals["rules"]:
         r = graded.get((s["n"], s["side"]))
-        if not r or r["grade"] not in GOOD or not (r["net"] > 0 and r["ex"] > 0):
-            continue
         new = [x for x in s["now"] if x["new"]]
         free = [x for x in new if not signals["stocks"][x["t"]]["held"]]
+        bar = ("the rule has no grade" if not r else f"the rule is {r['grade']}" if r["grade"] not in GOOD else "the rule lost money after costs" if not r["net"] > 0 else "the rule fell behind the average stock" if not r["ex"] > 0 else None)
+        for k, x in enumerate(new, 1):
+            held = signals["stocks"][x["t"]]["held"]
+            why = bar or ("price held in place, probably a takeover" if held else f"not among the {PER_RULE} most traded" if x not in free[:PER_RULE] else None)
+            pool.append({"as_of": signals["as_of"], "ticker": x["t"], "side": s["side"], "source": s["name"], "n": s["n"], "hold": s["hold"], "rank": k, "score": signals["stocks"][x["t"]]["dollars"], "taken": why is None, "why": why or ""})
+        if bar:
+            continue
         for x in free[:PER_RULE]:                                  # the job sorts them by dollars traded
             q = signals["stocks"][x["t"]]
             grade, text, limits = of_rule(r, results["tried"])
@@ -89,7 +95,7 @@ def candidates(signals: dict, results: dict) -> tuple[list[dict], list[dict]]:
         rules.append({"n": s["n"], "side": s["side"], "name": s["name"], "rule": s["rule"], "grade": r["grade"], "named": len(new), "takeover": len(new) - len(free), "written": min(len(free), PER_RULE), "evidence": of_rule(r, results["tried"])[1], "limits": of_rule(r, results["tried"])[2], "hold": s["hold"],
                       "running": [{**{k: x[k] for k in ("t", "entry", "out", "so_far")}, "name": signals["stocks"][x["t"]]["name"]} for x in s["now"] if not x["new"] and not signals["stocks"][x["t"]]["held"]][:PER_RULE],
                       "running_all": sum(not x["new"] for x in s["now"])})
-    return rows, rules
+    return rows, rules, pool
 
 
 def listed(plan: pd.DataFrame, system: pd.DataFrame, practice: pd.DataFrame, dips: pd.DataFrame, hold: int, dip_hold: int, system_hold: int) -> list[dict]:
@@ -111,6 +117,82 @@ def listed(plan: pd.DataFrame, system: pd.DataFrame, practice: pd.DataFrame, dip
     return out
 
 
+def considered(plan: dict, book: pd.DataFrame, bigger: dict, strongest: pd.DataFrame, system: dict, moves: dict, dips: dict, as_of: str, hold: int, dip_hold: int, system_hold: int) -> list[dict]:
+    """Everybody the daily lists looked at on one evening, taken or not, and why not. Files of another day are not used."""
+    out = []
+
+    def add(source, side, hold, rows):
+        seen = set()
+        for k, (ticker, score, why) in enumerate(rows, 1):
+            if ticker not in seen:
+                seen.add(ticker)
+                out.append({"as_of": as_of, "ticker": ticker, "side": side, "source": source, "n": None, "hold": hold, "rank": k, "score": score, "taken": why is None, "why": why or ""})
+    if plan.get("as_of") == as_of:
+        left = {(x["ticker"], x["side"]): x["why"] for x in plan["left_out"]}
+        for side, key, last in (("buy", "buys", "Daily Book"), ("short", "shorts", "Tested short score")):
+            took = {x["ticker"] for x in plan[key]}
+            pool = [(x["ticker"], None) for x in dips.get("buys", [])] if side == "buy" and dips.get("as_of") == as_of else []
+            b = book[(book["as_of"].astype(str) == as_of) & (book["side"] == "long")].sort_values("score", ascending=False)
+            pool += list(b[["ticker", "score"]].itertuples(index=False, name=None)) if side == "buy" else [(x["ticker"], x["strength"]) for x in bigger.get("leads", [])] if bigger.get("as_of") == as_of else []
+            add("Morning plan", side, P.HOLD[side], [(t, s, None if t in took else left.get((t, side), "three stronger picks, or it failed a price check")) for t, s in pool])
+    if bigger.get("as_of") == as_of:
+        took = {x["ticker"] for x in bigger["leads"]}
+        add("Practice short, bigger names", "short", hold, [(x["ticker"], x["strength"], None if x["ticker"] in took else "not among the ten strongest, or three of its sector were") for x in bigger.get("ranked", bigger["leads"])])
+    if len(strongest) and str(strongest["as_of"].iloc[0]) == as_of:
+        add("Practice short, strongest", "short", hold, [(t, s, None if k < 10 else "not among the ten strongest") for k, (t, s) in enumerate(strongest[["ticker", "strength"]].itertuples(index=False, name=None))])
+    if system.get("as_of") == as_of:
+        for key, source in (("dips", "Leader dip"), ("sector", "Sector leaders")):
+            add(source, "buy", system_hold, [(x["ticker"], None, None if x["state"] == "triggered" else "waiting: " + (", ".join(c["label"].lower() for c in x["checks"] if not c["ok"]) or "not every check is met")) for x in system[key]])
+    if moves.get("as_of") == as_of:
+        took = {x["ticker"] for x in system.get("jumps", [])} if system.get("as_of") == as_of else set()
+        add("Jump fade", "short", system_hold, [(x["ticker"], x["ret"], None if x["ticker"] in took else "rose less than 10%" if x["ret"] < .1 else f"news behind it: {x['label'].lower()}" if x["reason"] != "none" else "trades too little, or its price is held in place")
+                                                for x in moves["moves"] if x["ret"] > 0])
+    return out
+
+
+def write_pool(old: pd.DataFrame | None, new: list[dict], sids: dict[str, str], now: str) -> pd.DataFrame:
+    """The population with one evening added. An evening that is written is never changed: a source that is there already stays as it was."""
+    x = pd.DataFrame(new, columns=POOL).assign(recorded_at=now)
+    if x.empty:
+        return old if old is not None else x
+    x["sid"] = x["ticker"].map(sids).fillna("").astype(str)
+    x = x.astype({k: "float64" for k in ("n", "hold", "rank", "score")}).drop_duplicates(["as_of", "side", "source", "ticker"])
+    if old is None or old.empty:
+        return x.reset_index(drop=True)
+    have = set(map(tuple, old[["as_of", "source", "side"]].drop_duplicates().to_numpy()))
+    x = x[[tuple(k) not in have for k in x[["as_of", "source", "side"]].to_numpy()]]
+    return pd.concat([old, x], ignore_index=True) if len(x) else old
+
+
+def quality(pool: pd.DataFrame, D) -> list[dict]:
+    """Did the choice help? Per source and side: those taken against those passed over, both held equally long from the next open, without stops or costs, against the average stock of that evening.
+    D: system.detectors.Data that ends today. Only outcomes that are over and can be trusted count."""
+    from barstore.opportunity import outcomes as O, features as F
+    if pool.empty:
+        return []
+    o = D.o.to_numpy()
+    w = {"open": o, "high": D.h.to_numpy(), "low": D.l.to_numpy(), "close": D.c.where(D.o.notna()).to_numpy(), "later": O.next_open(o)}
+    spy, ok, day = {k: D.spy_bars[k][:, 0] for k in ("open", "close")}, F.eligible(D).to_numpy(), {d: i for i, d in enumerate(D.I)}
+    p = pool.assign(t=pool["as_of"].map(day), j=pool["ticker"].map(D.pos), ret=np.nan, state=O.PENDING)
+    p = p[p["t"].notna() & p["j"].notna()].astype({"t": int, "j": int})
+    p["ex"] = np.nan
+    for (hold, t), g in p.groupby(["hold", "t"]):
+        h, all_ = int(hold), np.flatnonzero(ok[t])
+        a = O.follow(w, np.full(len(all_), t), all_, spy, horizons=(h,), lost=D.lost)
+        base = a[f"ret_{h}"][np.isin(a[f"state_{h}"], O.USABLE)]
+        r = O.follow(w, g["t"].to_numpy(), g["j"].to_numpy(), spy, horizons=(h,), lost=D.lost)
+        p.loc[g.index, "state"] = r[f"state_{h}"]
+        if len(base):
+            p.loc[g.index, "ex"] = r[f"ret_{h}"] - base.mean()
+    p["ex"] = p["ex"].where(p["state"].isin(O.USABLE)) * np.where(p["side"].eq("buy"), 1, -1)
+    out = []
+    for (source, side), g in pool.groupby(["source", "side"], sort=True):
+        q = p.loc[p.index.intersection(g.index)]
+        one = lambda m, z: {"named": int(m.sum()), "over": int(z["ex"].notna().sum()), "ex": None if z["ex"].notna().sum() == 0 else round(float(z["ex"].mean()), 5)}
+        out.append({"source": source, "side": side, "taken": one(g["taken"], q[q["taken"]]), "left": one(~g["taken"], q[~q["taken"]]), "evenings": int(g["as_of"].nunique())})
+    return out
+
+
 def write(old: pd.DataFrame | None, new: list[dict], now: str) -> pd.DataFrame:
     """The journal with the new rows. What is written is never changed: a lead already there (same evening, side, stock and source) stays as it was."""
     x = pd.DataFrame(new)
@@ -123,11 +205,23 @@ def write(old: pd.DataFrame | None, new: list[dict], now: str) -> pd.DataFrame:
     x = x.astype({k: "float64" for k in ("n", "stop", "target", "hold", "close", "dollars")})
     key = ["as_of", "side", "ticker", "source"]
     x = x.drop_duplicates(key)
+    old = None if old is None else old.reindex(columns=COLUMNS)
+    if old is not None and len(old):
+        have = set(map(tuple, old[key].to_numpy()))
+        x = x[[tuple(k) not in have for k in x[key].to_numpy()]]
+    late = [r["recorded_at"] >= opens_at(r["as_of"]) for r in x[["as_of", "recorded_at"]].to_dict("records")]
+    if any(late):
+        raise ValueError(f"written after the open it would trade at: {x.loc[late, ['as_of', 'ticker', 'source']].to_numpy().tolist()[:5]}")
     if old is None or old.empty:
         return x.reset_index(drop=True)
-    have = set(map(tuple, old[key].to_numpy()))
-    x = x[[tuple(k) not in have for k in x[key].to_numpy()]]
     return pd.concat([old, x], ignore_index=True) if len(x) else old
+
+
+def opens_at(as_of: str) -> str:
+    """The moment a lead of that evening could first trade, in UTC as the journal writes times."""
+    from zoneinfo import ZoneInfo
+    d = dt.datetime.combine(dt.date.fromisoformat(P.sessions_after(as_of, 1)), dt.time(9, 30), ZoneInfo("America/New_York"))
+    return d.astimezone(dt.timezone.utc).isoformat(timespec="seconds")
 
 
 def results(journal: pd.DataFrame, bars: dict[str, pd.DataFrame], spy: pd.DataFrame, trades: pd.DataFrame) -> list[dict]:

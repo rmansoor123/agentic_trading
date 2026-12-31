@@ -22,8 +22,8 @@ def test_built(tmp_path):
         (root / d).mkdir(parents=True)
     (root / "journal.json").write_text(json.dumps({"as_of": "2026-12-30", "rows": []}))
     (root / "meta.json").write_text(json.dumps({"rows": 1}))
-    pd.DataFrame([{"ticker": "A", "date": "2024-01-02", "sector": None, "industry": "x", **{k: np.inf if k == "sales_g" else 1.5 for k in F.WHAT}}]).to_parquet(root / "features/2024.parquet")
-    pd.DataFrame([{"ticker": "A", "date": "2024-01-02", "seen": 3, "entry_gap": np.nan, **{f"{k}_{h}": 0.1 for h in O.HORIZONS for k in ("ret", "mfe", "mae", "vol", "path", "above", "mkt", "avg", "sec", "ind")},
+    pd.DataFrame([{"sid": "A.2020-01-02", "ticker": "A", "date": "2024-01-02", "sector": None, "industry": "x", **{k: np.inf if k == "sales_g" else 1.5 for k in F.WHAT}}]).to_parquet(root / "features/2024.parquet")
+    pd.DataFrame([{"sid": "A.2020-01-02", "ticker": "A", "date": "2024-01-02", "seen": 3, "entry_gap": np.nan, **{f"{k}_{h}": 0.1 for h in O.HORIZONS for k in ("ret", "mfe", "mae", "vol", "path", "above", "mkt", "avg", "sec", "ind")},
                    **{f"state_{h}": O.OK if h < 5 else O.PENDING for h in O.HORIZONS}, **{f"up_{k}": 2 if k == 5 else 0 for k in O.UP}, **{f"dn_{k}": 0 for k in O.DOWN}}]).to_parquet(root / "outcomes/2024.parquet")
     pd.DataFrame([{"ticker": "A", "date": "2024-01-02", "year": 2024, "side": "rise", "industry": None, "ret_63": 1.0, "sales_g": np.inf}]).to_parquet(root / "episodes.parquet")
     c = TestClient(web.create_app(str(tmp_path)))

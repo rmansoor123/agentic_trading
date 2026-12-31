@@ -1924,3 +1924,12 @@ Report: `docs/PHASE_2_REPORT.md`.
 - **Candidates** come only from rules graded promising or inconclusive that made money after costs and beat the average stock. Five names a rule, the most traded.
 - **Journal:** rows are only added. "My Ideas" is left out, as the user asked before.
 - **Statements in another currency** are never set against a dollar price (`detectors.Data.of_value`).
+
+## 2026-12-31 — Phase 2 corrected after the user's review
+Report: `docs/PHASE_2_REPORT.md`.
+- **A record that stops proves nothing.** `lab/endings.py` gives each one a kind; only confirmed or vendor-listed endings close a trade at the last price. The rest have no outcome.
+- **Never join by row order.** Features and outcomes meet on `sid` and date (`opportunity/store.py join`), or the read fails.
+- **An evening is cut off at that evening**, also when it is worked out later. Its table is written once.
+- **Everybody considered is written down**, taken or not (`considered.parquet`, rows only added).
+- **Potential and direction are two questions** (`opportunity/waves.py`). We can answer the first, not yet the second.
+- The frozen short rule and the Sector leaders market filter stay as they are, although the stop and the filter cost points.

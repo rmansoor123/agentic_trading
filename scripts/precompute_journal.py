@@ -2,6 +2,7 @@
 """The lead journal, every evening after the strategies job. No API calls.
   data/opportunity/daily/DAY.parquet   what is known tonight about every stock that can be traded; written once, never again
   data/opportunity/journal.parquet     every lead, written down before it can trade; rows are only added
+  data/opportunity/considered.parquet  everybody the lists and strategies looked at, taken or not, and why not; rows are only added
   data/opportunity/journal.json        the page: today's leads, the record of all earlier ones
 
     BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_journal.py
@@ -46,19 +47,39 @@ def clean(x):
     return int(x) if isinstance(x, np.integer) else None if x is pd.NA else x
 
 
-def tonight(data_dir: str, root: str, as_of: str) -> tuple[pd.DataFrame, dict[str, str]]:
-    """(tonight's features by ticker, {ticker: its last doubtful price day}). The features of a day are written once; the doubts are looked for again each time."""
+def evening(data_dir: str, root: str, day: str):
+    """(what was known about every stock at the close of `day`, the tables cut off at that day). Nothing dated later is loaded: prices, filings, reports, short interest, insiders, news and macro series all
+    end there, and the check below stops the run if one row is of another day. The table is written once and never again."""
     from barstore.system.detectors import Data
-    path = os.path.join(root, "daily", f"{as_of}.parquet")
-    D = Data(data_dir, start=f"{int(as_of[:4]) - 3}{as_of[4:]}" if as_of[5:] != "02-29" else f"{int(as_of[:4]) - 3}-02-28")
+    path = os.path.join(root, "daily", f"{day}.parquet")
+    start = (pd.Timestamp(day) - pd.DateOffset(years=3)).strftime("%Y-%m-%d")
+    if pd.read_parquet(os.path.join(data_dir, "bars.parquet"), columns=["date"], filters=[("ticker", "==", "SPY"), ("date", "==", day)]).empty:
+        raise RuntimeError(f"no prices for {day}")
+    D = Data(data_dir, start=start, end=day)
     if not os.path.exists(path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        x, _, _ = F.table(D, first=as_of)
+        x, _, _ = F.table(D, first=day)
         x.to_parquet(path + ".tmp", index=False)
         os.replace(path + ".tmp", path)
-    z = doubts.find(D, data_dir)
-    z = z[z["doubt"] & (z["date"] >= D.I[-RECENT])]
-    return pd.read_parquet(path).set_index("ticker"), z.groupby("ticker")["date"].max().to_dict()
+    x = pd.read_parquet(path)
+    if set(x["date"]) != {day} or x["ticker"].duplicated().any():
+        raise RuntimeError(f"{path} holds other days than {day}, or a stock twice")
+    return x.set_index("ticker"), D
+
+
+def everybody(data_dir: str, as_of: str) -> list[dict]:
+    """The stocks the daily lists looked at tonight."""
+    def js(name):
+        try:
+            with open(os.path.join(data_dir, name)) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+    book = read(os.path.join(data_dir, "book", "journal.parquet"), ["as_of", "side", "universe", "variant", "ticker", "score"])
+    book = book[(book["universe"] == "all") & (book["variant"] == "industry_sector_neutral")]
+    p = read(os.path.join(data_dir, "playbook.parquet"), ["as_of", "source", "bucket", "side", "ticker", "strength"])
+    p = p[(p["source"] == focus.SOURCE) & (p["bucket"] == focus.BUCKET) & (p["side"] == focus.SIDE)].sort_values(["strength", "ticker"], ascending=[False, True]).drop_duplicates("ticker")
+    return J.considered(js("plan.json"), book, js("practice_bigger.json"), p, js("system.json"), js("movers.json"), js("practice_plans.json").get("today") or {}, as_of, focus.HOLD, practice_plans.HOLD, L.HOLD)
 
 
 def known(row: pd.Series | None) -> dict:
@@ -74,21 +95,29 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
         signals = json.load(f)
     from barstore.system import rulebook
     as_of, path = signals["as_of"], os.path.join(root, "journal.parquet")
-    now_f, doubt = tonight(data_dir, root, as_of)
+    now_f, D = evening(data_dir, root, as_of)
+    z = doubts.find(D, data_dir)
+    doubt = z[z["doubt"] & (z["date"] >= D.I[-RECENT])].groupby("ticker")["date"].max().to_dict()
     old = read(path) if os.path.exists(path) else None
     log = lambda n: read(os.path.join(data_dir, n), ["as_of", "side", "track", "ticker", "name", "source", "buy", "buy_name", "recorded_at"])
     new = J.listed(log("plan_log.parquet"), log("system_log.parquet"), log("practice_log.parquet"), log("practice_plans_log.parquet"), focus.HOLD, practice_plans.HOLD, L.HOLD)
-    picks, rules = J.candidates(signals, rulebook.RESULTS)
+    picks, rules, pool = J.candidates(signals, rulebook.RESULTS)
     if in_time(as_of, now, P.sessions_after(as_of, 1)):                                # a lead written after its open would be hindsight
         new += picks
+        J_pool = pool + everybody(data_dir, as_of)
+    else:
+        J_pool = []
     have = set() if old is None else set(map(tuple, old[["as_of", "side", "ticker", "source"]].to_numpy()))
     new = [x for x in new if (x["as_of"], x["side"], x["ticker"], x["source"]) not in have]
     reports = read(os.path.join(data_dir, "earnings_upcoming.parquet"), ["ticker", "report_date"])
     reports = reports[reports["report_date"].astype(str) > as_of].sort_values("report_date").drop_duplicates("ticker").set_index("ticker")["report_date"].astype(str).str[:10].to_dict()
-    past = {d: DB.read(root, features=[*J.SHOWN, "price", "listed"], first=int(d[:4]), last=int(d[:4])).query("date == @d").set_index("ticker") for d in {x["as_of"] for x in new} - {as_of} if int(d[:4]) in DB.years(root)}
+    past = {d: evening(data_dir, root, d)[0] for d in sorted({x["as_of"] for x in new} - {as_of})}                    # a list that was written while this job did not run
+    first = pd.read_parquet(os.path.join(data_dir, "securities.parquet"), columns=["ticker", "first_date"]).drop_duplicates("ticker").set_index("ticker")["first_date"].astype(str)
+    sids = {t: DB.sid(t, d) for t, d in first.items()}
     for x in new:                                                                      # what was known that evening
         t = now_f if x["as_of"] == as_of else past.get(x["as_of"])
         f = known(t.loc[x["ticker"]]) if t is not None and x["ticker"] in t.index else {}
+        x["sid"], x["known_at"] = sids.get(x["ticker"]), "that evening" if x["as_of"] == as_of and in_time(as_of, now, P.sessions_after(as_of, 1)) else "worked out later from data cut off that evening"
         x["known"], x["dollars"] = f, x.get("dollars") or f.get("dollars")
         x["close"] = x.get("close") or (float(t.loc[x["ticker"], "price"]) if f else None)
         x["industry"] = x.get("industry") or (t.loc[x["ticker"], "industry"] if f else None) or None
@@ -100,6 +129,11 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
     book = J.write(old, new, now.isoformat(timespec="seconds"))
     book.to_parquet(path + ".tmp", index=False)
     os.replace(path + ".tmp", path)
+    pp = os.path.join(root, "considered.parquet")
+    everyone = J.write_pool(read(pp) if os.path.exists(pp) else None, J_pool, sids, now.isoformat(timespec="seconds"))
+    if len(everyone):
+        everyone.to_parquet(pp + ".tmp", index=False)
+        os.replace(pp + ".tmp", pp)
     start, prices = str(book["as_of"].min()) if len(book) else as_of, BarStore(data_dir)
     one = lambda b: b.drop_duplicates("date").set_index("date")
     spy = one(prices.benchmark(start, as_of, as_of=as_of))
@@ -108,7 +142,7 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
     trades = pd.read_parquet(os.path.join(data_dir, "strategy_trades.parquet"), filters=[("ticker", "in", sorted(names))]) if names else pd.DataFrame()
     rows = [{**r, "limits": json.loads(r["limits"]) or [], "known": json.loads(r["known"]) or {}, **x, "exit_date": x["exit_date"] or r["exit_date"]} for r, x in zip(book.to_dict("records"), J.results(book, bars, spy, trades))]
     rows = sorted(rows, key=lambda r: (r["as_of"], r["kind"] == "candidate", r["dollars"] or 0), reverse=True)
-    out = clean({"as_of": as_of, "trade_date": P.sessions_after(as_of, 1), "updated": now.isoformat(timespec="seconds"), "rules": rules, "rows": rows, "summary": J.summary(rows) if rows else [], "stocks": len(now_f),
+    out = clean({"as_of": as_of, "trade_date": P.sessions_after(as_of, 1), "updated": now.isoformat(timespec="seconds"), "rules": rules, "rows": rows, "summary": J.summary(rows) if rows else [], "stocks": len(now_f), "quality": J.quality(everyone, D), "quality_since": str(everyone["as_of"].min()) if len(everyone) else None, "passed_over": everyone[(everyone["as_of"] == as_of) & ~everyone["taken"].astype(bool)][["ticker", "side", "source", "rank", "why"]].to_dict("records") if len(everyone) else [],
                  "labels": {k: list(F.WHAT[k]) for k in J.SHOWN}})
     with open(os.path.join(root, "journal.json.tmp"), "w") as f:
         json.dump(out, f, allow_nan=False, separators=(",", ":"))

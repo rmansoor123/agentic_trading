@@ -103,8 +103,11 @@ def traded(D, s, first: str = FIRST, entry: str = "open") -> pd.DataFrame:
     z = E.simulate(w, sig, s.side, entry, out=E.Exit(days=25 if renew else s.hold, stop_at=stop, target=s.target, rotate=turn if renew else None), cost=E.costs(D.dv.to_numpy()), borrow=E.BORROW)
     ex, spy = z["net"] - E.against_average(z, w, D.ok.to_numpy(), s.side, entry), z["net"] - E.against_average(z, {k: v[:, [D.pos["SPY"]]] for k, v in w.items()} if "SPY" in D.pos else D.spy_bars, np.ones((D.T, 1), bool), s.side, entry)
     lv = np.nan if stop is None else stop[z["t"], z["j"]]
+    unsure = z["how"].eq("stopped trading").to_numpy() & D.lost[z["j"]]                       # the record stops, but nothing proves that the company left
+    if D.doubted is not None:                                                                # or a price on the way cannot be trusted
+        unsure |= D.doubted[z["leave"] + 1, z["j"]] > D.doubted[z["enter"] + 1, z["j"]]
     out = pd.DataFrame({"n": s.n, "name": s.name, "side": "buy" if s.side > 0 else "short", "ticker": np.array(D.cols, object)[z["j"]], "d": D.I[z["t"]], "entry": D.I[z["enter"]], "exit": D.I[z["leave"]], "price": z["paid"], "stop": lv,
-                        "target": z["paid"] + s.side * (s.target or np.nan) * z["risk"] * z["paid"], "days": z["leave"] - z["enter"], "hold": s.hold, "state": np.where(z["how"] == "open", "open", "closed"), "how": z["how"], "r": z["net"], "gross": z["gross"], "cost": z["cost"], "ex": ex, "spy": spy, "counted": z["full"]})
+                        "target": z["paid"] + s.side * (s.target or np.nan) * z["risk"] * z["paid"], "days": z["leave"] - z["enter"], "hold": s.hold, "state": np.where(z["how"] == "open", "open", "closed"), "how": z["how"], "r": z["net"], "gross": z["gross"], "cost": z["cost"], "ex": ex, "spy": spy, "counted": z["full"] & ~unsure})
     last = np.nonzero(sig[-1])[0]                                            # signals of the last close, unless the stock is held already
     held = set(out.loc[out["state"] == "open", "ticker"])
     new = [j for j in last if D.cols[j] not in held]

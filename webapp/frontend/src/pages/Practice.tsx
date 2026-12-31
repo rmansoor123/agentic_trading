@@ -147,7 +147,7 @@ export default function Practice() {
         <>
           <div role="note" className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <span className="font-semibold">{t.rule}. </span>
-            Replayed over 13 years: {signedPct(t.past.vs_spy)} against the S&amp;P per list, {Math.round(t.past.win * 100)}% of trades gained.
+            Replayed over 13 years: {signedPct(t.past.vs_spy)} against the S&amp;P per list before costs, {Math.round(t.past.win * 100)}% of trades gained.{t.past.net != null && <> After costs it was {signedPct(t.past.net)} a trade ahead of the average stock, all of it since 2020.</>}
             The worst trade lost {Math.round(-t.past.worst * 100)}% and the worst list {Math.round(-t.past.worst_list * 100)}%, because a stock you short can rise without limit.
           </div>
           <Card className="mb-5 p-5">

@@ -1,6 +1,42 @@
-# Phase 2, first version (2026-12-30)
+# Phase 2 (first version 2026-12-30, reviewed and corrected 2026-12-31)
 
 The user's instruction, word for word: `docs/research/2026-12-30-user-phase-2-instruction.md`. Page: **Research and journal**.
+
+## The review of 2026-12-31
+
+The user's table is in [research/2026-12-31-user-phase-2-review.md](research/2026-12-31-user-phase-2-review.md). All three High findings were real.
+
+| Finding | What was wrong | What is done now |
+|---|---|---|
+| 1. Missing data read as a company that ended | Any record that stopped ten sessions early counted as an ending. 1,709 outcomes belonged to companies that still trade. | `lab/endings.py` asks the regulator's daily files whether the stock still traded. 1,226 endings are confirmed; 3,114 are listed as gone by the vendor only, most from before those files begin (August 2018); 141 are unresolved. Unresolved ones give no outcome and no strategy trade. |
+| 2. Outcomes joined by row order | True in `store.read`. No published number was wrong, because both files were written in the same order. | Joined on `sid` (symbol and first trading day) and date, one to one. A missing, double or foreign row stops the read. Shuffled files give the same answer. |
+| 3. Later data in the journal | The evening table had no end date, and older evenings came from the rebuilt database. | Every table is cut off at the evening, and rows of another day stop the run. A lead written after its open is refused. Checked on the leads of four evenings: 1,458 of 1,460 facts were already right; the other two belong to one stock filed twice. |
+| 4. Only chosen leads kept | True. | `data/opportunity/considered.parquet` keeps everybody the lists and strategies looked at, with the reason when not taken. Rows are only added. The page compares both groups. On past data, keeping the five most traded was right for buys (+0.4 points, 0.1 to 0.6) and made no difference for shorts. |
+| 5. Missing facts on old companies | True. | Earnings linked to 1,013 more companies that no longer trade, without new data calls. What is known is shown year by year under "Data limits". Still open: industries and statements for about 1,440 companies (about 14,400 calls). |
+| 6. Results older than the corrections | True for the lists from before Phase 1. | The 40 rules and five older lists are measured again, see below. The Daily Book is not yet, and says so. |
+| 7. One definition of a big move | True: 30% in 63 sessions. | Five horizons, two kinds of size, and "will it move" apart from "which way" (`opportunity/waves.py`). |
+
+### Two more errors found on the way
+
+- **150 records were second copies** of a company under an older symbol, and 13 living companies were kept under both their old and new symbol. Removed.
+- **Nine companies had their history split** between two symbols. Joined.
+
+### What the new results say
+
+**No strategy is graded promising any more.** 14 short was the only one: its lead is now +1.0 points with a likely range of −0.2 to +2.2, so it is inconclusive. 36 short goes from inconclusive to rejected. The other 38 keep their grade.
+
+| Older list | Trades | A trade after costs | Against the average stock | Likely range |
+|---|---|---|---|---|
+| Leader dip, buy | 5,427 | +0.9% | +0.2 | −0.5 to +0.9 |
+| Sector leaders, buy | 7,442 | +0.9% | +0.4 | −1.0 to +1.9 |
+| Practice short, strongest | 15,655 | +0.2% | +0.5 | −0.1 to +1.0 |
+| Practice short, bigger names | 13,431 | +0.2% | +0.4 | −0.1 to +0.9 |
+| The same with a 20% stop (Morning plan) | 14,339 | 0.0% | +0.2 | −0.2 to +0.6 |
+| Jump fade without its news filter | 12,366 | −3.6% | −0.2 | −1.7 to +1.4 |
+
+The short lists earned their whole lead after 2019. The 20% stop halves it. The rule itself is unchanged, as agreed.
+
+**Will it move, and which way.** On 2021 to 2026 the score puts 82% to 85% of pairs in the right order when asked which stock will move by a fixed amount. Usual swings alone reach 80% to 82%. Asked which way, it gets 48% to 54%, close to a coin. The only clear results are at 5 sessions (52%), and no list built on them beats its costs.
 
 ## The instruction, point by point
 
@@ -49,7 +85,7 @@ All 40 rules were run again: **no grade changed**. 36 buy went from 0.25 to 0.35
 1. For dead companies the industry is known for 73% of stock-days, earnings for 64%, short interest for 41%. Insiders and news are missing for all, so those three features are shown but never used in a test.
 2. 2021 to 2026 has now been looked at. Another profile checked on it would prove less.
 3. Industries are today's. Whether a share could be borrowed is unknown. Costs are assumptions.
-4. The evidence for the older lists (Morning plan, practice, Leader dip, Jump fade) comes from tests before Phase 1.
+4. The Daily Book's evidence still comes from a test before Phase 1.
 5. Leads written before 2026-12-30 got their facts from the database afterwards, as known that evening.
 6. A strategy that names more than five stocks has its five most traded written down. The page says how many it named.
 7. Splits in the live data are still not repaired. That needs a backup and the user's approval.

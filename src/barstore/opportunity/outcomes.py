@@ -1,5 +1,5 @@
 """What happened after each stock and day. Decided at the close of day t, bought at the next open, held 1 to 252 sessions: the first session is t + 1, so `ret_1` runs from its open to its close.
-The rule is the engine's (lab/engine.py; tests compare the two): no open, no trade; no price on the last day, sold at the next open; gone for good, the last price.
+The rule is the engine's (lab/engine.py; tests compare the two): no open, no trade; no price on the last day, sold at the next open; left the exchange, the last price; a record that just stops, no outcome.
 
 Per horizon h      ret_h return · mfe_h, mae_h best and worst price on the way · vol_h daily swings · path_h net move against all moves (1 straight up, -1 straight down) ·
                    above_h share of closes over the entry price · mkt_h, avg_h, sec_h, ind_h return minus SPY, the average eligible stock, the other stocks of its sector and industry · state_h
@@ -12,9 +12,10 @@ import numpy as np
 HORIZONS = (1, 3, 5, 10, 21, 42, 63, 126, 252)
 UP, DOWN = (5, 10, 20, 30, 50, 100), (5, 10, 20, 30, 50)
 GONE = 10                                              # as in the engine
-OK, PENDING, DOUBT, GAP, HALT, ENDED, NO_OPEN = range(7)
+OK, PENDING, DOUBT, GAP, HALT, ENDED, NO_OPEN, LOST = range(8)
 STATES = {OK: "clean", PENDING: "not over yet", DOUBT: "crosses a doubtful price record", GAP: "no price on the last day and no proof of a halt", HALT: "halted on the last day, sold at the next open",
-          ENDED: "the company stopped trading before the end, last price used", NO_OPEN: "no open the next day: not tradable"}
+          ENDED: "the company left the exchange before the end, last price used", NO_OPEN: "no open the next day: not tradable",
+          LOST: "our prices stop and nothing proves that the company left: unresolved"}
 USABLE = (OK, HALT, ENDED)                             # the states an average may use
 
 
@@ -27,9 +28,9 @@ def next_open(o: np.ndarray) -> np.ndarray:
     return out
 
 
-def follow(w: dict, t: np.ndarray, j: np.ndarray, spy: dict, doubt: np.ndarray | None = None, unproven: np.ndarray | None = None, horizons=HORIZONS) -> dict[str, np.ndarray]:
+def follow(w: dict, t: np.ndarray, j: np.ndarray, spy: dict, doubt: np.ndarray | None = None, unproven: np.ndarray | None = None, horizons=HORIZONS, lost: np.ndarray | None = None) -> dict[str, np.ndarray]:
     """w: open, high, low, close, dates x stocks, NaN where not traded; later: next_open(open); spy: open, close.  doubt: dates x stocks, a price record that cannot be trusted on that day.
-    unproven: no price that day and nothing proves a halt."""
+    unproven: no price that day and nothing proves a halt. lost: per stock, True where its record stops and nothing proves that the company left (lab/endings.py): no outcome, rather than the last price."""
     O, H, L, C, later = (w[k] for k in ("open", "high", "low", "close", "later"))
     T, n, deep = len(C), len(t), max(horizons)
     e = np.full(n, np.nan)
@@ -76,12 +77,12 @@ def follow(w: dict, t: np.ndarray, j: np.ndarray, spy: dict, doubt: np.ndarray |
         best[sold], worst[sold] = np.fmax(best, px)[sold], np.fmin(worst, px)[sold]
         state[sold] = np.where(unproven[i, j], GAP, HALT)[sold]
         gone = dark & ~sold & (T - 1 - last_at >= GONE)
-        state[gone] = ENDED
+        state[gone] = ENDED if lost is None else np.where(lost[j], LOST, ENDED)[gone]
         state[(buys & ~there) | (dark & ~sold & ~gone) | ~in_time] = PENDING
         crossed = past[np.minimum(at + 1, T), j] - past[np.minimum(t + 2, T), j]            # after the entry day: a wrong step between two prices matters only if the trade spans it
         state[np.isin(state, USABLE) & (crossed > 0)] = DOUBT
         state[in_time & ~buys] = NO_OPEN
-        fine = ~np.isin(state, (PENDING, NO_OPEN))
+        fine = ~np.isin(state, (PENDING, NO_OPEN, LOST))
         f = lambda x: np.where(fine, x, np.nan).astype(np.float32)
         s0 = np.where(in_time, so[np.minimum(t + 1, T - 1)], np.nan)
         with np.errstate(all="ignore"):
