@@ -68,3 +68,17 @@ Status: HAVE = computed today, TEST = data on disk, COLLECT = needs history.
 ## Open questions
 - Which holding period to build first?
 - Is the page and its place right?
+
+## The wave (user, evening of 2026-12-30)
+"What is that wave that is driving the market at any given time": every month or two some stocks return 20-30%; spot them early and ride. Exploratory look, not a pre-registered test:
+stocks at $5+ and $20M+ a day, today's industry labels, industries of 5+, 149 months since 2014, three starting days, in at the next close. Code in `docs/research/code/`.
+
+- 4-5% of stocks gain 20%+ in a month, a median of 42 names. The five busiest industries hold 48% of them, against 32% when industry labels are shuffled: waves are real.
+- Heat alone does not carry on. Stocks in the five hottest industries (5, 10 or 21 days, 70%+ of members ahead of SPY) then trail the average stock by 0.1-0.3% a month (t -0.3 to -0.8).
+  Their chance of +20% rises to 5.3-5.5% from 4.3%, and -15% is likelier still (about 8%). Only 9% of hot industries are among the five hottest a month later.
+- The reason matters more. Stocks that beat and jumped 5%+ in an industry where 15%+ of members (two or more) did so in 15 sessions: +0.68% a month against the average stock (t 1.7), better in both halves.
+  The same strong report without company: -0.18%. In such industries, the top fifth by 6-month return: +1.9% over 63 days. Leads worth a proper test, not results: about 25 sets were looked at.
+- Mirror shorts (industries with grouped misses): the stocks trailed by 0.4% a month (t -0.6).
+- Now (2026-12-30): 74 of 1,775 are up 20%+ in a month, 22 of them Software - Infrastructure (security, AI software). Also strong: power producers, computer hardware, advertising technology.
+  Weakest: homebuilders, specialty retail, recreational vehicles, footwear, regional banks.
+- Idea to discuss: a "current wave" view naming the leading and the breaking groups, how broad and how old each is, the reason, and the stocks in it.
