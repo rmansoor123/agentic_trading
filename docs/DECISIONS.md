@@ -1925,6 +1925,12 @@ Report: `docs/PHASE_2_REPORT.md`.
 - **Journal:** rows are only added. "My Ideas" is left out, as the user asked before.
 - **Statements in another currency** are never set against a dollar price (`detectors.Data.of_value`).
 
+## 2026-12-31 — Phase 3: ranked opportunities shown as research candidates, not as trades
+
+**Evidence.** 48 setups after costs: none ahead of the average stock in both periods, 36 behind in both. The rank did not sort in 2021 to 2026. The ignition score did (62% to 75% of pairs), without a profit. Details: `docs/PHASE_3_REPORT.md`.
+**Verdict.** The stages and the ignition score describe; nothing here is a proven trade.
+**Change.** Setups behind in both periods are journaled and not shown. The rest carry "not proven". Equal weights in the rank, because no fitted weight would have held. The Daily Book's record now says it does not survive our assumed costs.
+
 ## 2026-12-31 — Phase 2 corrected after the user's review
 Report: `docs/PHASE_2_REPORT.md`.
 - **A record that stops proves nothing.** `lab/endings.py` gives each one a kind; only confirmed or vendor-listed endings close a trade at the last price. The rest have no outcome.

@@ -13,7 +13,7 @@ The user's table is in [research/2026-12-31-user-phase-2-review.md](research/202
 | 3. Later data in the journal | The evening table had no end date, and older evenings came from the rebuilt database. | Every table is cut off at the evening, and rows of another day stop the run. A lead written after its open is refused. Checked on the leads of four evenings: 1,458 of 1,460 facts were already right; the other two belong to one stock filed twice. |
 | 4. Only chosen leads kept | True. | `data/opportunity/considered.parquet` keeps everybody the lists and strategies looked at, with the reason when not taken. Rows are only added. The page compares both groups. On past data, keeping the five most traded was right for buys (+0.4 points, 0.1 to 0.6) and made no difference for shorts. |
 | 5. Missing facts on old companies | True. | Earnings linked to 1,013 more companies that no longer trade, without new data calls. What is known is shown year by year under "Data limits". Still open: industries and statements for about 1,440 companies (about 14,400 calls). |
-| 6. Results older than the corrections | True for the lists from before Phase 1. | The 40 rules and five older lists are measured again, see below. The Daily Book is not yet, and says so. |
+| 6. Results older than the corrections | True for the lists from before Phase 1. | The 40 rules and five older lists are measured again, see below. The Daily Book followed the same night, see `docs/PHASE_3_REPORT.md`, finding 7. |
 | 7. One definition of a big move | True: 30% in 63 sessions. | Five horizons, two kinds of size, and "will it move" apart from "which way" (`opportunity/waves.py`). |
 
 ### Two more errors found on the way
@@ -85,7 +85,7 @@ All 40 rules were run again: **no grade changed**. 36 buy went from 0.25 to 0.35
 1. For dead companies the industry is known for 73% of stock-days, earnings for 64%, short interest for 41%. Insiders and news are missing for all, so those three features are shown but never used in a test.
 2. 2021 to 2026 has now been looked at. Another profile checked on it would prove less.
 3. Industries are today's. Whether a share could be borrowed is unknown. Costs are assumptions.
-4. The Daily Book's evidence still comes from a test before Phase 1.
+4. The Daily Book was measured again on 2026-12-31: positive before costs in both periods, not after them (`docs/PHASE_3_REPORT.md`).
 5. Leads written before 2026-12-30 got their facts from the database afterwards, as known that evening.
 6. A strategy that names more than five stocks has its five most traded written down. The page says how many it named.
 7. Splits in the live data are still not repaired. That needs a backup and the user's approval.

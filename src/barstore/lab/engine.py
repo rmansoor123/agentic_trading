@@ -41,10 +41,11 @@ def costs(dollars: np.ndarray) -> np.ndarray:
     return out
 
 
-def simulate(w: dict, signal: np.ndarray, side: int, entry: str = "open", out: Exit = Exit(), cost: float | np.ndarray = COST, wait: int = 3, rank: np.ndarray | None = None, borrow: float = 0.0) -> pd.DataFrame:
+def simulate(w: dict, signal: np.ndarray, side: int, entry: str = "open", out: Exit = Exit(), cost: float | np.ndarray = COST, wait: int = 3, rank: np.ndarray | None = None, borrow: float = 0.0,
+             level: np.ndarray | None = None) -> pd.DataFrame:
     """One row a trade. `cost`: one way, one number or dates x stocks (read at the signal). `borrow`: a year, paid by shorts for the sessions held. `w`: open, high, low, close, atr.
     entry: "open" or "close" of the next session; "break": the signal day's high (low for shorts) is passed within `wait` sessions; "limit": price comes back half an average range within
-    `wait` sessions. A stock already held is not bought again, unless it was sold at that same open, as in a monthly renewal.
+    `wait` sessions. `level` (dates x stocks) replaces the signal day's high or low as the price a "break" waits for. A stock already held is not bought again, unless it was sold at that same open, as in a monthly renewal.
 
     No price, no trade: a stock that is halted when it should be sold is sold at its next open ("late"). If it never trades again it is closed at its last price ("stopped trading"), which the
     test data has already lowered for companies that failed. The end of the data: a trade that has not ended is kept with how = "open", valued at its last close. `full` says whether the whole
@@ -61,7 +62,7 @@ def simulate(w: dict, signal: np.ndarray, side: int, entry: str = "open", out: E
     if entry in ("open", "close"):
         e = (O if entry == "open" else C)[t + 1, j].copy()
     else:
-        level = (H if side > 0 else L)[t, j] if entry == "break" else C[t, j] - side * 0.5 * A[t, j]
+        level = (np.asarray(level, float) if level is not None else H if side > 0 else L)[t, j] if entry == "break" else C[t, j] - side * 0.5 * A[t, j]
         for d in range(1, wait + 1):
             i, there = np.minimum(t + d, T - 1), t + d < T
             o, h, l = O[i, j], H[i, j], L[i, j]

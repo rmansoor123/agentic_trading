@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Opportunities } from '../components/Opportunities'
 import { Link } from 'react-router-dom'
 import {
   api, type LabUniverse, type PlaybookBucket, type PlaybookLead, type Tier, type TrackRow, type TrackTable,
@@ -10,7 +11,7 @@ import DailyBook from '../components/DailyBook'
 import Briefing from '../components/Briefing'
 
 type Side = 'long' | 'short'
-type View = 'briefing' | 'ideas' | 'book'
+type View = 'ranked' | 'briefing' | 'ideas' | 'book'
 
 const UNIVERSES: { id: LabUniverse; label: string }[] = [
   { id: 'all', label: 'All stocks' },
@@ -231,7 +232,7 @@ function TrackCard({ title, data }: { title: string; data: TrackTable }) {
 }
 
 export default function Horizons() {
-  const [view, setView] = useState<View>('ideas')
+  const [view, setView] = useState<View>('ranked')
   const [side, setSide] = useState<Side>('long')
   const [universe, setUniverse] = useState<LabUniverse>('all')
   const [picked, setPicked] = useState<number | null>(null)
@@ -262,7 +263,7 @@ export default function Horizons() {
       />
 
       <div className="mb-4 flex gap-1 border-b border-gray-200">
-        {([['briefing', 'Pre-market'], ['ideas', 'Ideas by style'], ['book', 'Daily Book']] as [View, string][]).map(([v, label]) => (
+        {([['ranked', 'Ranked opportunities'], ['ideas', 'Ideas by style'], ['briefing', 'Pre-market'], ['book', 'Daily Book']] as [View, string][]).map(([v, label]) => (
           <button
             key={v}
             onClick={() => setView(v)}
@@ -276,7 +277,7 @@ export default function Horizons() {
         ))}
       </div>
 
-      {view === 'briefing' ? <Briefing /> : view === 'book' ? <DailyBook /> : (<>
+      {view === 'ranked' ? <Opportunities /> : view === 'briefing' ? <Briefing /> : view === 'book' ? <DailyBook /> : (<>
       <TrackRecord />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">

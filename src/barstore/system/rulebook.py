@@ -68,8 +68,8 @@ BOOK_RULE = {
     "idea": "Rank every stock on 11 signals, buy the best 100 and short the worst 100, and rebuild the list every day.",
     "rules": ["Score each signal from 0 (worst) to 100 (best) against all other stocks", "Average the signals inside each group, then average the groups", "Buy the highest and short the lowest, balanced across sectors",
               "Decide again every evening: a stock that drops off the list is closed"],
-    "record": "Older test, 2022 to 2026, only with companies that still trade: about +38% a year, 78% of months up.",
-    "warning": "Not proven. In its first version the shorts lost 5% to 8% a year from 2014 to 2021, and this version was partly chosen on the years it was judged on. It was tested as 200 stocks together, so one pick alone says little.",
+    "record": "Replayed with companies now gone, before costs: +21% a year from 2014 to 2021 and +37% from 2022 to 2026, with 66% and 70% of months up.",
+    "warning": "Not proven. It replaces about half its stocks every day, and at our assumed costs that takes more than it makes. The shorts lost 5% a year from 2014 to 2021, and it was partly chosen on the years it was judged on. It was tested as 200 stocks together, so one pick alone says little.",
 }
 
 SECTOR_RULE = {

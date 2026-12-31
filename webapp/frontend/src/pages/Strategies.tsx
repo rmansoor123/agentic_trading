@@ -1,4 +1,6 @@
 import { api } from '../lib/api'
+import { useState } from 'react'
+import { OpportunityLab } from '../components/OpportunityLab'
 import { useAsync } from '../lib/useAsync'
 import { Card, PageHeader, Spinner, ErrorBanner, Badge } from '../components/ui'
 
@@ -35,11 +37,17 @@ function CriteriaPanel() {
 
 export default function Strategies() {
   const strategies = useAsync(() => api.strategies(), [])
+  const [view, setView] = useState<'lab' | 'baseline'>('lab')
 
   return (
     <div>
-      <PageHeader title="Strategies" subtitle="Registered baseline strategies and their tunable parameters" />
-
+      <PageHeader title="Strategies and lab" subtitle="Try mixes of setups, filters, scores and exits on past trades, or look up the baseline strategies" />
+      <div className="mb-4 flex gap-1 border-b border-gray-200">
+        {([['lab', 'Lab'], ['baseline', 'Baseline strategies']] as const).map(([v, label]) => (
+          <button key={v} onClick={() => setView(v)} aria-pressed={v === view} className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition ${v === view ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{label}</button>
+        ))}
+      </div>
+      {view === 'lab' ? <OpportunityLab /> : <>
       <CriteriaPanel />
 
       {strategies.loading && <Spinner />}
@@ -74,6 +82,7 @@ export default function Strategies() {
         Strategies plug into the engine via a registry — adding one never edits the runner (REQ-2.2).
         The “Today” page combines all three into a weighted ensemble.
       </p>
+      </>}
     </div>
   )
 }

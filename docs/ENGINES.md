@@ -12,6 +12,7 @@ The rule: bought at the open of the next market session. Each day the open comes
 | `system/measure.py` `trades`, `record` | nothing on screen | kept only to repeat the first runs |
 | `opportunity/outcomes.py` `follow` | the opportunity database | its own fast loop over 4.9 million stock-days; equal to `simulate` and `forward_returns` (tested) |
 | `opportunity/journal.py` `results` | Lead journal | lists: `plan.trades`; strategies: the trades of `measure.traded` |
+| `intel/study.py` `trades`, `intel/forward.py` `results` | Ranked opportunities: study, lab and forward journal | call `simulate`, with a given entry level for orders at a breakout |
 | `plan.py` `trades` | Morning plan, sector and jump leads | calls `follow` |
 | `practice.py` `trades`, `stopped_return` | Practice shorts, stop study | calls `follow`, `walk` |
 | `practice_plans.py` `trades` | Practice dips and pairs | calls `follow` for each leg |

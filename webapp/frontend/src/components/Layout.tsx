@@ -40,7 +40,7 @@ const NAV: { title: string; items: Item[]; note?: string }[] = [
   ] },
   { title: 'Testing and records', items: [
     { to: '/library', label: 'Strategy library', icon: '❏' },
-    { to: '/strategies', label: 'Strategies', icon: '⚙' },
+    { to: '/strategies', label: 'Strategies and lab', icon: '⚙' },
     { to: '/backtest', label: 'Backtest', icon: '◔' },
     { to: '/scorecard', label: 'Scorecard', icon: '▤' },
     { to: '/paper', label: 'Paper', icon: '✎' },

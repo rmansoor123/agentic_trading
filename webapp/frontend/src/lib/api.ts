@@ -975,6 +975,33 @@ export interface IdeaScorecard {
   checkpoints: number[]; buckets: string[]; first_only: boolean; ideas: number; rows: IdeaScoreRow[]
 }
 
+export interface Sure { mean: number; low: number; high: number; p: number }
+export type WaveCategory = 'micro' | 'short' | 'medium' | 'long'
+export type SetupKind = 'before' | 'breakout' | 'trend' | 'failed' | 'ending' | 'resume'
+export type ScoreName = 'potential' | 'direction' | 'readiness' | 'alignment' | 'risk'
+export interface NamedBy { n: number; side: 'buy' | 'short'; name: string; grade: string; new: boolean }
+export interface IntelPlan { trigger: 'break' | 'open'; entry: number; valid: number; stop: number; risk: number; cost: number; hold: number; targets: { times: number; price: number }[]; usual_move: number; main: 'stop' | 'time'; needed: number | null
+  past?: { win: number; gain: number; loss: number; net: number; trades: number; ratio: number | null } }
+export interface Opportunity { ticker: string; name: string | null; industry: string | null; category: WaveCategory; kind: SetupKind; side: 'buy' | 'short'; grade: string; potential: number; direction: number; readiness: number; alignment: number; risk: number; rank: number
+  place: number; of: number; signs: string[]; agree: NamedBy[]; differ: NamedBy[]; close: number; dollars: number; persona: string; plan: IntelPlan; for: string[]; against: string[]; catalysts: { kind: string; at: string | null; seen?: string; text: string; link?: string; source?: string }[] }
+export interface Forming { ticker: string; name: string | null; industry: string | null; category: WaveCategory; side: 'buy' | 'short'; tenth: number; chance: number; usual: number; days: number; level: number; close: number; signs: string[]; report?: string | null }
+export interface GroupState { name: string; state: string; ahead_21: number; ahead_63: number; above: number; was: number; n: number }
+interface SetupPeriod { trades: number; net: number; win: number; gain: number; loss: number; ex: Sure | null }
+export interface SetupRecord { category: WaveCategory; kind: SetupKind; side: 1 | -1; hold: number; grade: string; exits: Record<'time' | 'stop' | 'two' | 'three', { learn: SetupPeriod; check: SetupPeriod; all: SetupPeriod } | null> }
+export interface IgnitionRecord { tenths: number[]; tenths_check: number[]; base: number; base_check: number; order: Sure; order_calm: Sure; ex: { learn: Sure | null; check: Sure | null }; rows: number }
+interface JournalSide { trades: number; net: number; ex: number; win: number; fall: number }
+export interface IntelResponse { available: boolean; as_of: string; trade_date: string; updated: string; looked: number; rows: Opportunity[]; forming: Forming[]; sectors: GroupState[]; industries: GroupState[]; left: { why: string; n: number }[]
+  market: { state: string; since: string; sessions: number; figures: Record<string, number>; month_ago: Record<string, number>; past: { state: string; days: number; mkt_21: Sure | null; mkt_63: Sure | null; ret_21: Sure | null; ret_63: Sure | null; usual: Record<string, number> } | null }
+  strategies: { agree: { ticker: string; name: string | null; buy: string[]; short: string[] }[]; differ: { ticker: string; name: string | null; buy: string[]; short: string[] }[]; redundant: Overlap[]; conflicts: Overlap[] }
+  journal: { rows: number; evenings: number; since: string | null; named: number; running: number; over: number; needed: number; groups: { side: string; shown: JournalSide | null; left: JournalSide | null }[]; order?: Record<string, number> }
+  study: { setups: SetupRecord[]; ranking: Record<'buy' | 'short', Record<string, { learn: Sure | null; check: Sure | null }>>; ignition: Record<WaveCategory, { up: IgnitionRecord; dn: IgnitionRecord }>; groups: { kind: string; h: number; state: string; rows: number; learn: Sure | null; check: Sure | null }[] } }
+export interface Overlap { a: [number, string]; b: [number, string]; share: number; both: number; a_name?: string | null; b_name?: string | null }
+export interface LabSpec { category: WaveCategory; kinds: SetupKind[]; side: 'buy' | 'short' | 'both'; exit: 'time' | 'stop' | 'two' | 'three'; weights: Record<ScoreName, number>; least: number; most_risk: number; markets: string[]; agree: number; clean: boolean; top: number }
+export interface LabMeasure { trades: number; net?: number; win?: number; gain?: number; loss?: number; ex?: Sure | null; luck?: number | null; fall?: number; sorting?: Sure | null; years?: { y: string; ex: number; net: number; n: number }[] }
+export interface LabResult { spec: LabSpec; runs: number; hold: number; learn: LabMeasure; check?: LabMeasure }
+interface LabBrief { trades: number; net: number | null; ex: number | null }
+export interface LabOptions { available: boolean; kinds: Record<SetupKind, string>; holds: Record<WaveCategory, number>; markets: string[]; default: LabSpec; runs: { at: string; spec: LabSpec; checked: boolean; learn: LabBrief; check: LabBrief | null }[] }
+
 export const api = {
   sectors: () => get<string[]>('/sectors'),
   criteria: () => get<Criteria>('/criteria'),
@@ -1010,6 +1037,9 @@ export const api = {
   plan: () => get<MorningPlan>('/plan'),
   system: () => get<SystemResponse>('/system'),
   journal: () => get<JournalResponse>('/journal'),
+  intel: () => get<IntelResponse>('/intel'),
+  labOptions: () => get<LabOptions>('/lab/opportunities'),
+  labRun: (spec: LabSpec, check: boolean) => post<LabResult>('/lab/opportunities', { spec, check }),
   bigMoves: (year?: number) => get<BigMovesResponse>(`/big-moves${year ? `?year=${year}` : ''}`),
   stockDay: (t: string, day: string) => get<StockDay>(`/stock-day?ticker=${encodeURIComponent(t)}&day=${encodeURIComponent(day)}`),
   waves: () => get<WavesResponse>('/waves'),

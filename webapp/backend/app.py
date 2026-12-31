@@ -9,6 +9,7 @@ import asyncio
 import json
 import math
 import os
+import pathlib
 import threading
 from typing import Literal
 
@@ -301,6 +302,8 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
             d = json.load(f)
         return {"available": True, "updated": d["updated"], "as_of": d["as_of"], "today": d.get("today"), **practice_plans.view(d["trades"])}
 
+    lab_lock = threading.Lock()
+
     @app.post("/api/practice/borrow")
     def practice_borrow(as_of: str = Body(...), ticker: str = Body(...), can_short: bool | None = Body(None)):
         """The user's own note: could their broker short this name? null clears it."""
@@ -438,6 +441,39 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         except (OSError, ValueError):
             return {"available": False}
         return {"available": True, **d, "odds": opportunity.shipped("odds.json")}
+
+    @app.get("/api/intel")
+    def intelligence():
+        """Phase 3 (scripts/precompute_intel.py): the evening's opportunities, and what the study found about setups, ranking and the chance of a breakout."""
+        from barstore.intel import tonight
+        try:
+            with open(os.path.join(data_dir, "opportunity", "intel.json")) as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            return {"available": False}
+        r = tonight.shipped("results.json")
+        r["setups"] = [{k: v for k, v in x.items() if k != "ranking"} for x in r.get("setups", [])]
+        return {"available": True, **d, "study": r}
+
+    @app.get("/api/lab/opportunities")
+    def lab_opportunities():
+        """What the opportunity lab can do and the experiments run so far."""
+        from barstore.intel import lab, market, setups
+        folder = pathlib.Path(data_dir) / "opportunity" / "lab"
+        return {"available": (folder / "medium.parquet").exists(), "kinds": {k: v[0] for k, v in setups.TYPES.items()}, "holds": setups.HOLD, "markets": list(market.STATES), "default": lab.DEFAULT, "runs": lab.latest(folder / "runs.jsonl")[:50]}
+
+    @app.post("/api/lab/opportunities")
+    def lab_run(spec: dict = Body(...), check: bool = Body(False)):
+        """One experiment on past trades. `check` opens the years 2021 to 2026."""
+        from barstore.intel import lab
+        folder = pathlib.Path(data_dir) / "opportunity" / "lab"
+        if not (folder / "medium.parquet").exists():
+            raise HTTPException(404, "The past trades are not built yet")
+        try:
+            with lab_lock:
+                return lab.run(folder, spec, check)
+        except (ValueError, TypeError, AttributeError) as e:
+            raise HTTPException(400, str(e))
 
     @app.get("/api/big-moves")
     def big_moves(year: int | None = None):
