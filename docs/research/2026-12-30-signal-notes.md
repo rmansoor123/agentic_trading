@@ -82,3 +82,13 @@ stocks at $5+ and $20M+ a day, today's industry labels, industries of 5+, 149 mo
 - Now (2026-12-30): 74 of 1,775 are up 20%+ in a month, 22 of them Software - Infrastructure (security, AI software). Also strong: power producers, computer hardware, advertising technology.
   Weakest: homebuilders, specialty retail, recreational vehicles, footwear, regional banks.
 - Idea to discuss: a "current wave" view naming the leading and the breaking groups, how broad and how old each is, the reason, and the stocks in it.
+
+## Defining a wave (user: "a wave may also be a stock up 10%, you have to help define these things")
+- **Stock on the move:** its return less SPY's over 10, 21 or 63 days is at least its own normal move for that many days (daily swings of the 126 days before x square root of days).
+  A normal month against SPY: 11% for the middle stock, 6% regional banks, 7% electric utilities, 16% security/infrastructure software, 23% computer hardware.
+- **Wave:** at least a third of an industry's stocks (three or more) on the move the same way, and twice as many as the other way.
+- **Age:** starting = 10-day wave without a 63-day one; running = 21 and 63 days; tiring = 63 but no longer 21.
+- Tested the same way (`wave_define.py`): about 10 groups up and 10 down on a usual day. No age predicts the next month (every |t| 1.3 or less). So the definition says where to look; the reason and the
+  company's numbers must say what to trade.
+- 2026-12-30: one 21-day wave up, infrastructure software (39% of 67 stocks, middle stock +9.9%). Down: homebuilders, specialty retail, recreational vehicles, footwear, regional banks (85% of 81).
+- User's goal, again: trades that lead to returns; they want a path from me, not options.
