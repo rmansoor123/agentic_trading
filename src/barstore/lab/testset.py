@@ -43,9 +43,12 @@ def clean_dead(d: pd.DataFrame, listed: pd.DataFrame, live: pd.DataFrame) -> tup
     p = d[["open", "high", "low", "close", "adjusted_close"]]
     d = d[(p > 0).all(axis=1) & (p < 999_999).all(axis=1) & (d["high"] >= d["low"])]
     d = d.sort_values(["ticker", "date"]).drop_duplicates(["ticker", "date"])
-    look = d[(d["volume"] > 0) & (d["close"] >= 5)].groupby("ticker").tail(60).merge(live, on="date", suffixes=("", "_live"))
-    same = look[(look["close"] - look["close_live"]).abs() < 0.005]
-    n, days = same.groupby(["ticker", "ticker_live"]).size(), d[(d["volume"] > 0) & (d["close"] >= 5)].groupby("ticker").tail(60).groupby("ticker").size()
+    look = d[(d["volume"] > 0) & (d["close"] >= 5)].groupby("ticker").tail(60)
+    cents = lambda x: (x["close"] * 100).round().astype("int64")
+    here = look[["ticker", "date"]].assign(cents=cents(look))
+    there = live[live["date"].isin(set(here["date"]))]
+    same = here.merge(there[["ticker", "date"]].assign(cents=cents(there)), on=["date", "cents"], suffixes=("", "_live"))
+    n, days = same.groupby(["ticker", "ticker_live"]).size(), look.groupby("ticker").size()
     twins = sorted({t for (t, _), k in n.items() if k >= 20 and k >= 0.8 * days[t]})
     return d[~d["ticker"].isin(twins)], twins
 
@@ -62,3 +65,29 @@ def last_payment(d: pd.DataFrame, sessions: list[str]) -> pd.DataFrame:
     for k in ("open", "high", "low", "close", "adjusted_close"):
         z[k] = z[k] * AFTER
     return pd.concat([d, z]).sort_values(["ticker", "date"], kind="stable")
+
+
+UP, DOWN, BACK, SESSIONS = 2.5, 0.2, 1.4, 10     # a day's jump or fall that needs explaining; how near the old price counts as back; within how many sessions
+
+
+def two_companies(d: pd.DataFrame) -> tuple[list[str], dict[str, str]]:
+    """Symbols whose record mixes two companies' prices or two share counts. (to leave out: the price jumps and is back within two weeks;
+    to start later: it jumps once and stays, so what came before is another record. {symbol: first believable day}).
+    A real crash is kept: it ends under $5 or stays under the old price without a return. d: ticker, date, close, adjusted_close, sorted."""
+    out, start = [], {}
+    c = d["adjusted_close"].to_numpy(float)
+    move = c / d.groupby("ticker")["adjusted_close"].shift(1).to_numpy(float)
+    odd = (move >= UP) | (move <= DOWN)
+    where = d.groupby("ticker").indices
+    for t in d.loc[odd, "ticker"].unique():
+        i = where[t]
+        p, raw, k = c[i], d["close"].to_numpy(float)[i], np.flatnonzero(odd[i])
+        k = k[(raw[k] >= 1) | (raw[k - 1] >= 1)]                       # pennies do this for real
+        for x in k:
+            later = p[x + 1: x + 1 + SESSIONS] / p[x - 1]
+            if ((later > 1 / BACK) & (later < BACK)).any():
+                out.append(t)
+                break
+            if p[x] > p[x - 1] or raw[x] >= 5:
+                start[t] = str(d["date"].iloc[i[x]])
+    return out, {t: s for t, s in start.items() if t not in out}

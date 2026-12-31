@@ -48,3 +48,11 @@ def test_holders_of_a_failed_company_lose_more_and_of_a_bought_one_do_not():
     s = pd.bdate_range("2020-01-01", periods=40).strftime("%Y-%m-%d").tolist(); g = T.last_payment(d, s)
     assert len(g[g["ticker"] == "SOLD~"]) == 21
     f = g[g["ticker"] == "FAIL~"]; assert len(f) == 22 and f["close"].iloc[-1] == 21 and f["date"].iloc[-1] == s[21]
+
+
+def test_records_that_mix_two_companies_are_found_and_real_crashes_kept():
+    a = np.full(40, 30.0); flip = a.copy(); flip[20:23] = 180
+    moved, crash, squeeze = a.copy(), a.copy(), a.copy(); moved[20:] = 200; crash[20:] = 1.5; squeeze[20:] = 66
+    d = pd.concat([bars(t, x, x) for t, x in (("CRASH~", crash), ("FLIP~", flip), ("MOVED~", moved), ("SQUEEZE~", squeeze))], ignore_index=True)
+    out, start = T.two_companies(d)
+    assert out == ["FLIP~"] and start == {"MOVED~": d["date"].iloc[20]}

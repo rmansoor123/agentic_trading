@@ -14,14 +14,14 @@ if mode == "run":
         z = Y.trades(D.ruler(s), s); r = Y.record(z, s.hold); q = z[z.counted & z.ticker.str.endswith("~")]; n, side = key(s); rows.append({"n": n, "side": side, "name": s.name, **(r or {"trades": int(z.counted.sum())}), "dead_trades": len(q), "dead_avg": q.r.mean() * 100})
     pd.DataFrame(rows).to_parquet(f"{out}/p1_{sys.argv[2]}_{'_'.join(sys.argv[4:]) or 'all'}.parquet"); print(sys.argv[2], len(D.cols), "stocks", int(dead.sum()), "dead", round(time.time() - t0), "s")
 elif mode == "traded":
-    D = X.Data("data/testset"); W = {"open": D.o.to_numpy(), "high": D.h.to_numpy(), "low": D.l.to_numpy(), "close": D.c.where(D.o.notna()).to_numpy(), "atr": D.o.to_numpy() * np.nan}; ok, fee = D.ok.to_numpy(), E.costs(D.dv.to_numpy()); jumps = np.cumsum((D.c.pct_change(fill_method=None).abs() >= 1.5).to_numpy(), 0); rows = []
+    D = X.Data("data/testset"); W = {"open": D.o.to_numpy(), "high": D.h.to_numpy(), "low": D.l.to_numpy(), "close": D.c.where(D.o.notna()).to_numpy(), "atr": D.o.to_numpy() * np.nan}; ok, fee = D.ok.to_numpy().copy(), E.costs(D.dv.to_numpy()); ok[:, [D.pos[t] for t in ("CSAN", "AGNT") if t in D.pos]] = False; rows = []       # two living stocks with a wrong split; every other jump is real and counts, against shorts too
     turn = np.full(D.T, -1); m = np.nonzero(D.mend)[0]; turn[m[:-1]] = m[1:] + 1
     for s in X.signals(D, sys.argv[3:]):
         if s.world: continue
-        sig = np.asarray(s.sig).copy(); sig[: np.searchsorted(D.I, Y.FIRST)] = False; assert s.goal is None
+        sig = np.asarray(s.sig) & ok; sig[: np.searchsorted(D.I, Y.FIRST)] = False; assert s.goal is None
         monthly = s.hold > Y.RENEW and D.mend[np.unique(np.nonzero(sig)[0])].all(); renew = monthly and s.hold == 21      # one-month lists are renewed at the open after the next month end
         z = E.simulate(W, sig, s.side, out=E.Exit(days=25 if renew else s.hold, stop_at=None if s.stop is None else np.asarray(s.stop, float), target=s.target, rotate=turn if renew else None), cost=fee, borrow=E.BORROW)
-        z = z[jumps[z.leave, z.j] == jumps[z.enter - 1, z.j]].reset_index(drop=True); z["d"] = D.I[z.t]; av = E.against_average(z, W, ok, s.side); z["ex"] = z.net - av; hold = (z.leave - z.enter).mean(); t, need = E.steadiness(z.ex, z.d, s.hold); w = z.net > 0; n, side = key(s); a, b = z.ex[z.d < Y.CUT], z.ex[z.d >= Y.CUT]
+        z["d"] = D.I[z.t]; av = E.against_average(z, W, ok, s.side); z["ex"] = z.net - av; hold = (z.leave - z.enter).mean(); t, need = E.steadiness(z.ex, z.d, s.hold); w = z.net > 0; n, side = key(s); a, b = z.ex[z.d < Y.CUT], z.ex[z.d >= Y.CUT]
         by = z.groupby("t").net.transform("size"); rows.append({"n": n, "side": side, "name": s.name, "trades": len(z), "gross": z.gross.mean() * 100, "cost": z.cost.mean() * 100, "net": z.net.mean() * 100, "win": w.mean() * 100, "gain": z.net[w].mean() * 100, "loss": z.net[~w].mean() * 100, "ex_net": z.ex.mean() * 100, "early": a.mean() * 100, "late": b.mean() * 100, "t": t, "need": need * 100, "worst": z.net.min() * 100, "days": hold, "stage": E.stage(a.mean(), b.mean(), t, need)})
     pd.DataFrame(rows).to_parquet(f"{out}/p1_traded_{sys.argv[3]}.parquet"); print("traded", sys.argv[3], round(time.time() - t0), "s")
 else:

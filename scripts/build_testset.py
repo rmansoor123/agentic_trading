@@ -18,12 +18,15 @@ names = pd.read_parquet(live / "delisted/list.parquet")
 d = pd.concat([pd.read_parquet(f) for f in sorted((live / "delisted/parts").glob("*.parquet"))])
 d = d.rename(columns={"asked": "ticker"}).assign(ticker=lambda x: x["ticker"] + T.DEAD)
 big = (d["close"] * d["volume"]).gt(2e7).groupby(d["ticker"]).sum()                     # the tests only ever look at stocks trading $20M or more a day
-d = d[d["ticker"].isin(big.index[big >= 10])]
+d = d[d["ticker"].isin(big.index[big >= 10]) & ~d["ticker"].str.contains(r"-(?:WS|WT|UN|U|W|R|RI)[A-Z]?~$")]          # no warrants, units or rights
 b = pd.read_parquet(live / "bars.parquet", columns=["ticker", "date", "open", "high", "low", "close", "volume"])
 b["date"] = b["date"].astype(str).str[:10]
 common = pd.read_parquet(live / "securities.parquet")
 alive = b[b["ticker"].isin(common.loc[common["type"].eq("common"), "ticker"]) & (b["date"] >= "2000") & (b["close"] >= 5)][["ticker", "date", "close"]]
 d, twins = T.clean_dead(d, names, alive)
+mixed, start = T.two_companies(d.reset_index(drop=True))
+d = d[~d["ticker"].isin(mixed) & (d["date"] >= d["ticker"].map(start).fillna(""))]
+print(len(mixed), "dead symbols left out because their record mixes companies,", len(start), "start later:", mixed[:12], list(start.items())[:12])
 a = T.dead_actions(d)
 d = T.last_payment(d, sorted(b.loc[b["ticker"].eq("SPY"), "date"]))
 pd.concat([b, d[b.columns]]).to_parquet(out / "bars.parquet", index=False)
