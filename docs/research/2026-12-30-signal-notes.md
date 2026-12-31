@@ -92,3 +92,11 @@ stocks at $5+ and $20M+ a day, today's industry labels, industries of 5+, 149 mo
   company's numbers must say what to trade.
 - 2026-12-30: one 21-day wave up, infrastructure software (39% of 67 stocks, middle stock +9.9%). Down: homebuilders, specialty retail, recreational vehicles, footwear, regional banks (85% of 81).
 - User's goal, again: trades that lead to returns; they want a path from me, not options.
+
+## Trend grades (from the user's four rules, `docs/research/code/trend_grade.py`)
+- **Needed:** close above the 200-day average, and that average higher than 21 sessions ago. Then a point each: highs climbing (three 21-session blocks); lows climbing; ahead of SPY over both 6 and 12 months; a 52-week high in the
+  last 21 sessions. Strong 3-4, medium 2, weak 0-1. Downtrends are the mirror; the rest have no trend. Entry uses the shorter chart: 5-15% below the 20-day high and above the 50-day average.
+- 2026-12-30, 1,825 stocks at $5+ and $20M+ a day: up 249 strong, 147 medium, 332 weak; down 208 strong, 188 medium, 319 weak; 382 none. SPY closed 0.6% below its own 200-day average.
+- Since 2014 (exploratory): 78% of strong uptrends were still in an uptrend 63 sessions later, 65% of strong downtrends still down. Over those 63 sessions strong up +3.3% (level with SPY, 57% rose, average rise 13.7%, fall 10.5%);
+  strong down +1.3%, 2.1 points behind SPY (t against the average stock -1.6). With SPY under its 200-day average, strong up trailed the average stock by 1.3 points.
+- Use: the trend grade is the first filter, never the whole reason to trade. User is also getting strategies from another bot; turn each into exact rules and compare all on the same years.
