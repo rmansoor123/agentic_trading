@@ -6,7 +6,8 @@ from pathlib import Path
 
 from barstore.system import library
 
-STATUS = {"on_trial": "On trial, making leads", "passed": "Passed our tests", "next": "Being tested next", "to_test": "Can be tested", "no_edge": "No edge so far", "partial": "Promising, not proven", "missing": "Missing data"}
+STATUS = {"hypothesis": "Hypothesis", "research_candidate": "Research candidate", "conditional": "Conditional edge", "promising": "Promising", "under_validation": "Under validation", "historical": "Historically validated", "forward": "Forward validated",
+          "rejected": "Rejected in the tested version", "inconclusive": "Inconclusive", "suspended": "Suspended", "missing": "Missing data"}
 
 # key, name, holds for, what it trades on, data we have, data we lack
 PERSONAS = [
@@ -73,8 +74,8 @@ SECTOR_RULE = {
     "name": "Sector leaders", "side": "buy", "persona": "Momentum trader",
     "idea": "Find the industries that have led for six months, then the strongest stocks inside them.",
     "rules": ["Its industry is in the top fifth over six months", "It is in the top fifth of all stocks for how far it beat its own industry", "Chosen at the end of each month and held for 21 trading days", "Only while the S&P 500 is above its 200-day average"],
-    "record": "Since 2014: +2.3% a trade, 52% gained, by 14.5% on average; the rest lost 11.1%. It was 1.1 points ahead of the average stock. In 2003 to 2013: +1.3% a trade, 0.2 points ahead.",
-    "warning": "Not proven. The lead shrank in the earlier years, and the market rule was added after seeing the results. With the S&P above its average it was ahead in both spans (0.7 and 0.9 points); below it, far behind before 2014 and far ahead since.",
+    "record": "Since 2014, with the market rule: +1.2% a trade, 0.6 points ahead of the average stock. It was 1.7 ahead to 2020 and 0.2 behind since. Without the market rule: +2.0% a trade, 52% gained, 1.0 point ahead. In 2003 to 2013 (older measuring): +1.3% a trade, 0.2 points ahead.",
+    "warning": "Not proven. The market rule was added after seeing the results: it helped before 2014 and has cost points since, because the best trades came with the S&P below its average.",
 }
 
 JUMP_RULE = {
@@ -91,8 +92,8 @@ def payload() -> dict:
     s = library.strategies()
     for x in p:
         mine = [y for y in s if y["persona"] == x["key"]]
-        x["count"], x["live"] = len(mine), [y["name"] for y in mine if y["status"] == "on_trial"]
-        x["next"] = [y["name"] for y in mine if y["status"] == "next"]
+        x["count"], x["live"] = len(mine), [y["name"] for y in mine if y["status"] == "under_validation"]
+        x["next"] = [y["name"] for y in mine if y["status"] == "research_candidate"]
     return {"status": STATUS, "results": json.loads((Path(__file__).parent / "results.json").read_text()), "personas": p, "strategies": s, "signals": [dict(zip(("group", "name", "tells", "source", "state"), x)) for x in SIGNALS],
             "families": [f for f, _, _ in library.FAMILIES], "when": library.WHEN,
             "rules": {"dip": DIP_RULE, "book": BOOK_RULE, "sector": SECTOR_RULE, "jump": JUMP_RULE}}

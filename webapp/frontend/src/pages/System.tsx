@@ -6,6 +6,7 @@ import { usd, signedPct, mktcap } from '../lib/format'
 import { Badge, Card, PageHeader, Spinner, ErrorBanner, Empty } from '../components/ui'
 import { Spark } from '../components/StockBits'
 import { Waves } from '../components/Waves'
+import { Strategies, VERDICT } from '../components/Strategies'
 
 const WINS: Win[] = ['1M', '2M', '3M', '6M', '12M']
 const day = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
@@ -231,7 +232,7 @@ function Signals({ b }: { b: Rulebook }) {
   )
 }
 
-const TONE: Record<string, 'green' | 'amber' | 'indigo' | 'gray' | 'red'> = { on_trial: 'green', passed: 'green', next: 'amber', to_test: 'indigo', partial: 'indigo', no_edge: 'gray', missing: 'gray' }
+const TONE: Record<string, 'green' | 'amber' | 'indigo' | 'gray' | 'red'> = { hypothesis: 'gray', research_candidate: 'indigo', conditional: 'indigo', promising: 'green', under_validation: 'indigo', historical: 'green', forward: 'green', rejected: 'red', inconclusive: 'amber', suspended: 'gray', missing: 'gray' }
 function Strategy({ s, b }: { s: SystemStrategy; b: Rulebook }) {
   return (
     <details className="py-2"><summary className="cursor-pointer text-gray-600"><span className="tnum mr-1 text-xs text-gray-500">{s.n}</span> <span className="mr-2 font-medium text-gray-900">{s.name}</span><Badge tone={TONE[s.status]}>{b.status[s.status]}</Badge> <span className="block pl-4 pt-1 md:inline md:pl-1">{s.note}</span></summary>
@@ -257,7 +258,7 @@ function Traders({ b, tags }: { b: Rulebook; tags: string[] }) {
       {b.personas.filter((p) => list.some((s) => s.persona === p.key)).map((p) => (
         <Card key={p.key} className="p-5">
           <h2 className="text-base font-semibold text-gray-900">{p.name} <span className="ml-1 text-sm font-normal text-gray-500">{p.hold}</span></h2>
-          <p className="mt-1 text-sm text-gray-700">{p.edge}. {p.live.length ? <b className="font-medium text-emerald-700">Making leads: {p.live.join(', ')}.</b> : p.next.length ? <b className="font-medium text-amber-800">No leads yet. Being tested next: {p.next.join(', ')}.</b> : <b className="font-medium text-gray-900">No leads yet.</b>}</p>
+          <p className="mt-1 text-sm text-gray-700">{p.edge}. {p.live.length ? <b className="font-medium text-emerald-700">Making leads: {p.live.join(', ')}.</b> : p.next.length ? <b className="font-medium text-amber-800">No leads yet. Research candidates: {p.next.join(', ')}.</b> : <b className="font-medium text-gray-900">No leads yet.</b>}</p>
           <p className="mt-1 text-xs text-gray-500">Data here: {p.have}.{p.lack && ` Missing: ${p.lack}.`}</p>
           <div className="mt-3 divide-y divide-gray-100 text-sm">{list.filter((s) => s.persona === p.key).map((s) => <Strategy key={s.n} s={s} b={b} />)}</div>
         </Card>))}
@@ -267,30 +268,34 @@ function Traders({ b, tags }: { b: Rulebook; tags: string[] }) {
 }
 
 function Results({ b }: { b: Rulebook }) {
-  const [side, setSide] = useState<'all' | 'buy' | 'short'>('all')
+  const [side, setSide] = useState<'all' | 'buy' | 'short'>('all'), [first, setFirst] = useState(false), rows = first ? b.results.first_run : b.results.rows
   const pc = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`),
     pt = (v: number | null) => { if (v == null) return '—'; const r = Math.round(v * 10) / 10; return r === 0 ? '0.0' : `${r > 0 ? '+' : ''}${r.toFixed(1)}` }
   const col = (v: number | null) => tone(v == null || Math.abs(v) < 0.05 ? null : v)
   const th = 'px-1.5 pb-2 text-right font-medium', td = 'tnum whitespace-nowrap px-1.5 py-1.5 text-right'
   return (
     <Card className="overflow-x-auto p-5">
-      <p className="text-sm text-gray-700">{new Set(b.results.rows.map((r) => r.n)).size} strategies tested the same way: one rule each, fixed before the test, on stocks of $5 and more with $20M traded a day, 2014 to 2026. <b className="font-medium text-gray-900">None of these passed.</b> Jump fade, tested earlier in the same spirit, did. A pass needs to beat the average stock in both periods with a confidence score (t) of 3 or more.</p>
-      <p className="mt-1 text-sm text-gray-700">The two best price rules were then tried on 2003 to 2013, which had not been used before. Both shrank to 0.2 points ahead, and the short lost money.</p>
-      <div className="my-3 flex gap-2 text-sm">{(['all', 'buy', 'short'] as const).map((s) => <button key={s} onClick={() => setSide(s)} aria-pressed={side === s} className={`rounded-md px-3 py-1 font-medium ${side === s ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}>{{ all: 'All', buy: 'Buys', short: 'Shorts' }[s]}</button>)}</div>
+      <p className="text-sm text-gray-700">{new Set(b.results.rows.map((r) => r.n)).size} strategies, one plain rule each, fixed before the test: liquid stocks, 2014 to 2026, bought or shorted at the next close. These are <b className="font-medium text-gray-900">baseline tests</b>, a starting point to improve on, not a final judgement. Of {b.results.rows.length} buy and short rules, {b.results.rows.filter((r) => r.grade === 'inconclusive').length} are inconclusive and {b.results.rows.filter((r) => r.grade === 'rejected').length} are rejected in this version.</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-700">
+        <li><b className="font-medium text-gray-900">Inconclusive:</b> a real lead of half a point a trade or more could be hidden in the swings. "Lead needed" shows how large it would have to be to stand out.</li>
+        <li><b className="font-medium text-gray-900">Rejected in this version:</b> a lead of half a point a trade over the average stock is ruled out. It can still make money, but hardly more than the average stock.</li>
+      </ul>
+      <p className="mt-2 text-sm text-gray-700">{first ? 'This is the first run, unchanged. It skipped many monthly renewals and compared with an average stock that was rebalanced daily.' : 'The measuring was corrected after the first run: monthly picks are renewed, and the average stock is bought the same day and held as long.'} The two best price rules were once tried on 2003 to 2013: both shrank to 0.2 points ahead, and the short lost money.</p>
+      <div className="my-3 flex gap-2 text-sm">{(['all', 'buy', 'short'] as const).map((s) => <button key={s} onClick={() => setSide(s)} aria-pressed={side === s} className={`rounded-md px-3 py-1 font-medium ${side === s ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}>{{ all: 'All', buy: 'Buys', short: 'Shorts' }[s]}</button>)}<button onClick={() => setFirst(!first)} className="ml-auto font-medium text-indigo-700">{first ? 'Show the corrected run' : 'Show the first run'}</button></div>
       <table className="w-full min-w-[900px] text-sm">
-        <thead><tr className="align-bottom text-xs text-gray-500"><th className="pb-2 text-left font-medium">Strategy</th><th className={th}>Trades</th><th className={th}>Days held</th><th className={th}>Average trade</th><th className={th}>Gained</th><th className={th}>Average gain</th><th className={th}>Average loss</th><th className={th}>Worst month</th><th className={th}>Against S&amp;P, points</th><th className={th}>Against average stock, 2014–20</th><th className={th}>2021–26</th><th className={th}>2003–13</th><th className={th}>t</th></tr></thead>
-        <tbody>{b.results.rows.filter((r) => side === 'all' || r.side === side).map((r) => (
+        <thead><tr className="align-bottom text-xs text-gray-500"><th className="pb-2 text-left font-medium">Strategy</th><th className={th}>Trades</th><th className={th}>Days held</th><th className={th}>Return a trade</th><th className={th}>Gained</th><th className={th}>Average gain</th><th className={th}>Average loss</th><th className={th}>Worst month</th><th className={th}>Against S&amp;P, points</th>{!first && <th className={th}>Against average stock</th>}<th className={th}>{first ? 'Against average stock, ' : 'Same, '}2014–20</th><th className={th}>2021–26</th>{!first && <th className={th}>Lead needed</th>}<th className={th}>t</th>{!first && <th className={th}>Baseline test</th>}</tr></thead>
+        <tbody>{rows.filter((r) => side === 'all' || r.side === side).map((r) => (
           <tr key={r.name + r.side} className="border-t border-gray-100"><td className="py-1.5 pr-2 text-gray-900"><span className="tnum mr-1 text-xs text-gray-500">{r.n}</span> {r.name} <Badge tone={r.side === 'buy' ? 'green' : 'red'}>{r.side === 'buy' ? 'Buy' : 'Short'}</Badge></td>
             <td className={td}>{r.trades.toLocaleString()}</td><td className={td}>{r.hold}</td><td className={`${td} font-medium ${tone(r.avg)}`}>{pc(r.avg)}</td><td className={td}>{Math.round(r.win)}%</td><td className={td}>{pc(r.avg_win)}</td><td className={td}>{pc(r.avg_loss)}</td><td className={td}>{pc(r.worst_month)}</td>
-            <td className={`${td} ${col(r.vs_spy)}`}>{pt(r.vs_spy)}</td><td className={`${td} ${col(r.early)}`}>{pt(r.early)}</td><td className={`${td} ${col(r.late)}`}>{pt(r.late)}</td><td className={`${td} ${col(r.exam)}`}>{pt(r.exam)}</td><td className={`${td} ${r.grade === 'promising' ? 'font-semibold text-gray-900' : 'text-gray-500'}`}>{r.t?.toFixed(1) ?? '—'}</td></tr>))}</tbody>
+            <td className={`${td} ${col(r.vs_spy)}`}>{pt(r.vs_spy)}</td>{!first && <td className={`${td} ${col(r.ex ?? null)}`}>{pt(r.ex ?? null)}</td>}<td className={`${td} ${col(r.early)}`}>{pt(r.early)}</td><td className={`${td} ${col(r.late)}`}>{pt(r.late)}</td>{!first && <td className={td}>{r.need?.toFixed(1) ?? '—'}</td>}<td className={td}>{r.t?.toFixed(1) ?? '—'}</td>{!first && <td className={td}><Badge tone={VERDICT[r.grade][1]}>{VERDICT[r.grade][0].replace(' in this version', '')}</Badge></td>}</tr>))}</tbody>
       </table>
-      <p className="mt-3 text-xs text-gray-500">Worst month: the lowest average result of all trades opened in one month. For shorts, points against the S&amp;P compare with shorting the S&amp;P.</p>
+      <p className="mt-3 text-xs text-gray-500">Worst month: the lowest average result of all trades opened in one month. For shorts, points against the S&amp;P compare with shorting the S&amp;P. The certainty (t) counts every month equally, so it can differ from the averages per trade.</p>
     </Card>
   )
 }
 
 function Regime({ d }: { d: SystemResponse }) {
-  const b = d.rulebook, fits = b.strategies.filter((s) => d.regime.tags.includes(s.when) && ['on_trial', 'passed', 'partial'].includes(s.status))
+  const b = d.rulebook, fits = b.strategies.filter((s) => d.regime.tags.includes(s.when) && !['missing', 'rejected', 'suspended', 'hypothesis'].includes(s.status))
   const col = { good: 'text-emerald-700', bad: 'text-red-700', plain: 'text-gray-900' }
   return (
     <div className="space-y-5">
@@ -298,13 +303,13 @@ function Regime({ d }: { d: SystemResponse }) {
         <p className="mb-2 mt-1 text-sm text-gray-600">Green helps buyers, red hurts them. This describes today. In our tests since 1994 no single market reading told the next month's direction, but stress readings did go with larger swings.</p>
         <table className="w-full text-sm"><tbody>{d.regime.dimensions.map((x) => <tr key={x.name} className="border-t border-gray-100 align-top"><td className="py-2 pr-3 text-gray-600">{x.name}</td><td className={`whitespace-nowrap py-2 pr-3 font-semibold ${col[x.tone]}`}>{x.state}</td><td className="tnum py-2 text-gray-700">{x.reading}</td></tr>)}</tbody></table></Card>
       <Card className="p-5"><h2 className="text-base font-semibold text-gray-900">What fits this market</h2>
-        <p className="mb-2 mt-1 text-sm text-gray-600">Today counts as: {d.regime.tags.filter((t) => t !== 'any').map((t) => b.when[t].toLowerCase()).join(', ') || 'no clear type'}. These are the strategies suited to it that are on trial, passed or promising. The match follows the notes, not a test.</p>
+        <p className="mb-2 mt-1 text-sm text-gray-600">Today counts as: {d.regime.tags.filter((t) => t !== 'any').map((t) => b.when[t].toLowerCase()).join(', ') || 'no clear type'}. These are the strategies suited to it that have been tested and not rejected. Most are inconclusive. The match follows the notes, not a test.</p>
         <div className="divide-y divide-gray-100 text-sm">{fits.map((s) => <Strategy key={s.n} s={s} b={b} />)}</div></Card>
     </div>
   )
 }
 
-const TABS = ['Leads today', 'Market state', 'Waves', 'What is trending', 'Traders and strategies', 'Test results', 'Signals'] as const
+const TABS = ['Leads today', 'Market state', 'Waves', 'What is trending', 'Traders and strategies', 'Every strategy', 'Baseline tests', 'Signals'] as const
 export default function System() {
   const { data: d, loading, error } = useAsync(() => api.system(), [])
   const [tab, setTab] = useState<(typeof TABS)[number]>('Leads today')
@@ -321,7 +326,8 @@ export default function System() {
       {d?.available && tab === 'Leads today' && <Leads d={d} />}
       {d?.available && tab === 'Market state' && <Regime d={d} />}
       {tab === 'Waves' && <Waves />}
-      {d && tab === 'Test results' && <Results b={d.rulebook} />}
+      {d && tab === 'Every strategy' && <Strategies b={d.rulebook} />}
+      {d && tab === 'Baseline tests' && <Results b={d.rulebook} />}
       {d?.available && tab === 'What is trending' && <Trending d={d} />}
       {d && tab === 'Signals' && <Signals b={d.rulebook} />}
       {d && tab === 'Traders and strategies' && <Traders b={d.rulebook} tags={d.available ? d.regime.tags : []} />}
