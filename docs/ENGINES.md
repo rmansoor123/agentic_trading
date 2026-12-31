@@ -1,0 +1,26 @@
+# Who calculates a trade's result
+
+**One rule: `src/barstore/lab/engine.py`.** `simulate` follows many trades, `walk` one, `follow` one for a screen, `forward_returns` scores signals. All give the same answer for the same trade
+(`tests/test_one_rule.py`, `tests/test_one_result_everywhere.py`). New code that follows a trade must call them; a test fails when another file starts checking stops by itself.
+
+The rule: bought at the open of the next market session. Each day the open comes first: past the stop or the target, the trade ends at the open. Then the stop, then the target, during the day (daily prices cannot say which came first, so the worse is taken). Otherwise the close of the last day. No price, no trade: a halted stock is sold at its next open; one that never trades again counts at its last price. Days are market sessions. The market or average stock is measured from the same open to the same moment; for a fill during the day, the hour is unknown and the middle of open and close is used.
+
+| Part | Used by | Now |
+|---|---|---|
+| `lab/engine.py` `simulate`, `portfolio`, `account` | all new tests, "Trading system" results | the rule itself |
+| `system/measure.py` `traded` | Every strategy, Baseline tests, nightly job | calls `simulate` |
+| `system/measure.py` `trades`, `record` | nothing on screen | kept only to repeat the first runs |
+| `plan.py` `trades` | Morning plan, sector and jump leads | calls `follow` |
+| `practice.py` `trades`, `stopped_return` | Practice shorts, stop study | calls `follow`, `walk` |
+| `practice_plans.py` `trades` | Practice dips and pairs | calls `follow` for each leg |
+| `ledger.py` | Track record, stop and parameter sweeps | calls `walk` on market sessions |
+| `ideas.py` | Logged ideas | calls `walk` |
+| `lab/trade_plans.py` `simulate` | trade plan, moving average and screen studies | calls `simulate` |
+| `calibration.py`, `lab/panel.py`, `lab/leader_signals.py`, `flow/pressure.py` | signal lab, Daily Book weights, flow studies | call `forward_returns` |
+| `paper/outcome.py` | paper record | calls the ledger |
+| `book/replay.py` `open_to_open` | Daily Book replay and live record, Wave results | daily steps from open to open; compounded they equal the engine's trade (tested) |
+| `backtest/engine.py` | Backtest page | an account of whole shares; same fills as `portfolio` (tested). Cash can no longer go below zero |
+| `intraday_lab/sim.py` | intraday lab | minutes, not days, so its own loop; same order of events (open, stop, target) |
+| `macro/lab.py`, `themes.py`, `scripts/run_persistence_study.py`, `system/measure.py` `market_record` | index and fund studies | plain index returns, no stops, no halts: nothing to differ |
+
+What still differs on purpose, and says so: screens that follow single picks (plan, practice, ideas) show results **before** costs; strategy tests show them **after** costs, with the return before costs beside it.

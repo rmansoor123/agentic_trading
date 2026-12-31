@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import math
+import re
 from pathlib import Path
 
 from barstore.system import library
@@ -58,7 +60,7 @@ DIP_RULE = {
     "idea": "A growing company in a strong six-month rise pulls back. Buy when the price turns up again.",
     "rules": ["Strong six-month trend, and at least a medium three-month one", "Profit, sales and cash flow all growing", "5% to 15% below its highest close of the last 20 days",
               "Buy after a close above the last three closes", "Sell after 21 trading days"],
-    "record": "Past trades: +1.6% on average in 2014 to 2020 and again since 2021. 55% gained, by 10.0% on average; the rest lost 8.5%. Against the S&P 500 it was 0.6 and 0.4 points ahead.",
+    "record": "Older test, before costs and only with companies that still trade: +1.6% on average in 2014 to 2020 and again since 2021. 55% gained, by 10.0% on average; the rest lost 8.5%. Against the S&P 500 it was 0.6 and 0.4 points ahead.",
     "warning": "Not proven. It was the steadiest of 150 rule sets, picked after seeing both periods, and the lead over the S&P could be luck.",
 }
 BOOK_RULE = {
@@ -66,7 +68,7 @@ BOOK_RULE = {
     "idea": "Rank every stock on 11 signals, buy the best 100 and short the worst 100, and rebuild the list every day.",
     "rules": ["Score each signal from 0 (worst) to 100 (best) against all other stocks", "Average the signals inside each group, then average the groups", "Buy the highest and short the lowest, balanced across sectors",
               "Decide again every evening: a stock that drops off the list is closed"],
-    "record": "Past test 2022 to 2026: about +38% a year, 78% of months up.",
+    "record": "Older test, 2022 to 2026, only with companies that still trade: about +38% a year, 78% of months up.",
     "warning": "Not proven. In its first version the shorts lost 5% to 8% a year from 2014 to 2021, and this version was partly chosen on the years it was judged on. It was tested as 200 stocks together, so one pick alone says little.",
 }
 
@@ -74,26 +76,45 @@ SECTOR_RULE = {
     "name": "Sector leaders", "side": "buy", "persona": "Momentum trader",
     "idea": "Find the industries that have led for six months, then the strongest stocks inside them.",
     "rules": ["Its industry is in the top fifth over six months", "It is in the top fifth of all stocks for how far it beat its own industry", "Chosen at the end of each month and held for 21 trading days", "Only while the S&P 500 is above its 200-day average"],
-    "record": "Since 2014, with the market rule: +1.2% a trade, 0.6 points ahead of the average stock. It was 1.7 ahead to 2020 and 0.2 behind since. Without the market rule: +2.0% a trade, 52% gained, 1.0 point ahead. In 2003 to 2013 (older measuring): +1.3% a trade, 0.2 points ahead.",
-    "warning": "Not proven. The market rule was added after seeing the results: it helped before 2014 and has cost points since, because the best trades came with the S&P below its average.",
+    "record": "Since 2014, with the market rule and after costs: +1.1% a trade, 49% gained, 0.4 points ahead of the average stock. It was 1.4 ahead to 2020 and 0.6 behind since. Without the market rule: +1.8% a trade, 51% gained, 0.8 points ahead.",
+    "warning": "Not proven. The market rule was added after seeing the results: it helped before 2014 and has cost points since, because the best trades came with the S&P below its average. On 2003 to 2013 the buys were 0.2 points ahead (an older test on companies that still trade).",
 }
 
 JUMP_RULE = {
     "name": "Jump fade", "side": "short", "persona": "Event trader",
     "idea": "A stock leaps in one day and nobody can say why. Such jumps tend to fall back as the excitement fades.",
     "rules": ["Up 10% or more in the last session", "No story found in the news and no earnings report", "$20M or more traded a day", "Short at the next open, buy back after 21 trading days"],
-    "record": "3,992 cases since 2021: 1.3 points ahead of shorting the S&P 500 on average, and 59% did better than that. Ahead of the average stock in all five periods (t 3.1).",
+    "record": "Older test, before costs and only with companies that still trade. 3,992 cases since 2021: 1.3 points ahead of shorting the S&P 500 on average, and 59% did better than that. Ahead of the average stock in all five periods (t 3.1).",
     "warning": "It passed our test, but only just. It fell behind in 2023 and 2025, and the worst trade lost over nine times its size. Search the news yourself first: our feed misses stories, and a jump on a takeover does not fall back.",
 }
 
 
+RESULTS = json.loads((Path(__file__).parent / "results.json").read_text())
+_OLD_NOTE = re.compile(r"^Baseline test: (?:(?:Buys|Shorts) [^.]*(?:\.\d[^.]*)*?against the average stock\. ?)+")
+
+
+def baseline(n: int) -> tuple[str, str] | None:
+    """(status, sentence) of a strategy from the one results file, so that no page can show other figures."""
+    mine = sorted((r for r in RESULTS["traded"] if r["n"] == n), key=lambda r: r["side"])
+    if not mine:
+        return None
+    grades = {r["grade"] for r in mine}
+    status = next(s for g, s in (("under validation", "under_validation"), ("promising", "promising"), ("inconclusive", "inconclusive"), ("restricted", "missing"), ("few", "missing"), ("rejected", "rejected")) if g in grades)
+    f = lambda v: f"{math.floor(v * 10 + 0.5) / 10:+.1f}".replace("-", "−").replace("+0.0", "0.0").replace("−0.0", "0.0")
+    text = " ".join(f"{'Buys' if r['side'] == 'buy' else 'Shorts'} {f(r['net'])}% a trade after costs, {f(r['ex'])} points against the average stock: {RESULTS['labels'][r['grade']].lower()}." for r in mine)
+    return status, "Baseline test: " + text
+
+
 def payload() -> dict:
     p = [dict(zip(("key", "name", "hold", "edge", "have", "lack"), x)) for x in PERSONAS]
-    s = library.strategies()
+    s = [dict(y) for y in library.strategies()]
     for x in p:
         mine = [y for y in s if y["persona"] == x["key"]]
         x["count"], x["live"] = len(mine), [y["name"] for y in mine if y["status"] == "under_validation"]
         x["next"] = [y["name"] for y in mine if y["status"] == "research_candidate"]
-    return {"status": STATUS, "results": json.loads((Path(__file__).parent / "results.json").read_text()), "personas": p, "strategies": s, "signals": [dict(zip(("group", "name", "tells", "source", "state"), x)) for x in SIGNALS],
+    for y in s:                                                  # after the lists above: a rule can make leads on probation while its plain version is inconclusive
+        if b := baseline(y["n"]):
+            y["status"], y["note"] = b[0], " ".join(x for x in (b[1], _OLD_NOTE.sub("", y["note"]).strip()) if x)
+    return {"status": STATUS, "results": RESULTS, "personas": p, "strategies": s, "signals": [dict(zip(("group", "name", "tells", "source", "state"), x)) for x in SIGNALS],
             "families": [f for f, _, _ in library.FAMILIES], "when": library.WHEN,
             "rules": {"dip": DIP_RULE, "book": BOOK_RULE, "sector": SECTOR_RULE, "jump": JUMP_RULE}}

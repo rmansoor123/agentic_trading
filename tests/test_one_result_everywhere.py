@@ -88,6 +88,23 @@ def test_backtester_and_account_agree(tmp_path):
     assert np.allclose(got.equity_curve["equity"] / 1e7, v, atol=2e-5)
 
 
+@pytest.mark.parametrize("seed", SEEDS)
+def test_logged_ideas_and_strategy_pages(seed):
+    from types import SimpleNamespace
+
+    from barstore import ideas
+    from barstore.system import measure as Y
+    w, b, spy = frames(seed)
+    got = ideas.checkpoint_returns(b.reset_index(), DAYS[1], "open", (3, 10), sessions=DAYS)
+    for k in (3, 10):
+        assert got[k] == pytest.approx(engine_trade(w, 1, k - 1)["gross"])
+    one = lambda k: pd.DataFrame(w[k], index=DAYS, columns=["A"]); sig = np.zeros((70, 1), bool); sig[0] = True
+    D = SimpleNamespace(o=one("open"), h=one("high"), l=one("low"), c=one("close"), ok=pd.DataFrame(True, DAYS, ["A"]), dv=pd.DataFrame(1e8, DAYS, ["A"]), I=np.array(DAYS), T=70, cols=["A"], pos={"A": 0}, mend=np.zeros(70, bool), spy_bars={k: spy[[k]].to_numpy() for k in ("open", "high", "low", "close")})
+    e = w["open"][1, 0]; stop = np.full((70, 1), e * .94); D.mend[-1] = True
+    z = Y.traded(D, SimpleNamespace(n=1, name="x", side=1, sig=sig, hold=20, stop=stop, target=1.5, goal=None, world=None), first="2000").iloc[0]; x = engine_trade(w, 1, 20, e * .94, e * 1.09)
+    assert z["gross"] == pytest.approx(x["gross"]) and z["cost"] == pytest.approx(2 * .0012) and z["spy"] == pytest.approx(x["gross"] - .0024 - market_of(x, spy))
+
+
 def test_no_other_file_follows_a_trade_on_its_own():
     """A new screen that walks stops and targets by itself would bring back two answers for one trade."""
     import pathlib, re

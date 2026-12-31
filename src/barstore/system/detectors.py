@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from barstore.lab.testset import believable_reports, public_day
+from barstore.lab.testset import believable_reports, estimated, public_day
 from barstore.lab import fast_bars
 from barstore.system.measure import Ruler
 
@@ -74,8 +74,9 @@ NEW = (18, 21, 23, 24, 29, 30, 31, 33, 42, 43, 48, 49, 74, 76, 80, 81, 84, 85, 8
 class Data:
     """The tables every rule reads. `next_day`: the session after the last one, so that a month's last close counts as such on the day itself."""
 
-    def __init__(self, data_dir: str, start: str = FROM, end: str | None = None, next_day: str | None = None, as_first_tested: bool = False):
+    def __init__(self, data_dir: str, start: str = FROM, end: str | None = None, next_day: str | None = None, as_first_tested: bool = False, known_dates_only: bool = False):
         self.read = rd = lambda n, **k: pd.read_parquet(os.path.join(data_dir, n), **k)
+        self.known_dates_only = known_dates_only           # leave out statements whose filing day is an estimate
         self.as_first_tested = as_first_tested             # the vendor's dates as they are, only to repeat round 1: 1 in 8 filings is dated the last day of its quarter
         sec = rd("securities.parquet").drop_duplicates("ticker").set_index("ticker")
         d = rd("bars.parquet", columns=["ticker", "date"], filters=[("ticker", "==", "SPY")]).date.astype(str)
@@ -186,11 +187,22 @@ class Data:
     @cached_property
     def poor(self): return (self.beat < 0) & (self.rx <= -.05) & (self.vr >= 2)
 
+    def _reported(self, q):
+        """The day each quarter's earnings came out, in the order of q."""
+        e = self.read("earnings.parquet", columns=["ticker", "report_date", "period_end"]).dropna()
+        e = e[believable_reports(e)]
+        month = lambda x: x.astype(str).str[:7]
+        day = e.assign(m=month(e.period_end)).drop_duplicates(["ticker", "m"], keep="last").set_index(["ticker", "m"]).report_date.astype(str).str[:10]
+        return pd.Series(day.reindex(pd.MultiIndex.from_arrays([q.ticker, month(q.quarter)])).to_numpy(), index=q.index)
+
     @cached_property
     def _filings(self):
         q = self.read("fundamentals/quarters.parquet")
         q = q[q.ticker.isin(self.cols) & (q.filed.notna() | (not self.as_first_tested))].copy()
-        q["filed"] = q.filed.astype(str).str[:10] if self.as_first_tested else public_day(q.quarter, q.filed)
+        guess = estimated(q.quarter, q.filed)
+        q["filed"] = q.filed.astype(str).str[:10] if self.as_first_tested else public_day(q.quarter, q.filed, self._reported(q))
+        if self.known_dates_only:
+            q = q[~guess]
         q = q.sort_values(["ticker", "quarter"]).drop_duplicates(["ticker", "quarter"], keep="last")
         g = q.groupby("ticker")
         for k in ("gross_profit", "net_income", "free_cash", "operating_income", "revenue"):

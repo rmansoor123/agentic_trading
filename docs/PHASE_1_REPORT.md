@@ -1,40 +1,45 @@
-# Phase 1: is the testing trustworthy? (2026-12-30)
+# Phase 1: is the testing trustworthy? (2026-12-30, after the user's review)
 
-**Answer: it is now, for daily prices. It was not before.** The corrections did not turn any failed strategy into a winner. One short rule stands out and goes forward as promising.
+**Closed at the user's request with open items, listed below.** The user's two review messages are in `docs/research/2026-12-30-user-phase-1-review.md`. An earlier version of this report called the phase finished too soon.
 
-## What was wrong, and what was done
+## The user's points, one by one
 
-| Fault | How large | Now |
+| Point | State | What was done |
 |---|---|---|
-| No company that stopped trading was in the data | 1,794 of 4,786 stocks tested since 2012 (37%) were missing | 4,623 dead companies added to a separate test data set (Lehman, Enron, SVB, Twitter and others) |
-| Company reports used before they were published | 1 in 8 filings, about five weeks early | A filing dated within 15 days of the quarter's end counts as public 60 days after it |
-| Earnings dated on the last day of the period | 29,442 of 926,870 | Left out |
-| Stocks picked again at a month end were skipped | Sector leaders: 5,764 trades instead of 7,646 | Renewed at the open after each month end |
-| Buying at the next close, stops only at the close | All rules | Bought at the next open; stops fill during the day, or at the open after a gap |
-| No trading costs | All rules | 0.07% to 0.22% each way by how much the stock trades, and 1% a year to borrow for shorts (assumptions) |
-| Failed companies closed at their last price | Every failure | A further 30% loss (the figure from Shumway's 1997 study of failed listings) |
-| Price jumps over 150% dropped | Flattered shorts | Real ones count; 229 dead symbols that mixed two companies' prices are left out |
+| Account spends more than it has | Fixed | Purchases are cut to the cash there is, fees included; shorts never exceed the account's value |
+| Open past a target or stop | Fixed | The open comes first each day. Open $125, target $120, stop $90: sold at $125 |
+| Sold at an old price while halted | Fixed | Sold at the next real open; a stock that never trades again counts at its last price |
+| Benchmark at another moment than the exit | Fixed, one approximation | Same open to same moment. For a fill during the day the hour is unknown: middle of that day's open and close |
+| Finished trades dropped at the end of the data | Fixed | All trades are kept and labelled (ended, open, too recent). Averages use only trades whose whole holding time is in the data, because stops end first |
+| Wrong splits | Repaired in the test data only | 434 did not fit their prices: 169 moved to the right day, 83 dropped, 43 applied twice corrected, 139 left as they were |
+| Payouts shown as crashes | Repaired | 167 false crashes in dead companies: 60 records end where the company did, 107 days count as no change |
+| Estimated final losses | Tested | A further 30% loss is assumed for failures. With 0% or 70% no result changes by more than 0.01 points |
+| Estimated filing dates | Improved | 60 days after a quarter, 90 after December, never before the earnings report. Tested without estimated dates too |
+| Missing data on dead companies | Partly | Coverage by strategy and period decides which years count. 63 and 71 get no verdict; earnings and short interest rules count from 2018 |
+| Several engines | Done | One rule, `docs/ENGINES.md`, with tests that one trade gives one result everywhere |
+| Statistics | Done, except as listed below | Ranges from blocks of months, correction for all 86 rule versions tried, smallest edge a test can find, year by year, both halves, costs halved and doubled, entry a session later, every test written down (`docs/research/experiments.jsonl`) |
 
-## The engine's own exam
+## Checked on random rules
 
-- The user's 14 checks are automatic tests and all pass. Twelve faults put in on purpose were all caught.
-- Random rules on real prices: 0 of 120 looked like winners.
-- Rules with a known edge, 40 trades a month: an edge of 1 point a trade was found every time, 0.5 points 45% of the time, 0.25 points 5%. With 150 trades a month 0.5 points was found 98% of the time. So small edges in rules that trade seldom can still be missed.
+On rules without any edge the first ranges held the truth only 87 to 90% of the time instead of 95, so they were widened. On fresh random rules they held it 95 to 97% of the time, and 3 to 5% passed by luck. With 40 trades a month a true edge of 0.5 points a trade is found 93 to 97% of the time, 0.25 points 35 to 52%.
 
-## What it does to the 40 existing tests (2014 to 2026, rules unchanged)
+## The 40 rules, after costs
 
-After costs 20 of 40 still made money, mostly buys in a rising market. Against the average stock over the same days: **1 promising, 21 inconclusive, 18 rejected in this version.** The older results are kept beside the new ones on the page.
+1 promising, 18 inconclusive, 18 rejected in this version, 3 cannot be judged. Counting all 86 tried, none stands out.
 
-- **Weakness in a strong market, short:** +0.9% a trade after costs, 1.1 points ahead of the average stock, in both halves, t 2.5. Dead companies made it stronger, because it had been missing the ones that failed. Against it: it lost money on 2003 to 2013 (without dead companies), and its worst trade lost 176%.
-- **Leaders in the leading industries, buy:** +1.8% a trade, 0.75 ahead, but only 0.2 ahead since 2021. Inconclusive.
-- **Trend pullback, buy:** -0.15% a trade after costs, 0.4 behind. Costs took more than its whole profit. The base rule is rejected; the steps A to I test better versions in later phases.
+- **14, shorting weakness in a strong market:** +0.8% a trade, 1.1 points ahead of the average stock (likely -0.1 to +2.3), in both halves. Not proven: it lost on 2003 to 2013 in an older test.
+- **22, leaders in leading industries:** +1.8% a trade, 0.8 ahead (-0.5 to +2.2). Inconclusive. With our market rule it has been 0.6 behind since 2021.
+- **25, trend pullback:** -0.1% a trade, 0.5 behind. The plain version is rejected; the user's steps A to I come in later phases.
 
-## What is not solved
+## Not done
 
-- 1,440 of 2,225 dead companies still lack an industry and statements, but they are the ones that traded least: 30% of all days on which dead companies could be traded since 2002. The rest needs about 14,400 vendor calls, on another day.
-- Insider, short interest and news data hold only living companies, so numbers 63, 65 and 71 are still flattered or unclear.
-- Costs are assumptions; real spreads are not stored. Shares that cannot be borrowed are not known.
-- 121 wrong splits in the living data are not repaired. The two that moved a tested stock the most (CSAN, AGNT) are left out of the tests.
-- Three dead companies (BPY, EQC, MIC) show a false crash where they paid their holders out.
+1. **Trading costs:** set aside by the user on 2026-12-30. They stay assumptions (0.07% to 0.22% each way, 1% a year to borrow). Two spread estimates from daily prices disagree, so they settle nothing. Whether a share could be borrowed is not known.
+2. **Industry and statements for 1,440 dead companies:** about 14,400 vendor calls. `scripts/fetch_delisted_facts.py` resumes where it stopped.
+3. **Old earnings records:** the live earnings file seems to hold about 1,550 more dead companies under their old symbols. Linking them (`testset.lend`, as for short interest) may let earnings rules count from 2014. The rules must then be run again.
+4. **Insider purchases of dead companies:** the SEC has them free, but its site refused a download without a contact email. Needs the user's decision.
+5. **News on dead companies:** none found.
+6. **Splits in the live data:** not repaired. Needs a backup and the user's approval. 139 unclear splits remain in the test data.
+7. **Older records on the page** (Leader dip, Daily Book, Jump fade) come from tests before Phase 1 and say so. They need a new run.
+8. **2003 to 2013** stays unread for every rule but 22 buys and 14 shorts. What trades from 2027 on is unseen by all.
 
-Repeat it: `scripts/fetch_delisted.py`, `scripts/fetch_delisted_facts.py`, `scripts/build_testset.py`, then `docs/research/code/audit_data.py`, `phase1_report.py` and `phase1_power.py`.
+Repeat it: `scripts/build_testset.py`, then `docs/research/code/phase1_final.py` (run, coverage, table), `phase1_power.py` and `wave_odds_corrected.py`.

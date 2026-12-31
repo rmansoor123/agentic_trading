@@ -404,6 +404,7 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         """Every strategy's rule, record and stocks of today (scripts/precompute_strategies.py). With a ticker: what each says about that stock now, and its past trades in it."""
         import pandas as pd
 
+        from barstore.system import rulebook
         try:
             with open(os.path.join(data_dir, "strategy_signals.json")) as f:
                 d = json.load(f)
@@ -411,6 +412,7 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
             return {"available": False}
         if ticker is None:
             return {"available": True, **d}
+        grades = {(r["n"], r["side"]): r["grade"] for r in rulebook.payload()["results"]["traded"]}
         t, now, past = ticker.strip().upper(), {}, {}
         for r in d["rules"]:
             now.update({(r["n"], r["side"]): x for x in r["now"] if x["t"] == t})
@@ -422,7 +424,7 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
             c = g[g["counted"]]
             past[(int(k[0]), k[1])] = {"trades": len(c), "avg": round(float(c["r"].mean()) * 100, 2) if len(c) else None, "win": round(float((c["r"] > 0).mean()) * 100) if len(c) else None,
                                        "ex": round(float(c["ex"].mean()) * 100, 2) if len(c) else None, "list": [{"d": x.d, "entry": x.entry, "exit": x.exit, "state": x.state, "r": round(float(x.r) * 100, 1)} for x in g[g["state"].ne("new")].tail(12).iloc[::-1].itertuples()]}
-        rows = [{"n": r["n"], "side": r["side"], "name": r["name"], "hold": r["hold"], "grade": (r["record"] or {"grade": "few"})["grade"], "now": now.get((r["n"], r["side"])), "past": past.get((r["n"], r["side"]))} for r in d["rules"]]
+        rows = [{"n": r["n"], "side": r["side"], "name": r["name"], "hold": r["hold"], "grade": grades.get((r["n"], r["side"]), "few"), "now": now.get((r["n"], r["side"])), "past": past.get((r["n"], r["side"]))} for r in d["rules"]]
         return {"available": True, "as_of": d["as_of"], "first": d["first"], "ticker": t, "known": bool(now or past), "stock": d["stocks"].get(t), "rows": [x for x in rows if x["now"] or x["past"]]}
 
     @app.get("/api/jobs")

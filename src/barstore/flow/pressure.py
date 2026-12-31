@@ -120,18 +120,18 @@ def short_interest_metrics(df: pd.DataFrame, si: pd.DataFrame, shares: float | N
     return out
 
 
-def forward_returns(df: pd.DataFrame, horizons) -> pd.DataFrame:
+def forward_returns(df: pd.DataFrame, horizons, sessions=None) -> pd.DataFrame:
     """Enter at the next open, exit at the close `h` sessions later (the lab's terms)."""
     from barstore.lab.engine import forward_returns as shared
-    x = shared(df.assign(ticker=""), horizons, sessions=sorted(set(df["date"])))
+    x = shared(df.assign(ticker=""), horizons, sessions=sessions if sessions is not None else sorted(set(df["date"])))
     return df.assign(**{f"fwd_{h}d": x[f"fwd_{h}d"] for h in horizons})
 
 
 def ticker_metrics(df: pd.DataFrame, sv: pd.DataFrame | None, si: pd.DataFrame | None,
-                   shares: float | None, horizons=()) -> pd.DataFrame:
+                   shares: float | None, horizons=(), sessions=None) -> pd.DataFrame:
     out = price_metrics(df.sort_values("date").reset_index(drop=True))
     out = short_volume_metrics(out, sv)
     out = short_interest_metrics(out, si, shares)
     if horizons:
-        out = forward_returns(out, horizons)
+        out = forward_returns(out, horizons, sessions)
     return out

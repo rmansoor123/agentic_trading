@@ -1,6 +1,7 @@
 # scripts/precompute_strategies.py
-"""Every strategy with a baseline test: today's stocks each way, and its whole record. No API calls.
-Writes data/strategy_signals.json (rules, records, today's stocks; the untested hypotheses with their rule only) and data/strategy_trades.parquet (every past trade, sorted by stock).
+"""Every strategy with a baseline test: today's stocks each way, and its past trades in each. No API calls. The verdict on each rule is not made here: every page shows the one in
+src/barstore/system/results.json, which also counts companies that no longer trade (docs/research/code/phase1_final.py).
+Writes data/strategy_signals.json (rules, today's stocks; the untested hypotheses with their rule only) and data/strategy_trades.parquet (every past trade, sorted by stock).
 Rules: src/barstore/system/detectors.py. Measuring: src/barstore/system/measure.py. Three processes, about a minute.
 
     BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_strategies.py
@@ -31,6 +32,14 @@ def num(x, d: int = 4):
     return None if x is None or not np.isfinite(float(x)) else round(float(x), d) + 0.0
 
 
+def next_month(as_of: str, entry: str) -> str:
+    """The session a monthly list is renewed on: the first one of the month after the one it was bought in."""
+    k = 1
+    while (d := P.sessions_after(as_of, k))[:7] <= entry[:7]:
+        k += 1
+    return d
+
+
 def latest_session(data_dir: str) -> str:
     return str(pd.read_parquet(os.path.join(data_dir, "bars.parquet"), columns=["ticker", "date"], filters=[("ticker", "==", "SPY")])["date"].astype(str).max())
 
@@ -45,14 +54,16 @@ def part(job: tuple[str, tuple[str, ...], str, str]) -> tuple[list[dict], pd.Dat
     for s in X.signals(D, parts):
         c = s.world.c if s.world else D.c
         raw = pd.Series(1.0, c.columns) if s.world else (D.raw.iloc[-1] / D.c.iloc[-1])          # past prices carry dividends; levels are shown in today's dollars
-        z = Y.trades(D.ruler(s), s, first)
+        z = Y.traded(D, s, first)
         now = z[z.state.ne("closed") & z.ticker.map(c.iloc[-1].notna() & (raw.notna()))].drop_duplicates("ticker", keep="last")
         dollars = pd.Series(np.nan, c.columns) if s.world else (D.raw * D.v).rolling(20, min_periods=15).median().iloc[-1]
         for t in now.ticker:
             last.setdefault(t, {"p": num(c[t].iloc[-1] * raw[t], 2), "dollars": num(dollars[t], 0), "held": bool(not s.world and P.pinned(c[t].tail(12)))})
+        renew = s.hold == 21 and len(z) and z.how.isin(["renewed"]).any()
+        out = lambda x: next_month(as_of, P.sessions_after(as_of, 1) if x.state == "new" else x.entry) if renew else P.sessions_after(as_of, s.hold - x.days + (x.state == "new"))
         rows = [{"t": x.ticker, "d": x.d, "entry": P.sessions_after(as_of, 1) if x.state == "new" else x.entry, "new": x.state == "new", "stop": num(x.stop * raw[x.ticker], 2), "target": num(x.target * raw[x.ticker], 2),
-                 "out": P.sessions_after(as_of, s.hold - x.days + (x.state == "new")), "so_far": None if x.state == "new" else num(x.r)} for x in now.itertuples()]
-        rules.append({"n": s.n, "side": "buy" if s.side > 0 else "short", "name": s.name, "rule": X.HOW[s.n][s.side < 0], "hold": s.hold, "record": Y.record(z, s.hold), "tested": int(z.counted.sum()), "now": rows})
+                 "out": out(x), "so_far": None if x.state == "new" else num(x.r)} for x in now.itertuples()]
+        rules.append({"n": s.n, "side": "buy" if s.side > 0 else "short", "name": s.name, "rule": X.HOW[s.n][s.side < 0], "hold": s.hold, "now": rows})
         kept.append(z[KEEP])
     whole = []
     if "batch_price" in parts:
@@ -89,15 +100,14 @@ def run(data_dir: str, start: str = X.FROM, first: str = Y.FIRST, processes: int
         r["now"].sort(key=lambda x: x["d"], reverse=True)
     trades = pd.concat([z for _, z, _ in done]).sort_values(["ticker", "n", "side", "d"], ignore_index=True)
     trades[["r", "ex"]] = trades[["r", "ex"]].astype("float32")
-    out = {"as_of": done[0][2]["as_of"], "first": first, "verdicts": Y.VERDICT, "sure": Y.SURE, "worth": Y.WORTH * 100, "rules": rules, "hypotheses": [{"n": n, "side": side, "rule": X.HOW[n][k]} for n in X.NEW for k, side in enumerate(("buy", "short"))], "market": [m for _, _, x in done for m in x["market"]], "stocks": stocks}
+    out = {"as_of": done[0][2]["as_of"], "first": first, "rules": rules, "hypotheses": [{"n": n, "side": side, "rule": X.HOW[n][k]} for n in X.NEW for k, side in enumerate(("buy", "short"))], "market": [m for _, _, x in done for m in x["market"]], "stocks": stocks}
     paths = [os.path.join(data_dir, n) for n in ("strategy_trades.parquet", "strategy_signals.json")]
     trades.to_parquet(paths[0] + ".tmp", index=False, row_group_size=20_000)
     with open(paths[1] + ".tmp", "w") as f:
         json.dump(out, f, allow_nan=False, separators=(",", ":"))
     for p in paths:                                                    # both are complete before either replaces the old one
         os.replace(p + ".tmp", p)
-    grades = pd.Series([(r["record"] or {"grade": "few"})["grade"] for r in rules]).value_counts().to_dict()
-    print(f"strategies {out['as_of']}: {len({r['n'] for r in rules})} strategies, {len(rules)} sides, {sum(x['new'] for r in rules for x in r['now'])} new and {sum(not x['new'] for r in rules for x in r['now'])} open; {grades}; {len(trades):,} trades; {time.time() - t0:.0f}s")
+    print(f"strategies {out['as_of']}: {len({r['n'] for r in rules})} strategies, {len(rules)} sides, {sum(x['new'] for r in rules for x in r['now'])} new and {sum(not x['new'] for r in rules for x in r['now'])} open; {len(trades):,} trades; {time.time() - t0:.0f}s")
     return out
 
 

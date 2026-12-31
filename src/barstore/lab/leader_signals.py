@@ -168,5 +168,5 @@ def young_rows(bars: pd.DataFrame, bench: pd.DataFrame, ctx: LeaderContext,
     dv = raw_dollar_volume_20(b)
     b["log_dollar_volume"] = np.log(dv.where(dv > 0))
     b["new_listing_ret"] = new_listing_ret(b, bench, ctx.first_date)
-    b = attach_forward_returns(b, horizons)
+    b = attach_forward_returns(b, horizons, sessions=sorted(set(bench["date"])) if bench is not None and len(bench) else None)
     return b.drop(columns=["_tr"])

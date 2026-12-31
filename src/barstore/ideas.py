@@ -18,6 +18,9 @@ from datetime import time
 import numpy as np
 import pandas as pd
 
+from barstore.lab.engine import walk
+from barstore.ledger import on_sessions
+
 CHECKPOINTS = (1, 2, 3, 5, 10)
 ALL = "All buckets"
 _TZ = "America/New_York"
@@ -45,21 +48,24 @@ def entry_point(logged_at: pd.Timestamp, sessions: list[str]) -> tuple[str, str]
 
 
 def checkpoint_returns(bars: pd.DataFrame, entry_date: str, basis: str,
-                       checkpoints=CHECKPOINTS) -> dict:
+                       checkpoints=CHECKPOINTS, sessions=None) -> dict:
     """Raw (unsigned) returns from the entry price to each checkpoint close.
 
     `bars` has date, open, close for one ticker. Returns {"entry_px", "entry_date"
     (the session actually entered), k: return}; a checkpoint not reached yet is None.
-    With no bar on `entry_date` the idea enters at the next session's open.
+    With no bar on `entry_date` the idea enters at the next session's open. Days are market sessions when `sessions`
+    is given, and a halted stock is sold when it opens again (barstore.lab.engine.walk).
     """
     b = bars.sort_values("date").reset_index(drop=True)
+    if sessions is not None and len(b):
+        b = on_sessions(b, sorted(sessions))
     out: dict = {"entry_px": None, "entry_date": None, "entry_basis": None,
                  **{k: None for k in checkpoints}}
-    hit = b.index[b["date"] == entry_date]
+    hit = b.index[(b["date"] == entry_date) & (b["open"] > 0)]
     if len(hit) == 0:
         # not trading on the logged day (an IPO logged before it lists, a halt):
         # enter at the first open after it
-        later = b.index[b["date"] > entry_date]
+        later = b.index[(b["date"] > entry_date) & (b["open"] > 0)]
         if len(later) == 0:
             return out
         hit, basis = later, "open"
@@ -70,11 +76,12 @@ def checkpoint_returns(bars: pd.DataFrame, entry_date: str, basis: str,
     out["entry_px"] = px
     out["entry_date"] = str(b.at[i, "date"])
     out["entry_basis"] = basis
-    offset = -1 if basis == "open" else 0
+    o, c = b["open"].to_numpy(float)[i:].copy(), b["close"].to_numpy(float)[i:]
+    o[0] = px
     for k in checkpoints:
-        j = i + k + offset
-        if j < len(b):
-            out[k] = float(b.at[j, "close"]) / px - 1
+        x = walk(o, np.fmax(o, c), np.fmin(o, c), c, 1, k - (basis == "open"))
+        if x.how != "open":
+            out[k] = x.price / px - 1
     return out
 
 

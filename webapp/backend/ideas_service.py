@@ -206,7 +206,7 @@ class IdeasService:
         for ticker, grp in df.groupby("ticker"):
             bars = self.store.history(ticker, start, as_of, as_of)[["date", "open", "close"]]
             for r in grp.itertuples():
-                stock = book.checkpoint_returns(bars, r.entry_date, r.entry_basis, _CHECK)
+                stock = book.checkpoint_returns(bars, r.entry_date, r.entry_basis, _CHECK, sessions=spy["date"])
                 # SPY over the same window the stock was actually held
                 bench = book.checkpoint_returns(
                     spy, stock["entry_date"] or r.entry_date,

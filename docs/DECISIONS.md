@@ -1906,3 +1906,12 @@ Full report: `docs/PHASE_1_REPORT.md`. The user's 16 phases (`docs/research/2026
 - **Dates:** `lab/testset.py` `public_day` and `believable_reports`; `detectors.Data(as_first_tested=True)` repeats round 1.
 - **Engine:** `lab/engine.py`, next open, stops during the day, costs by liquidity, 1% a year to borrow. The 14 checks are `tests/test_lab_engine.py`.
 - **The 40 rules again, unchanged:** 1 promising (14 short: +0.9% after costs, 1.1 ahead, t 2.5, but it lost on 2003 to 2013), 21 inconclusive, 18 rejected. 25 buy, the user's trend pullback: -0.15% after costs.
+
+## 2026-12-30 — Phase 1 closed with open items
+
+The user reviewed Phase 1, found it incomplete, and later asked to wrap it up, set trading costs aside and note what is left. Report and open list: `docs/PHASE_1_REPORT.md`.
+- **One engine** (`src/barstore/lab/engine.py`) follows every daily trade; `docs/ENGINES.md` lists who uses it. A test fails if another file starts checking stops itself.
+- **One set of figures:** `src/barstore/system/results.json`. The strategy notes and both tabs read it.
+- **No verdict without data:** `src/barstore/system/coverage.py` decides which years a strategy may be judged on.
+- **Every test is written down** in `docs/research/experiments.jsonl`; a second look at 2003 to 2013 is refused.
+- Track record: 1,142 of 11,951 leads change, mostly because the open had passed the stop. The average goes from -3.7% to -4.0%. Morning plan and practice results are unchanged.

@@ -84,7 +84,7 @@ def trades(ru: Ruler, s, first: str = FIRST) -> pd.DataFrame:
                          "days": x, "hold": hold, "state": np.where(left < 0, "new", np.where(done | (left >= hold), "closed", "open")), "r": side * r, "ex": side * (r - av), "spy": side * (r - (ru.SP[out] / ru.SP[en] - 1)), "counted": i < T - hold - 2})
 
 
-def traded(D, s, first: str = FIRST) -> pd.DataFrame:
+def traded(D, s, first: str = FIRST, entry: str = "open") -> pd.DataFrame:
     """Every trade of one rule since `first` as it would really be made (barstore.lab.engine): bought at the next open, stops and targets filled during the day, costs and borrowing paid.
     state: new (bought at the coming open), open, closed. r: after costs. ex, spy: against the average eligible stock and SPY over exactly the same time. counted: may be averaged."""
     from barstore.lab import engine as E
@@ -100,18 +100,18 @@ def traded(D, s, first: str = FIRST) -> pd.DataFrame:
     turn[m[-1:]] = D.T + 40                                                  # the next month end is not here yet
     w = {"open": D.o.to_numpy(), "high": D.h.to_numpy(), "low": D.l.to_numpy(), "close": D.c.where(D.o.notna()).to_numpy(), "atr": np.full(sig.shape, np.nan)}
     stop = None if s.stop is None else np.asarray(s.stop, float)
-    z = E.simulate(w, sig, s.side, out=E.Exit(days=25 if renew else s.hold, stop_at=stop, target=s.target, rotate=turn if renew else None), cost=E.costs(D.dv.to_numpy()), borrow=E.BORROW)
-    ex, spy = z["net"] - E.against_average(z, w, D.ok.to_numpy(), s.side), z["net"] - E.against_average(z, {k: v[:, [D.pos["SPY"]]] for k, v in w.items()} if "SPY" in D.pos else D.spy_bars, np.ones((D.T, 1), bool), s.side)
-    lv = None if stop is None else stop[z["t"], z["j"]]
+    z = E.simulate(w, sig, s.side, entry, out=E.Exit(days=25 if renew else s.hold, stop_at=stop, target=s.target, rotate=turn if renew else None), cost=E.costs(D.dv.to_numpy()), borrow=E.BORROW)
+    ex, spy = z["net"] - E.against_average(z, w, D.ok.to_numpy(), s.side, entry), z["net"] - E.against_average(z, {k: v[:, [D.pos["SPY"]]] for k, v in w.items()} if "SPY" in D.pos else D.spy_bars, np.ones((D.T, 1), bool), s.side, entry)
+    lv = np.nan if stop is None else stop[z["t"], z["j"]]
     out = pd.DataFrame({"n": s.n, "name": s.name, "side": "buy" if s.side > 0 else "short", "ticker": np.array(D.cols, object)[z["j"]], "d": D.I[z["t"]], "entry": D.I[z["enter"]], "exit": D.I[z["leave"]], "price": z["paid"], "stop": lv,
                         "target": z["paid"] + s.side * (s.target or np.nan) * z["risk"] * z["paid"], "days": z["leave"] - z["enter"], "hold": s.hold, "state": np.where(z["how"] == "open", "open", "closed"), "how": z["how"], "r": z["net"], "gross": z["gross"], "cost": z["cost"], "ex": ex, "spy": spy, "counted": z["full"]})
     last = np.nonzero(sig[-1])[0]                                            # signals of the last close, unless the stock is held already
     held = set(out.loc[out["state"] == "open", "ticker"])
     new = [j for j in last if D.cols[j] not in held]
     if new:
-        px, lv = D.c.to_numpy()[-1, new], None if stop is None else stop[-1, new]
+        px, lv = D.c.to_numpy()[-1, new], np.nan if stop is None else stop[-1, new]
         out = pd.concat([out, pd.DataFrame({"n": s.n, "name": s.name, "side": "buy" if s.side > 0 else "short", "ticker": [D.cols[j] for j in new], "d": D.I[-1], "entry": None, "exit": D.I[-1], "price": px, "stop": lv,
-                                            "target": np.nan if lv is None or not s.target else px + s.side * s.target * np.abs(px - lv), "days": 0, "hold": s.hold, "state": "new", "how": "", "r": 0.0, "gross": 0.0, "cost": 0.0, "ex": 0.0, "spy": 0.0, "counted": False})], ignore_index=True)
+                                            "target": np.nan if stop is None or not s.target else px + s.side * s.target * np.abs(px - lv), "days": 0, "hold": s.hold, "state": "new", "how": "", "r": 0.0, "gross": 0.0, "cost": 0.0, "ex": 0.0, "spy": 0.0, "counted": False})], ignore_index=True)
     return out
 
 

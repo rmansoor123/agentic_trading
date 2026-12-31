@@ -9,6 +9,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from barstore.lab.engine import market_days
+
 from barstore.flow import pressure as P
 
 MIN_PRICE = 5.0
@@ -38,12 +40,12 @@ def build(bars: pd.DataFrame, sv: dict, si: dict, shares: pd.Series, horizons=()
     subset, the metrics as float32 and fwd_<h>d when horizons are given."""
     fwd = [f"fwd_{h}d" for h in horizons]
     keep = ["ticker", "date", "large", *metrics, *fwd]
-    parts = []
+    parts, days = [], market_days(bars["date"]) if len(bars) else None
     for t, g in bars.groupby("ticker", sort=False):
         g = g.sort_values("date").reset_index(drop=True)
         n = shares.get(t) if shares is not None else None
         m = P.ticker_metrics(g, sv.get(t), si.get(t), float(n) if n is not None else None,
-                             horizons)
+                             horizons, days)
         raw = m["raw_close"].astype("float64")
         dv20 = (raw * m["volume"].astype("float64")).rolling(20, min_periods=20).mean()
         uni = (raw >= MIN_PRICE) & (dv20 >= MIN_DOLLAR_VOLUME)

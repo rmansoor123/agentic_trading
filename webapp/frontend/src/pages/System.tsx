@@ -267,24 +267,46 @@ function Traders({ b, tags }: { b: Rulebook; tags: string[] }) {
   )
 }
 
-const TRADED: Record<string, [string, 'green' | 'red' | 'gray']> = { promising: ['Promising', 'green'], inconclusive: ['Inconclusive', 'gray'], rejected: ['Rejected', 'red'], 'under validation': ['Under validation', 'green'] }
-
 function Traded({ b }: { b: Rulebook }) {
-  const [side, setSide] = useState<'all' | 'buy' | 'short'>('all'), all = b.results.traded, n = (g: string) => all.filter((r) => r.grade === g).length
-  const pc = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`, pt = (v: number) => { const r = Math.round(v * 10) / 10; return r === 0 ? '0.0' : `${r > 0 ? '+' : ''}${r.toFixed(1)}` }
-  const col = (v: number) => tone(Math.abs(v) < 0.05 ? null : v), th = 'px-1.5 pb-2 text-right font-medium', td = 'tnum whitespace-nowrap px-1.5 py-1.5 text-right'
+  const [side, setSide] = useState<'all' | 'buy' | 'short'>('all'), [open, setOpen] = useState<string | null>(null), all = b.results.traded, n = (g: string) => all.filter((r) => r.grade === g).length
+  const pc = (v: number | null | undefined) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`), pt = (v: number | null | undefined) => { if (v == null) return '—'; const r = Math.round(v * 10) / 10; return r === 0 ? '0.0' : `${r > 0 ? '+' : ''}${r.toFixed(1)}` }
+  const col = (v: number | null) => tone(v == null || Math.abs(v) < 0.05 ? null : v), th = 'px-1.5 pb-2 text-right font-medium', td = 'tnum whitespace-nowrap px-1.5 py-1.5 text-right'
+  const luck = (p: number) => (p >= 0.995 ? '100%' : p < 0.01 ? 'under 1%' : `${Math.round(p * 100)}%`)
+  const say = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`
   return (
     <Card className="overflow-x-auto p-5">
-      <h2 className="text-base font-semibold text-gray-900">The same rules, tested as they would really trade</h2>
-      <p className="mt-1 text-sm text-gray-700">2014 to 2026, with companies that have since failed or been bought, bought at the next open, stops filled during the day, and trading costs paid. Company reports count only from the day they were public. Of {all.length} buy and short rules, {n('promising')} is promising, {n('inconclusive')} are inconclusive and {n('rejected')} are rejected in this version. {all.filter((r) => r.net > 0).length} made money after costs.</p>
+      <h2 className="text-base font-semibold text-gray-900">Every rule, tested as it would really trade</h2>
+      <p className="mt-1 text-sm text-gray-700">2014 to 2026, with companies that have since failed or been bought, bought at the next open, stops filled during the day, and costs paid. Of {all.length} buy and short rules, {say(n('under validation'), 'is', 'are')} under validation, {say(n('promising'), 'is', 'are')} promising, {n('inconclusive')} inconclusive, {n('rejected')} rejected in this version, and {n('restricted')} cannot be judged because data on dead companies is missing. {all.filter((r) => r.net > 0).length} made money after costs.</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-700">
+        <li><b className="font-medium text-gray-900">Inconclusive</b> does not mean unprofitable: the test cannot tell. "Finds leads from" is the smallest true lead it catches four times in five.</li>
+        <li><b className="font-medium text-gray-900">Promising</b> does not mean proven: {b.results.tried} rule versions have been tried, and the best of so many always looks good. Counting all of them, {all.some((r) => r.p_all < 0.05) ? "the ones under validation still stand out" : "none stands out yet"}.</li>
+      </ul>
       <div className="my-3 flex gap-2 text-sm">{(['all', 'buy', 'short'] as const).map((s) => <button key={s} onClick={() => setSide(s)} aria-pressed={side === s} className={`rounded-md px-3 py-1 font-medium ${side === s ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}>{{ all: 'All', buy: 'Buys', short: 'Shorts' }[s]}</button>)}</div>
-      <table className="w-full min-w-[860px] text-sm">
-        <thead><tr className="align-bottom text-xs text-gray-500"><th className="pb-2 text-left font-medium">Strategy</th><th className={th}>Trades</th><th className={th}>In companies now gone</th><th className={th}>Return a trade after costs</th><th className={th}>Costs</th><th className={th}>Gained</th><th className={th}>Worst trade</th><th className={th}>Against average stock, points</th><th className={th}>Same, 2014–20</th><th className={th}>2021–26</th><th className={th}>Lead needed</th><th className={th}>t</th><th className={th}>Result</th></tr></thead>
-        <tbody>{all.filter((r) => side === 'all' || r.side === side).map((r) => (
-          <tr key={r.n + r.side} className="border-t border-gray-100"><td className="py-1.5 pr-2 text-gray-900"><span className="tnum mr-1 text-xs text-gray-500">{r.n}</span> {r.name} <Badge tone={r.side === 'buy' ? 'green' : 'red'}>{r.side === 'buy' ? 'Buy' : 'Short'}</Badge></td>
-            <td className={td}>{r.trades.toLocaleString()}</td><td className={td}>{r.dead.toLocaleString()}</td><td className={`${td} font-medium ${col(r.net)}`}>{pc(r.net)}</td><td className={td}>{r.cost.toFixed(2)}%</td><td className={td}>{Math.round(r.win)}%</td><td className={td}>{Math.round(r.worst)}%</td><td className={`${td} ${col(r.ex)}`}>{pt(r.ex)}</td><td className={`${td} ${col(r.early)}`}>{pt(r.early)}</td><td className={`${td} ${col(r.late)}`}>{pt(r.late)}</td><td className={td}>{r.need.toFixed(1)}</td><td className={td}>{r.t.toFixed(1)}</td><td className={td}><Badge tone={(TRADED[r.grade] ?? TRADED.inconclusive)[1]}>{(TRADED[r.grade] ?? TRADED.inconclusive)[0]}</Badge></td></tr>))}</tbody>
+      <table className="w-full min-w-[900px] text-sm">
+        <thead><tr className="align-bottom text-xs text-gray-500"><th className="pb-2 text-left font-medium">Strategy</th><th className={th}>Tested from</th><th className={th}>Trades</th><th className={th}>Return a trade after costs</th><th className={th}>Against average stock, points</th><th className={th}>Likely range</th><th className={th}>Finds leads from</th><th className={th}>Chance of luck, on its own</th><th className={th}>Result</th></tr></thead>
+        <tbody>{all.filter((r) => side === 'all' || r.side === side).map((r) => { const k = `${r.n}${r.side}`
+          return [<tr key={k} className="border-t border-gray-100"><td className="py-1.5 pr-2 text-gray-900"><button aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)} className="text-left hover:text-indigo-700"><span className="tnum mr-1 text-xs text-gray-500">{r.n}</span> {r.name}</button> <Badge tone={r.side === 'buy' ? 'green' : 'red'}>{r.side === 'buy' ? 'Buy' : 'Short'}</Badge></td>
+            <td className={td}>{r.since ?? '—'}</td><td className={td}>{r.trades.toLocaleString()}</td><td className={`${td} font-medium ${col(r.net)}`}>{pc(r.net)}</td><td className={`${td} ${col(r.ex)}`}>{pt(r.ex)}</td><td className={td}>{pt(r.low)} to {pt(r.high)}</td><td className={td}>{r.need.toFixed(1)}</td><td className={td}>{luck(r.p)}</td><td className={td}><Badge tone={VERDICT[r.grade][1]}>{VERDICT[r.grade][0].replace(' in this version', '').replace(': data missing', '')}</Badge></td></tr>,
+            open === k && <tr key={`${k}o`}><td colSpan={9} className="bg-gray-50 px-3 py-3"><dl className="tnum grid grid-cols-2 gap-x-4 gap-y-2 text-sm md:grid-cols-5">{([
+              ['Before costs', pc(r.gross)], ['Costs', `${r.cost.toFixed(2)}%`], ['Return, likely range', `${pc(r.net_low)} to ${pc(r.net_high)}`], ['Gained', `${Math.round(r.win)}%`], ['Worst trade', `${Math.round(r.worst)}%`],
+              [`Lead before ${r.cut}`, pt(r.early)], [`Lead from ${r.cut}`, pt(r.late)], ['Lead at half costs', pt(r.half_cost)], ['Lead at double costs', pt(r.double_cost)], ['Lead if bought a session later, at the close', pt(r.with_close)],
+              ['Traded only after good years', r.walk.years ? `${r.walk.right} of ${r.walk.years} years ahead, ${pt(r.walk.ex)}` : 'never'], ['Lead with sure filing dates only', pt(r.with_known)], ['In companies now gone', r.dead.toLocaleString()], [`Chance of luck, counting all ${b.results.tried} tried`, luck(r.p_all)], ['Still open at the end', r.open.toLocaleString()], ['Ended, too recent to count', r.recent.toLocaleString()]] as const).map(([a, v]) => <div key={a}><dt className="text-xs text-gray-500">{a}</dt><dd className="font-medium text-gray-900">{v}</dd></div>)}</dl></td></tr>] })}</tbody>
       </table>
-      <p className="mt-3 text-xs text-gray-500">Numbers 63, 65 and 71 use insider, short interest and news data that hold only living companies, so they are less certain than they look. Costs are assumptions: 0.07% to 0.22% each way, and 1% a year to borrow for shorts. A short can lose more than 100%.</p>
+      <p className="mt-3 text-xs text-gray-500">Select a strategy for its costs, halves and year-by-year check. Costs are assumptions: 0.07% to 0.22% each way, and 1% a year to borrow for shorts. A short can lose more than 100%.</p>
+    </Card>
+  )
+}
+
+const USE = { yes: ['Yes', 'green'], 'with care': ['With care', 'amber'], no: ['No', 'red'] } as const
+function Coverage({ b }: { b: Rulebook }) {
+  const rows = b.results.coverage, periods = [...new Set(rows.map((r) => r.period))], sets = [...new Map(rows.map((r) => [r.needs.join(', '), r])).keys()]
+  return (
+    <Card className="overflow-x-auto p-5">
+      <h2 className="text-base font-semibold text-gray-900">Which years can be tested</h2>
+      <p className="mt-1 text-sm text-gray-700">How much of what could be traded has the data a strategy needs, and in brackets the same for companies that no longer trade. A strategy is only judged on years marked Yes or With care.</p>
+      <table className="mt-3 w-full min-w-[760px] text-sm"><thead><tr className="text-xs text-gray-500"><th className="pb-2 text-left font-medium">Needs, besides prices</th><th className="pb-2 text-left font-medium">Strategies</th>{periods.map((p) => <th key={p} className="px-2 pb-2 text-left font-medium">{p}</th>)}</tr></thead>
+        <tbody>{sets.map((k) => { const mine = rows.filter((r) => r.needs.join(', ') === k), n = mine[0].n
+          return <tr key={k} className="border-t border-gray-100 align-top"><td className="py-2 pr-2 text-gray-900">{k ? k[0].toUpperCase() + k.slice(1) : 'Nothing more'}</td><td className="tnum py-2 pr-2 text-gray-700">{[...new Set(mine.map((r) => r.n))].join(', ')}</td>{periods.map((p) => { const r = mine.find((x) => x.n === n && x.period === p); return <td key={p} className="tnum whitespace-nowrap px-2 py-2">{r && <><Badge tone={USE[r.use][1]}>{USE[r.use][0]}</Badge> <span className="text-gray-600">{Math.round(r.all * 100)}% ({r.dead == null ? '—' : `${Math.round(r.dead * 100)}%`})</span></>}</td> })}</tr> })}</tbody></table>
     </Card>
   )
 }
@@ -349,7 +371,7 @@ export default function System() {
       {d?.available && tab === 'Market state' && <Regime d={d} />}
       {tab === 'Waves' && <Waves />}
       {d && tab === 'Every strategy' && <Strategies b={d.rulebook} />}
-      {d && tab === 'Baseline tests' && <div className="space-y-5"><Traded b={d.rulebook} /><Results b={d.rulebook} /></div>}
+      {d && tab === 'Baseline tests' && <div className="space-y-5"><Traded b={d.rulebook} /><Coverage b={d.rulebook} /><details><summary className="cursor-pointer text-sm font-medium text-indigo-700">Earlier versions of these tests, replaced and kept for the record</summary><div className="mt-3"><Results b={d.rulebook} /></div></details></div>}
       {d?.available && tab === 'What is trending' && <Trending d={d} />}
       {d && tab === 'Signals' && <Signals b={d.rulebook} />}
       {d && tab === 'Traders and strategies' && <Traders b={d.rulebook} tags={d.available ? d.regime.tags : []} />}
