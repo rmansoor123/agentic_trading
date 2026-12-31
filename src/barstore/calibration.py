@@ -30,6 +30,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from barstore.lab.engine import forward_returns
+
 
 def _g(df: pd.DataFrame, col: str):
     return df.groupby("ticker", sort=False)[col]
@@ -97,20 +99,16 @@ def build_panel(bars: pd.DataFrame, min_bars: int = 260) -> pd.DataFrame:
     return df.drop(columns=["_tr", "_nrng"])
 
 
-def attach_forward_returns(panel: pd.DataFrame, horizons=(1, 3, 5, 10, 21, 63)) -> pd.DataFrame:
-    """Forward return entering at the NEXT open and exiting `h` bars later.
+def attach_forward_returns(panel: pd.DataFrame, horizons=(1, 3, 5, 10, 21, 63), sessions=None) -> pd.DataFrame:
+    """Forward return entering at the NEXT open and exiting `h` market sessions after the signal
+    (barstore.lab.engine.forward_returns).
 
     Entering at the next open rather than the signal-day close is what keeps this
     honest: the signal is only knowable after the close, so the close is not a
     tradeable entry price.
     """
     df = panel.sort_values(["ticker", "date"]).copy()
-    entry = _g(df, "open").shift(-1)
-    df["entry_px"] = entry
-    for h in horizons:
-        exit_px = _g(df, "close").shift(-h)
-        df[f"fwd_{h}d"] = exit_px / entry - 1.0
-    return df
+    return df.assign(**forward_returns(df, horizons, sessions))
 
 
 @dataclass

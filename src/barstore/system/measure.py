@@ -1,4 +1,4 @@
-"""How a rule is measured: the only place, for every strategy old and new. Change it here and rerun docs/research/code/baseline_corrected.py.
+"""How a rule is measured. `traded` is the one in use: the shared engine, as a trade would really be made. `trades` (close to close, no costs) is kept only to repeat the first baseline tests.
 
 One trade     decided on a close, entered at the next close, left after `hold` sessions, or at the first close past its stop or target. If the stock stops trading, the last price counts.
 Again         a stock already held is not bought again, except that a month-end rule renews it at the next month end.
@@ -82,6 +82,37 @@ def trades(ru: Ruler, s, first: str = FIRST) -> pd.DataFrame:
         av[x == h] = ru.average(int(h))[en[x == h]]
     return pd.DataFrame({"n": s.n, "name": s.name, "side": "buy" if side > 0 else "short", "ticker": ru.cols[j], "d": I[i], "entry": np.where(left < 0, None, I[en]), "exit": I[out], "price": path[:, 0], "stop": lv, "target": tg,
                          "days": x, "hold": hold, "state": np.where(left < 0, "new", np.where(done | (left >= hold), "closed", "open")), "r": side * r, "ex": side * (r - av), "spy": side * (r - (ru.SP[out] / ru.SP[en] - 1)), "counted": i < T - hold - 2})
+
+
+def traded(D, s, first: str = FIRST) -> pd.DataFrame:
+    """Every trade of one rule since `first` as it would really be made (barstore.lab.engine): bought at the next open, stops and targets filled during the day, costs and borrowing paid.
+    state: new (bought at the coming open), open, closed. r: after costs. ex, spy: against the average eligible stock and SPY over exactly the same time. counted: may be averaged."""
+    from barstore.lab import engine as E
+    if s.world is not None or s.goal is not None:
+        raise ValueError("only rules on stocks with a stop or a holding time run in the engine")
+    sig = np.asarray(s.sig) & D.ok.to_numpy()
+    sig[: np.searchsorted(D.I, first)] = False
+    rows = np.unique(np.nonzero(sig)[0])
+    renew = s.hold == 21 and len(rows) and D.mend[rows].all()                # one-month lists are renewed at the open after the next month end
+    turn = np.full(D.T, -1)
+    m = np.nonzero(D.mend)[0]
+    turn[m[:-1]] = m[1:] + 1
+    turn[m[-1:]] = D.T + 40                                                  # the next month end is not here yet
+    w = {"open": D.o.to_numpy(), "high": D.h.to_numpy(), "low": D.l.to_numpy(), "close": D.c.where(D.o.notna()).to_numpy(), "atr": np.full(sig.shape, np.nan)}
+    stop = None if s.stop is None else np.asarray(s.stop, float)
+    z = E.simulate(w, sig, s.side, out=E.Exit(days=25 if renew else s.hold, stop_at=stop, target=s.target, rotate=turn if renew else None), cost=E.costs(D.dv.to_numpy()), borrow=E.BORROW)
+    ex, spy = z["net"] - E.against_average(z, w, D.ok.to_numpy(), s.side), z["net"] - E.against_average(z, {k: v[:, [D.pos["SPY"]]] for k, v in w.items()} if "SPY" in D.pos else D.spy_bars, np.ones((D.T, 1), bool), s.side)
+    lv = None if stop is None else stop[z["t"], z["j"]]
+    out = pd.DataFrame({"n": s.n, "name": s.name, "side": "buy" if s.side > 0 else "short", "ticker": np.array(D.cols, object)[z["j"]], "d": D.I[z["t"]], "entry": D.I[z["enter"]], "exit": D.I[z["leave"]], "price": z["paid"], "stop": lv,
+                        "target": z["paid"] + s.side * (s.target or np.nan) * z["risk"] * z["paid"], "days": z["leave"] - z["enter"], "hold": s.hold, "state": np.where(z["how"] == "open", "open", "closed"), "how": z["how"], "r": z["net"], "gross": z["gross"], "cost": z["cost"], "ex": ex, "spy": spy, "counted": z["full"]})
+    last = np.nonzero(sig[-1])[0]                                            # signals of the last close, unless the stock is held already
+    held = set(out.loc[out["state"] == "open", "ticker"])
+    new = [j for j in last if D.cols[j] not in held]
+    if new:
+        px, lv = D.c.to_numpy()[-1, new], None if stop is None else stop[-1, new]
+        out = pd.concat([out, pd.DataFrame({"n": s.n, "name": s.name, "side": "buy" if s.side > 0 else "short", "ticker": [D.cols[j] for j in new], "d": D.I[-1], "entry": None, "exit": D.I[-1], "price": px, "stop": lv,
+                                            "target": np.nan if lv is None or not s.target else px + s.side * s.target * np.abs(px - lv), "days": 0, "hold": s.hold, "state": "new", "how": "", "r": 0.0, "gross": 0.0, "cost": 0.0, "ex": 0.0, "spy": 0.0, "counted": False})], ignore_index=True)
+    return out
 
 
 def certainty(z: pd.DataFrame, hold: int) -> tuple[float, float]:

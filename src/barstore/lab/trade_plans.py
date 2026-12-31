@@ -47,42 +47,10 @@ def signals(w: dict, ok: pd.DataFrame) -> dict[tuple[str, int], pd.DataFrame]:
 def simulate(w: dict, sig: pd.DataFrame, a: pd.DataFrame, side: int, stop, target, trail: bool, days: int) -> pd.DataFrame:
     """One row a trade: t (signal row), j (ticker column), k (sessions held), ret (as traded), how it ended. A bar that touches
     stop and target is a stop; an open past either fills there, before anything else that day."""
-    O, H, L, C, A = (x.to_numpy() for x in (w["open"], w["high"], w["low"], w["close"], a))
-    t, j = np.nonzero(sig.to_numpy())
-    room = t + days < len(O)
-    t, j = t[room], j[room]
-    e, r = O[t + 1, j], A[t, j]
-    good = np.isfinite(e) & (e > 0) & np.isfinite(r) & (r > 0)
-    t, j, e, r = t[good], j[good], e[good], r[good]
-    line = e - side * stop * r if stop else np.full(len(t), -np.inf * side)
-    goal = e + side * target * r if target else np.full(len(t), np.inf * side)
-    best, last = e.copy(), e.copy()
-    out, k, how = np.full(len(t), np.nan), np.full(len(t), days), np.full(len(t), "time", dtype=object)
-    open_ = np.ones(len(t), bool)
-    for d in range(1, days + 1):
-        o, h, l, c = (x[t + d, j] for x in (O, H, L, C))
-        seen = open_ & np.isfinite(c)
-        against, favour = (l, h) if side > 0 else (h, l)
-        early = seen & (side * (o - goal) >= 0) & (d > 1)
-        hit = seen & ~early & (side * (against - line) <= 0)
-        out[hit] = np.where(side * (o - line) <= 0, o, line)[hit]
-        won = early | (seen & ~hit & (side * (favour - goal) >= 0))
-        out[won] = np.where(side * (o - goal) >= 0, o, goal)[won]
-        for m, name in ((hit, "stop"), (won, "target")):
-            k[m], how[m] = d, name
-        open_ &= ~(hit | won)
-        last = np.where(np.isfinite(c), c, last)
-        if trail:                                    # tomorrow's stop, from today's close
-            best = np.where(seen, side * np.maximum(side * best, side * c), best)
-            line = side * np.maximum(side * line, side * (best - side * stop * r))
-    out[open_] = last[open_]
-    x = pd.DataFrame({"t": t, "j": j, "k": k, "ret": side * (out / e - 1), "risk": (stop * r / e) if stop else np.nan, "how": how})
-    x = x.sort_values(["j", "t"], kind="stable")
-    keep, busy = np.zeros(len(x), bool), {}
-    for n, (row, col, held) in enumerate(zip(x["t"], x["j"], x["k"])):      # one open trade a stock
-        if row >= busy.get(col, -1):
-            keep[n], busy[col] = True, row + held
-    return x[keep].sort_values(["t", "j"]).reset_index(drop=True)
+    from barstore.lab import engine as E
+    z = E.simulate({**{k: w[k] for k in ("open", "high", "low", "close")}, "atr": a}, (sig & (a > 0)).to_numpy(), side, out=E.Exit(days=days - 1, stop=stop or None, target=target / stop if target else None, trail=stop if trail else None), cost=0)
+    z = E.sample(z)
+    return pd.DataFrame({"t": z["t"], "j": z["j"], "k": z["leave"] - z["t"], "ret": z["gross"], "risk": z["risk"], "how": z["how"]}).sort_values(["t", "j"]).reset_index(drop=True)
 
 
 def average_paths(w: dict, ok: pd.DataFrame, days: int) -> np.ndarray:

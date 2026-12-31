@@ -11,9 +11,12 @@ from __future__ import annotations
 import datetime as dt
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import pandas as pd
 
 from barstore.focus import FREEZE_SESSIONS, HOLD
+
+from barstore.lab.engine import follow, walk
 
 FIRST_LIST = "2026-12-24"                 # traded at the open of Monday 2026-12-28
 STAKE = 1000.0                            # the same amount in every trade, only to show dollars
@@ -66,28 +69,12 @@ def trades(log: pd.DataFrame, bars: dict[str, pd.DataFrame], spy: pd.DataFrame) 
     """Every logged trade with its result so far. `bars` and `spy`: adjusted open/high/close by date.
     status: waiting (its session has not traded), open, closed, or no_fill (it did not trade at the
     open it needed). A short's gain is entry / exit in its favour: +0.10 is 10% made."""
-    days = list(spy.index)
     out = []
     for r in log.to_dict("records"):
-        row = {k: r[k] for k in ("track", "as_of", "ticker", "name", "rank")} | {
-            "status": "waiting", "days": 0, "entry_date": None, "entry": None, "exit_date": None, "last": None,
-            "ret": None, "vs_spy": None, "worst": None}
-        out.append(row)
-        after = [d for d in days if d > r["as_of"]][:HOLD]
-        if not after:
-            continue
-        b = bars.get(r["ticker"])
-        b = b[b.index.isin(after)] if b is not None else None
-        if b is None or after[0] not in b.index or not b.loc[after[0], "open"] > 0:
-            row["status"] = "no_fill"
-            continue
-        entry, last = float(b.loc[after[0], "open"]), float(b["close"].iloc[-1])
-        ret = 1 - last / entry
-        market = float(spy.loc[after[-1], "close"] / spy.loc[after[0], "open"] - 1)
-        closed = len(after) == HOLD
-        row.update(status="closed" if closed else "open", days=len(after), entry_date=after[0], entry=entry,
-                   exit_date=after[-1] if closed else None, last=last, ret=ret, vs_spy=ret + market,
-                   worst=min(0.0, 1 - float(b["high"].max()) / entry))
+        days = [d for d in spy.index if d > r["as_of"]]
+        x = follow(bars.get(r["ticker"]), days, -1, HOLD, market=spy)
+        out.append({k: r[k] for k in ("track", "as_of", "ticker", "name", "rank")} | {k: x[k] for k in ("status", "days", "exit_date", "entry", "last", "ret", "worst")}
+                   | {"entry_date": days[0] if x["entry"] else None, "vs_spy": x["vs_market"]})
     return out
 
 
@@ -122,10 +109,5 @@ def view(rows: list[dict], borrow: dict[str, bool]) -> dict:
 def stopped_return(opens, highs, closes, stop: float | None) -> float:
     """A short's gain from the first open to the last close, leaving at `stop` above the entry if the
     stock trades there first, or at the open when it opens beyond it."""
-    entry = opens[0]
-    if stop is not None:
-        level = entry * (1 + stop)
-        for i, (o, h) in enumerate(zip(opens, highs)):
-            if h >= level:
-                return 1 - (max(o, level) if i else level) / entry
-    return 1 - closes[-1] / entry
+    x = walk(np.asarray(opens, float), np.asarray(highs, float), np.asarray(closes, float), np.asarray(closes, float), -1, len(closes) - 1, None if stop is None else opens[0] * (1 + stop))
+    return 1 - x.price / opens[0]

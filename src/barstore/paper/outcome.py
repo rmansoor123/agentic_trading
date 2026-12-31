@@ -1,5 +1,7 @@
 import pandas as pd
 
+from barstore.ledger import hold_return, on_sessions
+
 _FAR = "9999-12-31"
 OUTCOME_COLUMNS = ["as_of", "ticker", "direction", "forward_return",
                    "benchmark_return", "excess_return", "worked"]
@@ -12,24 +14,17 @@ class OutcomeEvaluator:
         self.store = store
         self.horizon = horizon
 
-    def _forward(self, bars: pd.DataFrame, as_of: str):
-        fut = bars[bars["date"] > as_of].sort_values("date").reset_index(drop=True)
-        if len(fut) < self.horizon:
-            return None
-        entry = float(fut.iloc[0]["open"])
-        exit_ = float(fut.iloc[self.horizon - 1]["close"])
-        return exit_ / entry - 1.0 if entry else None
-
     def evaluate(self, journal_df: pd.DataFrame) -> pd.DataFrame:
         results = []
         bench = self.store.benchmark("0000-01-01", _FAR, as_of=_FAR)
+        days = sorted(bench["date"].unique())
         for _, r in journal_df.iterrows():
             as_of = r["as_of"]
             bars = self.store.history(r["ticker"], "0000-01-01", _FAR, as_of=_FAR)
-            fr = self._forward(bars, as_of)
+            fr = hold_return(on_sessions(bars, days), as_of, self.horizon) if len(bars) else None
             if fr is None:
                 continue
-            br = self._forward(bench, as_of)
+            br = hold_return(bench, as_of, self.horizon)
             br = 0.0 if br is None else br
             excess = fr - br
             worked = excess > 0 if r["direction"] == "BUY" else excess < 0

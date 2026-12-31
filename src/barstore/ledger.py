@@ -53,6 +53,8 @@ import pandas as pd
 
 from barstore.conviction import tier_of, version_of
 
+from barstore.lab.engine import walk
+
 # Every lead is evaluated at all of these, whatever bucket issued it.
 GRID = (1, 3, 5, 10, 21, 63)
 
@@ -156,6 +158,12 @@ def rebase_levels(journal: pd.DataFrame, splits: pd.DataFrame,
     return j
 
 
+def on_sessions(bars: pd.DataFrame, sessions) -> pd.DataFrame:
+    """One row a market session, empty where the stock did not trade: so ten days are ten days of the market, not ten prices of the stock."""
+    b = bars.drop_duplicates("date").set_index("date")
+    return b.reindex([d for d in sessions if d >= b.index.min()]).rename_axis("date").reset_index()
+
+
 def _forward_bars(bars: pd.DataFrame, as_of: str) -> pd.DataFrame:
     """Bars strictly AFTER the signal date, oldest first.
 
@@ -166,83 +174,48 @@ def _forward_bars(bars: pd.DataFrame, as_of: str) -> pd.DataFrame:
     return fut.reset_index(drop=True)
 
 
-def horizon_returns(bars: pd.DataFrame, as_of: str, grid=GRID) -> dict:
-    """Return from the next open to the close h bars later, for every h in the grid.
+def _arrays(fut: pd.DataFrame):
+    o, c = fut["open"].to_numpy(float), fut["close"].to_numpy(float)
+    return o, *(fut[k].to_numpy(float) if k in fut else f(o, c) for k, f in (("high", np.fmax), ("low", np.fmin))), c
 
-    None where there is not yet enough history — an unfilled horizon is missing data,
-    never a zero.
-    """
+
+def horizon_returns(bars: pd.DataFrame, as_of: str, grid=GRID) -> dict:
+    """Raw return from the next open to the close of each horizon; None until it has passed."""
     fut = _forward_bars(bars, as_of)
-    if fut.empty:
+    if fut.empty or not fut["open"].iloc[0] > 0:
         return {"entry_px": None, **{f"fwd_{h}d": None for h in grid}}
-    entry = float(fut.iloc[0]["open"])
-    out = {"entry_px": entry}
+    a = _arrays(fut)
+    out = {"entry_px": float(a[0][0])}
     for h in grid:
-        out[f"fwd_{h}d"] = (float(fut.iloc[h - 1]["close"]) / entry - 1.0
-                            if entry and len(fut) >= h else None)
+        x = walk(*a, 1, h - 1) if len(fut) >= h else None
+        out[f"fwd_{h}d"] = x.price / out["entry_px"] - 1.0 if x and x.how != "open" else None
     return out
 
 
 def hold_return(bars: pd.DataFrame, as_of: str, hold: int) -> float | None:
-    """Raw return from the next open to the close `hold` bars later; None until then."""
-    fut = _forward_bars(bars, as_of)
-    if hold < 1 or len(fut) < hold:
-        return None
-    entry = float(fut.iloc[0]["open"])
-    return float(fut.iloc[hold - 1]["close"]) / entry - 1.0 if entry else None
+    """Raw return from the next open to the close `hold` sessions later; None until then."""
+    return horizon_returns(bars, as_of, (hold,))[f"fwd_{hold}d"] if hold >= 1 else None
 
 
 def simulate_trade(bars: pd.DataFrame, as_of: str, entry_ref: float,
                    stop: float, target: float, direction: str = "long",
                    max_bars: int = 63) -> TradeResult:
-    """Walk forward bar by bar and exit on stop, target, or the horizon.
-
-    Conservative on the ambiguous bar: when a single bar's range spans BOTH the stop
-    and the target we assume the STOP filled. Daily bars cannot say which came first,
-    and assuming the target would systematically flatter every result.
-    """
+    """The trade as the engine follows it (barstore.lab.engine.walk): bought at the next open, sold at the stop, the target or
+    the horizon. Each day the open comes first; when a bar then spans both levels the stop counts, because daily bars cannot say
+    which came first. A trade that opens past its own stop is sold there at once: 0 before costs."""
     fut = _forward_bars(bars, as_of)
-    if fut.empty:
+    if fut.empty or not fut["open"].iloc[0] > 0:
         return TradeResult("open", None, 0, None, None)
-    entry = float(fut.iloc[0]["open"])
-    if not entry:
-        return TradeResult("open", None, 0, None, None)
-    risk = abs(entry - stop)
     long = direction.lower() in ("long", "buy")
-
-    # A stop already breached at the entry bar's OPEN was never a live trade at that
-    # level — the market gapped through it. Record it as a gap exit at the open rather
-    # than pretending the stop filled at its stated price.
-    first = fut.iloc[0]
-    gapped = (float(first["open"]) <= stop) if long else (float(first["open"]) >= stop)
-    if gapped:
-        return TradeResult("gap_through_stop", entry, 1, 0.0, 0.0)      # bought and sold at the same open: 0 before costs
-
-    for i in range(min(len(fut), max_bars)):
-        o, hi, lo = (float(fut.iloc[i][k]) for k in ("open", "high", "low"))
-        if i and o > 0:                    # the open comes first: past the stop or the target, it fills there and not at the stated price
-            name = "stop" if (o <= stop if long else o >= stop) else "target" if (o >= target if long else o <= target) else None
-            if name:
-                ret = (o / entry - 1.0) if long else (1.0 - o / entry)
-                return TradeResult(name, o, i + 1, ret, (ret * entry / risk) if risk else None)
-        hit_stop = lo <= stop if long else hi >= stop
-        hit_target = hi >= target if long else lo <= target
-        if hit_stop:                       # checked first — see docstring
-            ret = (stop / entry - 1.0) if long else (1.0 - stop / entry)
-            return TradeResult("stop", stop, i + 1, ret,
-                               (ret * entry / risk) if risk else None)
-        if hit_target:
-            ret = (target / entry - 1.0) if long else (1.0 - target / entry)
-            return TradeResult("target", target, i + 1, ret,
-                               (ret * entry / risk) if risk else None)
-
-    n = min(len(fut), max_bars)
-    if n < max_bars:                       # not enough history yet — still running
-        return TradeResult("open", None, n, None, None)
-    exit_px = float(fut.iloc[n - 1]["close"])
-    ret = (exit_px / entry - 1.0) if long else (1.0 - exit_px / entry)
-    return TradeResult("horizon", exit_px, n, ret,
-                       (ret * entry / risk) if risk else None)
+    side, a = 1 if long else -1, _arrays(fut)
+    entry = float(a[0][0])
+    if side * (entry - stop) <= 0:
+        return TradeResult("gap_through_stop", entry, 1, 0.0, 0.0)
+    x = walk(*a, side, max_bars - 1, stop, target)
+    if x.how == "open":
+        return TradeResult("open", None, min(len(fut), max_bars), None, None)
+    ret, risk = side * (x.price / entry - 1.0), abs(entry - stop)
+    return TradeResult({"time": "horizon", "late": "horizon", "stopped trading": "horizon"}.get(x.how, x.how), x.price, x.k + 1, ret, ret * entry / risk if risk else None)
 
 
 def evaluate(journal: pd.DataFrame, bars_by_ticker: dict,
@@ -259,6 +232,9 @@ def evaluate(journal: pd.DataFrame, bars_by_ticker: dict,
     and recording one as 0 would drag every aggregate toward zero as the ledger grows.
     """
     journal = normalize_journal(journal)
+    if benchmark is not None and not benchmark.empty:
+        days = sorted(benchmark["date"].unique())
+        bars_by_ticker, trade_bars_by_ticker = ({t: on_sessions(b, days) if not b.empty else b for t, b in x.items()} if x is not None else None for x in (bars_by_ticker, trade_bars_by_ticker))
     rows = []
     for _, r in journal.iterrows():
         bars = bars_by_ticker.get(r["ticker"])

@@ -151,7 +151,7 @@ def build_lab_panel(bars: pd.DataFrame, bench: pd.DataFrame, columns: list[str],
             p = add_leader_signals(p, bench, leaders)
         if events is not None:
             p = add_event_signals(p, events, bench)
-        p = attach_forward_returns(p, horizons)
+        p = attach_forward_returns(p, horizons, sessions=sorted(set(bench["date"])) if len(bench) else None)
         missing = [c for c in columns if c not in p.columns]
         if missing:
             raise KeyError(f"panel has no column(s) {missing}")

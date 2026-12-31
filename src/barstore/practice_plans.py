@@ -14,6 +14,8 @@ import pandas as pd
 
 from barstore.practice import STAKE, in_time
 
+from barstore.lab.engine import follow
+
 HOLD = 10
 STOP, TARGET = 2.0, 3.0                  # in average daily ranges: the "swing" plan, tested beside the plain 10-session exit
 COLUMNS = ["track", "as_of", "buy", "short", "buy_name", "short_name", "recorded_at"]
@@ -63,14 +65,6 @@ def record(log: pd.DataFrame, track: str, as_of: str, picks: list[dict], session
     return new if log.empty else pd.concat([log, new], ignore_index=True)
 
 
-def _leg(b: pd.DataFrame | None, days: list[str], side: int) -> dict | None:
-    b = b[b.index.isin(days)] if b is not None else None
-    if b is None or days[0] not in b.index or not b.loc[days[0], "open"] > 0:
-        return None
-    entry, last = float(b.loc[days[0], "open"]), float(b["close"].iloc[-1])
-    return {"entry": entry, "last": last, "ret": side * (last / entry - 1)}
-
-
 def trades(log: pd.DataFrame, bars: dict[str, pd.DataFrame], spy: pd.DataFrame) -> list[dict]:
     """Every logged trade with its result so far (adjusted prices). A pair's gain is both legs added, on the stake put in each
     side; it needs both opens or it did not trade. status: waiting, open, closed or no_fill."""
@@ -79,18 +73,16 @@ def trades(log: pd.DataFrame, bars: dict[str, pd.DataFrame], spy: pd.DataFrame) 
         row = {k: r[k] for k in ("track", "as_of", "buy", "short", "buy_name", "short_name")} | {
             "status": "waiting", "days": 0, "exit_date": None, "legs": [], "ret": None, "vs_spy": None}
         out.append(row)
-        days = [d for d in spy.index if d > r["as_of"]][:HOLD]
+        days = [d for d in spy.index if d > r["as_of"]]
+        legs = [follow(bars.get(t), days, s, HOLD, market=spy) for t, s in ((r["buy"], 1), (r["short"], -1)) if t]
         if not days:
             continue
-        legs = [_leg(bars.get(t), days, s) for t, s in ((r["buy"], 1), (r["short"], -1)) if t]
-        if None in legs:
+        if any(x["status"] == "no_fill" for x in legs):
             row["status"] = "no_fill"
             continue
-        ret = sum(x["ret"] for x in legs)
-        market = float(spy.loc[days[-1], "close"] / spy.loc[days[0], "open"] - 1)
-        closed = len(days) == HOLD
-        row.update(status="closed" if closed else "open", days=len(days), exit_date=days[-1] if closed else None, legs=legs, ret=ret,
-                   vs_spy=None if r["short"] else ret - market)      # a pair already has the market on both sides
+        closed = all(x["status"] == "closed" for x in legs)
+        row.update(status="closed" if closed else "open", days=max(x["days"] for x in legs), exit_date=max(x["exit_date"] for x in legs) if closed else None,
+                   legs=[{k: x[k] for k in ("entry", "last", "ret")} for x in legs], ret=sum(x["ret"] for x in legs), vs_spy=None if r["short"] else legs[0]["vs_market"])      # a pair already has the market on both sides
     return out
 
 

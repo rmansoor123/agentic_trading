@@ -87,6 +87,7 @@ class Data:
         self.spy = C0["SPY"].ffill()
         self.funds = C0[[t for t in funds if t in C0]].ffill(limit=3)
         dv = (w["raw_close"] * w["volume"]).rolling(20, min_periods=15).median()
+        self.spy_bars = {k: w[k][["SPY"]].ffill().to_numpy() for k in ("open", "high", "low", "close")}
         self.cols = cols = [t for t in C0 if t not in self.funds and (dv[t] > 2e7).any()]
         self.c = c = C0[cols].ffill(limit=3)
         self.h, self.l, self.raw, self.v = (w[k][cols].where(real[cols]) for k in ("high", "low", "raw_close", "volume"))

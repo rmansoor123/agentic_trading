@@ -12,19 +12,23 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from barstore.lab.engine import market_days
+
 RET_CLIP = (-0.5, 1.0)          # unrecorded corporate actions, as in the industry indexes
 
 
-def open_to_open(bars: pd.DataFrame, clip=RET_CLIP) -> pd.DataFrame:
-    """date, ticker, ret: the return booked against `date` (next open to the open after)."""
-    b = bars[["ticker", "date", "open"]].sort_values(["ticker", "date"])
-    o = b["open"].astype("float64")
-    g = o.groupby(b["ticker"], sort=False)
-    ret = g.shift(-2) / g.shift(-1) - 1.0
+def open_to_open(bars: pd.DataFrame, clip=RET_CLIP, sessions=None) -> pd.DataFrame:
+    """date, ticker, ret: the return booked against `date` (next open to the open after). Days are market sessions: a stock that
+    does not open is worth its last close, and the day it opens again brings the whole move."""
+    days = market_days(bars["date"]) if sessions is None else sorted(sessions)
+    b = bars.drop_duplicates(["ticker", "date"])
+    o, c = (b.pivot(index="date", columns="ticker", values=k if k in b else "open").reindex(days).astype("float64") for k in ("open", "close"))
+    alive = c.bfill().notna() & c.ffill().notna()
+    worth = o.where(o > 0).fillna(c.ffill().shift(1)).where(alive)
+    ret = worth.shift(-2) / worth.shift(-1) - 1.0
     if clip is not None:
         ret = ret.clip(*clip)
-    return pd.DataFrame({"date": b["date"].to_numpy(), "ticker": b["ticker"].to_numpy(),
-                         "ret": ret.to_numpy()}).dropna(subset=["ret"])
+    return ret.rename_axis(index="date", columns="ticker").stack().rename("ret").reset_index()[["date", "ticker", "ret"]].dropna(subset=["ret"])
 
 
 def spy_open_to_open(bench: pd.DataFrame) -> pd.Series:

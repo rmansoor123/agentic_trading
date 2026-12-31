@@ -202,6 +202,67 @@ def market_over(o, c, x: Walk) -> float:
     return float(end / o[0] - 1)
 
 
+def follow(bars: pd.DataFrame | None, sessions: list[str], side: int, hold: int, stop: float | None = None, target: float | None = None, market: pd.DataFrame | None = None) -> dict:
+    """A trade bought at the open of sessions[0] and sold by the close of session number `hold`, as the screens show it. bars and market: open/high/low/close by date. `sessions`: every market
+    day from the entry to today, also after the holding time, because a halted stock is sold when it opens again. `stop` and `target` are prices.
+    status: waiting, no_fill (no open that day), open, closed. ret and vs_market are before costs, positive when the trade gains."""
+    out = {"status": "waiting", "days": 0, "entry": None, "last": None, "exit_date": None, "how": None, "ret": None, "vs_market": None, "worst": None}
+    if not sessions:
+        return out
+    b = None if bars is None else bars.reindex(sessions)
+    if b is None or not b["open"].iloc[0] > 0:
+        return out | {"status": "no_fill"}
+    o, h, l, c = (b[k].to_numpy(float) if k in b else np.maximum(b["open"], b["close"]).to_numpy(float) if k == "high" else np.minimum(b["open"], b["close"]).to_numpy(float) for k in ("open", "high", "low", "close"))
+    x = walk(o, h, l, c, side, hold - 1, stop, target)
+    ret, done = side * (x.price / o[0] - 1), x.how != "open"
+    bad = (l if side > 0 else h)[: x.k + 1]
+    worst = min(0.0, ret, side * (float(np.nanmin(bad) if side > 0 else np.nanmax(bad)) / o[0] - 1) if x.how in ("time", "open") and np.isfinite(bad).any() else 0.0)
+    out |= {"status": "closed" if done else "open", "days": x.k + 1, "entry": float(o[0]), "last": x.price, "exit_date": sessions[x.k] if done else None, "how": x.how if done else None, "ret": float(ret), "worst": float(worst)}
+    if market is not None:
+        m = market.reindex(sessions)
+        out["vs_market"] = float(ret - side * market_over(m["open"].to_numpy(float), m["close"].to_numpy(float), x))
+    return out
+
+
+def market_days(dates: pd.Series) -> np.ndarray:
+    """The sessions in a table of many stocks: days on which at least a fifth as many stocks have a price as usual (a few stray bars on holidays do not make a session)."""
+    n = dates.value_counts()
+    return np.sort(n.index[n >= 0.2 * n.median()].to_numpy())
+
+
+def forward_returns(rows: pd.DataFrame, horizons, sessions=None) -> pd.DataFrame:
+    """For scoring signals: from the open of the next session to the close `h` sessions after the signal, for each row of `rows` (ticker, date, open, close; one row a stock and day).
+    The rule of `walk`: days are market sessions; no price at the next open, no return; halted at the end, sold at the next open; gone for good, the last close; not over yet, NaN."""
+    days = market_days(rows["date"]) if sessions is None else np.sort(np.asarray(list(sessions), dtype=object))
+    code = pd.factorize(rows["ticker"], sort=True)[0].astype("int64")
+    day = pd.Index(days).get_indexer(rows["date"])
+    T, wide = len(days), len(days) + max(horizons) + 2
+    order = np.lexsort((day, code))
+    order = order[day[order] >= 0]
+    o, c = (rows[k].to_numpy("float64")[order] for k in ("open", "close"))
+    seen = np.isfinite(o) & (o > 0) & np.isfinite(c)
+    keys, o, c = (code * wide + day)[order][seen], o[seen], c[seen]
+    me = code * wide + day
+    n = len(keys)
+    find = lambda k: np.minimum(np.searchsorted(keys, k), max(n - 1, 0))
+    out = {"entry_px": np.full(len(rows), np.nan)}
+    if not n:
+        return pd.DataFrame(out | {f"fwd_{h}d": out["entry_px"] for h in horizons}, index=rows.index)
+    a = find(me + 1)
+    buys = (day >= 0) & (keys[a] == me + 1)
+    entry = np.where(buys, o[a], np.nan)
+    end_of = np.searchsorted(keys, (code + 1) * wide) - 1                # the stock's last row
+    gone = T - 1 - keys[np.maximum(end_of, 0)] % wide >= GONE
+    out["entry_px"] = entry
+    for h in horizons:
+        b = np.searchsorted(keys, me + h)
+        there = b <= end_of
+        x = np.minimum(b, n - 1)
+        px = np.where(there, np.where(keys[x] == me + h, c[x], o[x]), np.where(gone & (day + h < T), c[np.maximum(end_of, 0)], np.nan))
+        out[f"fwd_{h}d"] = np.where(buys & (day + h < T), px / entry - 1.0, np.nan)
+    return pd.DataFrame(out, index=rows.index)
+
+
 def one_at_a_time(z: pd.DataFrame) -> pd.DataFrame:
     z = z.sort_values(["j", "enter", "t"], kind="stable")
     keep, stock, until = np.zeros(len(z), bool), -1, -1

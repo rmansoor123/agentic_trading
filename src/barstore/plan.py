@@ -8,6 +8,8 @@ import pandas as pd
 
 from barstore import market_calendar
 
+from barstore.lab.engine import follow
+
 TOP, MIN_DOLLARS = 3, 20e6
 HOLD = {"buy": 10, "short": 5}
 STOP_ATR, TARGET_ATR, SHORT_STOP = 2.0, 3.0, 0.20
@@ -78,38 +80,11 @@ def trades(log: pd.DataFrame, bars: dict[str, pd.DataFrame], spy: pd.DataFrame, 
     """Every pick with its result so far. `bars` and `spy`: adjusted open/high/low/close by date. status: waiting, open, closed, no_fill."""
     out = []
     for r in log.to_dict("records"):
-        row = {k: r[k] for k in ("as_of", "side", "ticker", "name", "source")} | {"status": "waiting", "days": 0, "entry": None, "last": None, "exit_date": None, "how": None, "ret": None, "vs_spy": None}
-        out.append(row)
-        hold, sign = holds[r["side"]], 1 if r["side"] == "buy" else -1
-        days = [d for d in spy.index if d > r["as_of"]][:hold]
-        if not days:
-            continue
-        b = bars.get(r["ticker"])
-        b = b[b.index.isin(days)] if b is not None else None
-        if b is None or days[0] not in b.index or not b.loc[days[0], "open"] > 0:
-            row["status"] = "no_fill"
-            continue
-        entry = float(b.loc[days[0], "open"])
-        stop, target = (entry * (1 + r[k]) if pd.notna(r[k]) else None for k in ("stop", "target"))
-        price, day, how = float(b["close"].iloc[-1]), days[-1], None
-        at = "close"                                                    # the S&P is sold when the trade is; during a day the hour is unknown: the middle of open and close
-        for d, x in b.iterrows():
-            o, against, toward = float(x["open"]), float(x["low"] if sign > 0 else x["high"]), float(x["high"] if sign > 0 else x["low"])
-            if d != days[0] and stop is not None and sign * (o - stop) <= 0:            # the open comes first
-                price, day, how, at = o, d, "stop", "open"
-            elif d != days[0] and target is not None and sign * (o - target) >= 0:
-                price, day, how, at = o, d, "target", "open"
-            elif stop is not None and sign * (against - stop) <= 0:
-                price, day, how, at = stop, d, "stop", "middle"
-            elif target is not None and sign * (toward - target) >= 0:
-                price, day, how, at = target, d, "target", "middle"
-            if how:
-                break
-        done = how is not None or len(days) == hold
-        ret = sign * (price / entry - 1)
-        market = sign * float({"open": spy.loc[day, "open"], "close": spy.loc[day, "close"], "middle": (spy.loc[day, "open"] + spy.loc[day, "close"]) / 2}[at] / spy.loc[days[0], "open"] - 1)
-        row.update(status="closed" if done else "open", days=days.index(day) + 1, entry=entry, last=price, exit_date=day if done else None,
-                   how=how or ("time" if done else None), ret=ret, vs_spy=ret - market)
+        sign, days, b = 1 if r["side"] == "buy" else -1, [d for d in spy.index if d > r["as_of"]], bars.get(r["ticker"])
+        entry = float(b.loc[days[0], "open"]) if days and b is not None and days[0] in b.index else None
+        stop, target = (entry * (1 + r[k]) if entry and pd.notna(r[k]) else None for k in ("stop", "target"))
+        x = follow(b, days, sign, holds[r["side"]], stop, target, spy)
+        out.append({k: r[k] for k in ("as_of", "side", "ticker", "name", "source")} | {k: x[k] for k in ("status", "days", "entry", "last", "exit_date", "how", "ret")} | {"vs_spy": x["vs_market"]})
     return out
 
 

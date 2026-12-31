@@ -102,5 +102,6 @@ def test_gross_beats_net_by_costs(tmp_path):
                                        CostModel(commission_bps=10.0, slippage_bps=0.0),
                                        "2020-01-01", "2020-12-31")
     assert gross.net_return == 0.0                   # flat, no costs
-    assert net.total_costs == 10.0                   # 0.1% of a 10000 buy
+    assert net.total_costs == 9.9                    # 0.1% of 99 shares: the 100th would not leave cash for the fee
+    assert (net.equity_curve["equity"] - net.equity_curve["invested"]).min() >= 0
     assert net.net_return < gross.net_return
