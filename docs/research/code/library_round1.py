@@ -26,7 +26,7 @@ rank = lambda x: x.where(ok).rank(axis=1, pct=True)
 def by_group(x):                                        # industry mean of a table, spread back to its stocks (5+ members)
     g = pd.Series(ind, index=cols); g = g[g != ""]; m = x[g.index].where(ok[g.index]); s = m.T.groupby(g).agg(["mean", "count"]) if False else None
     mean, n = m.T.groupby(g).mean().T, m.T.groupby(g).count().T; return mean.where(n >= 5).reindex(columns=ind).set_axis(cols, axis=1)
-month = pd.Series(idx).str[:7]; mend = (month != month.shift(-1)).to_numpy(); mend[-1] = False
+month = pd.Series(idx).str[:7]; mend = (month != month.shift(-1)).to_numpy().copy(); mend[-1] = False
 monthly = lambda x: x.where(np.repeat(mend[:, None], NC, 1), False)
 # --- company figures, each from the session after it was filed
 q = pd.read_parquet("data/fundamentals/quarters.parquet"); q = q[q.ticker.isin(cols) & q.filed.notna()].copy(); q["filed"] = q.filed.astype(str).str[:10]
@@ -74,16 +74,17 @@ add(69, "Forced selling, then a turn", 1, (ret(5).shift(1) <= -.2) & (vr.rolling
 pv, d_ = (raw * 0 + c) * v, near.astype(int).cumsum(); cpv, cv = pv.fillna(0).cumsum(), v.fillna(0).cumsum(); at = lambda x: x.shift(1).where(near).ffill(); av = (cpv - at(cpv)) / (cv - at(cv)); un = (c < av).rolling(10).min().shift(1) == 1; ov = (c > av).rolling(10).min().shift(1) == 1
 add(44, "Back across the average price since earnings", 1, un & (c > av) & (vr >= 1.2), 21); add(44, "Back across the average price since earnings", -1, ov & (c < av) & (vr >= 1.2), 21)
 if not EXAM:
-    i = pd.read_parquet("data/insider.parquet", columns=["ticker", "filing_date", "owner_cik", "code", "shares", "price"], filters=[("code", "==", "P")]); i = i[i.ticker.isin(cols) & (i.shares * i.price >= 25e3)]; i["d"] = np.searchsorted(np.array(idx), i.filing_date.astype(str).str[:10], side="right"); i = i[i.d < T]; own3 = np.zeros((T, NC), bool)
+    i = pd.read_parquet("data/insider.parquet", columns=["ticker", "filing_date", "owner_cik", "code", "shares", "price"], filters=[("code", "==", "P")]); i = i[i.ticker.isin(cols) & i.filing_date.notna() & (i.shares * i.price >= 25e3)]; i["d"] = np.searchsorted(np.array(idx), i.filing_date.astype(str).str[:10], side="right"); i = i[i.d < T]; own3 = np.zeros((T, NC), bool)
     for t, x in i.sort_values("d").groupby("ticker"):
         D, O = x.d.to_numpy(), x.owner_cik.to_numpy()
         for k in range(len(D)):
             if len(set(O[(D <= D[k]) & (D > D[k] - 21)])) >= 3: own3[D[k], pos[t]] = True
     add(63, "Three or more insiders buying", 1, pd.DataFrame(own3, idx, cols), 63)
-    si = pd.read_parquet("data/flow/short_interest.parquet", columns=["ticker", "available_from", "short_interest"]); si = si[si.ticker.isin(cols)]; si["d"] = np.searchsorted(np.array(idx), si.available_from.astype(str).str[:10], side="left"); si = si[si.d < T].drop_duplicates(["d", "ticker"], keep="last")
+    si = pd.read_parquet("data/flow/short_interest.parquet", columns=["ticker", "available_from", "short_interest"]); si = si[si.ticker.isin(cols) & si.available_from.notna()]; si["d"] = np.searchsorted(np.array(idx), si.available_from.astype(str).str[:10], side="left"); si = si[si.d < T].drop_duplicates(["d", "ticker"], keep="last")
     sp = si.pivot(index="d", columns="ticker", values="short_interest").reindex(range(T)).ffill(limit=15).reindex(columns=cols).set_axis(idx) / shares; add(65, "Short squeeze", 1, (sp >= .15) & (sp < 1) & (c > hi(20).shift(1)) & (vr >= 2), 10); add(65, "Heavily shorted and falling", -1, monthly((sp >= .15) & (sp < 1) & (c < s50) & (c < s200)), 21)
     se = pd.read_parquet("data/sentiment.parquet"); se = se[se.ticker.isin(cols)]; se["d"] = np.searchsorted(np.array(idx), se.date.astype(str).str[:10], side="right") - 1; se = se[(se.d >= 0) & (se.d < T)]; tone = se.groupby(["d", "ticker"]).tone.mean().unstack().reindex(range(T)).reindex(columns=cols).set_axis(idx)
     dt = rank(tone.rolling(21, min_periods=5).mean() - tone.rolling(126, min_periods=30).mean()); add(71, "News tone against price", 1, monthly((dt >= .8) & (rank(ret(21)) <= .3)), 21); add(71, "News tone against price", -1, monthly((dt <= .2) & (rank(ret(21)) >= .7)), 21)
+if EXAM: S = [x for x in S if (x[0], x[2]) in ((22, 1), (14, -1))]          # only the two promising price rules sit the exam; nothing else is looked at
 print("signals", len(S), round(time.time() - t0), "s", c.shape, flush=True)
 P, A, SP = c.to_numpy(), np.nancumprod(1 + r1.where(ok.shift(1, fill_value=False)).mean(axis=1).fillna(0).to_numpy()), spy.to_numpy(); bad = ((c / c.shift(1) - 1).abs() >= 1.5).to_numpy(); bull = (spy > spy.rolling(200).mean()).to_numpy(); I = np.array(idx)
 def trades(sig, side, hold, stop, target):
@@ -110,3 +111,7 @@ for n, name, side, sig, hold, stop, target in S:
 D = pd.DataFrame(rows); both = (D.ex_early > 0) & (D.ex_late > 0); late_only = D.ex_early.isna() & (D.ex_late > 0); D["grade"] = np.where((both) & (D.t >= 3), "PASS", np.where((both | late_only) & (D.t >= 2), "promising", "no edge"))
 pd.set_option("display.width", 300, "display.max_columns", 40, "display.max_rows", 99); print(D.sort_values("t", ascending=False).round(2).to_string(index=False)); print(round(time.time() - t0), "s")
 D.to_parquet(f"{'/private/tmp/claude-501/s/872523850418/scratchpad'}/round1{'_exam' if EXAM else ''}.parquet")
+if len(sys.argv) > 1:                                   # the two leaders: what a month looked like, equal money in every trade opened that month
+    for k in ((22, 1), (14, -1)):
+        z = every[k]; m = z.groupby(z.d.str[:7]).agg(r=("r", "mean"), ex=("ex", "mean"), spy=("spy", "mean"), n=("r", "size")); print(k, "months", len(m), "up", round((m.r > 0).mean(), 2), "ahead of average", round((m.ex > 0).mean(), 2), "stocks", int(m.n.median()), "worst", m.r.nsmallest(3).round(3).to_dict(), "best", m.r.nlargest(3).round(3).to_dict())
+        print(z.groupby(z.d.str[:4])[["r", "ex"]].mean().mul(100).round(1).T.to_string())
