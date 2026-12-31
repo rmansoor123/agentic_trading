@@ -1,0 +1,70 @@
+# Notes: which signals should make up a combined lead (brainstorm, nothing approved to build)
+
+## What the user wants (2026-12-30)
+- One lead built from many small signals: technical, fundamental, market sentiment, industry sentiment, consistency and persistence of returns, price action.
+- Profitable trades, buys and shorts, tracked over the following days. Research professionals and academia thoroughly. "Keep taking notes for now."
+- Their ideas: steady returns persist; reversals from moving averages (7/14/21-day above longer ones while the price is far below its 52-week high); steady EPS and cash flow growth should show in the price.
+- Their concern: many tests, few profitable leads. Do not answer with single-signal test failures only.
+
+## Proposed home (not yet confirmed)
+A new page, Signals Lab, top of "4. Stock trades"; best leads to the Morning plan; results in Practice trades. Existing pages stay.
+
+## What the trader-style leads used, and how they did
+Live record 2026-08-28 to 2026-12-29, return against SPY in the trade's direction, 5 sessions. Leads overlap, so these are far fewer independent bets than the counts.
+
+| Style | Signals | Leads scored | Avg 5-day vs SPY |
+|---|---|---|---|
+| Scalp / day | VWAP, opening range, relative volume, gaps, stock vs sector, lead-lag, net buying (46 fixed names) | lab only | 0 of 7 strategies passed |
+| 1-3 days: oversold bounce | 3-day drop, RSI, weak close, above long average | 195 | +0.7% |
+| 1-3 days: strong close | up day closing at its high, uptrend, on-balance volume | 1,453 | +0.3% |
+| 3-10 days: pullback in uptrend | 3-12% dip, volume drying up, narrower range, RSI | 191 | -0.2% |
+| 10-30 days: momentum continuation | 1-3 month return, trend, strength against SPY | 1,259 | +0.1% |
+| 10-30 days: base breakout | tight range near the high, volume | 436 | -0.2% |
+| 1-12 months: scores | 12-month momentum, ROE, margin, EPS growth, analyst rating | 5,603 | -0.2% to -1.2%; 21 days -0.8% to -4.4% |
+| Tested shorts | reversal after jumps, lottery-like moves, earnings misses | ~1,500 | +1.9% to +2.7%, 61-63% beat SPY |
+
+Common weakness: nearly all price-only, each setup used alone, no catalyst, no cash flow, no industry condition.
+
+## Findings that change the plan
+1. **Company statements are on disk.** `data/fundamentals/quarters.parquet`: 3,558 stocks, quarters since 1983, filing date known for 99%, free cash flow for 91%. The strategy
+   library still marks value, quality, F-Score, accruals, asset growth and the magic formula "needs data". They can be tested, using each figure only after its filing date.
+2. **The persistence test asked a different question.** It took S&P 500 stocks pushing the index one way and looked 5-10 sessions ahead. The published effect ("Frog in the Pan") is about
+   6-12 months of steady small gains and the next six months. Not tested here. `trend_quality` (63-day smoothness) is the nearest, t 1.35.
+3. **Unusual volume alone may point the other way here:** `volume_rising` leaned towards shorts at 10-30 days (t 2.96), against the published high-volume premium. Needs the reason (news or not).
+4. Two buy signals pass (beat_streak, sue_yoy), both earnings; next are bands_tight_vs_history (t 2.7) and insider_buying_30d (t 2.6).
+
+## Proposed signals
+Status: HAVE = computed today, TEST = data on disk, COLLECT = needs history.
+
+| Group | Signals | Status |
+|---|---|---|
+| Company growth and quality | EPS growth and how steady; sales growth; operating and free cash flow growth and how steady; cash-based profitability; accruals; margins; share issuance | EPS HAVE; rest TEST |
+| Earnings reaction | surprise; beat streak; gap and volume on the report; days since; estimate revisions | HAVE; revisions COLLECT |
+| Strength and consistency | 6- and 12-month return without the last month; steadiness of gains (up days minus down days); strength against SPY and industry; distance from 52-week high | steadiness TEST; rest HAVE |
+| Price action and technical | breakout from a tight range; averages turning up (user's rule); 4%+ jump out of a quiet spell; reversal after a sharp run; lottery-like days; close in the day's range | mostly HAVE |
+| Unusual activity | relative volume; news present or not; FINRA short selling; short interest; options put/call, skew, spread; insider buying | options COLLECT since 2026-12-22; rest HAVE |
+| Industry | industry 1-month and 6-month strength; share of members rising; stock against industry | HAVE |
+| Market mood | VIX and its curve, credit spreads, breadth, trend, macro score | HAVE; sets how many buys and shorts, does not pick stocks |
+| News tone | weekly tone; the change in tone; positive or negative catalyst | HAVE, weak so far |
+
+## Evidence
+- Combining ranks gives a less noisy measure than one ranking (Stambaugh & Yuan, NBER 21533).
+- All methods in Gu, Kelly & Xiu (NBER 25398) lean on momentum, liquidity and volatility; the gain comes from how signals interact.
+- 153 factors fall into 13 themes and most replicate (Jensen, Kelly & Pedersen, NBER 28432).
+- Steady gains: momentum 5.94% against -2.07% for jumpy gains (Da, Gurun & Warachka 2014).
+- Cash-based profitability beats profit measures that include accruals (Ball et al. 2016).
+- Industry momentum strongest at one month (Moskowitz & Grinblatt 1999); later work disputes that it is separate.
+- Daily news tone lasts 1-2 days, weekly tone about a quarter (Heston & Sinha 2017).
+- High sentiment is followed by low returns on speculative stocks (Baker & Wurgler 2006); short legs do better after it.
+- Options: low put/call beats high; steep skew precedes weak returns.
+- Warnings: returns 58% lower after publication (McLean & Pontiff 2016); outside the smallest stocks only 2 of 94 characteristics stayed independent after 2003 (Green, Hand & Zhang 2017).
+- Practitioners: O'Neil (EPS growth, strength, near highs, 8% stop), Kullamagi (top 1-2% strength, 10%+ news gaps, his own 25-30% win rate), stocks in play (relative volume + catalyst; Zarattini et al., about 42% a year in a backtest).
+
+## Rules proposed for the combination
+- One vote a group, so near-copies do not count twice. Separate scores for buys and shorts, and for days, weeks and months.
+- A signal joins only if it improves the combined result on years it was not chosen on; then the live record decides.
+- Judge total profit, average win against average loss, and result against SPY, not win rate alone.
+
+## Open questions
+- Which holding period to build first?
+- Is the page and its place right?
