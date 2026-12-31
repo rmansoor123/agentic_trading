@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import threading
 from typing import Literal
 
-from fastapi import Body, FastAPI, Query, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
@@ -426,6 +427,52 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
                                        "ex": round(float(c["ex"].mean()) * 100, 2) if len(c) else None, "list": [{"d": x.d, "entry": x.entry, "exit": x.exit, "state": x.state, "r": round(float(x.r) * 100, 1)} for x in g[g["state"].ne("new")].tail(12).iloc[::-1].itertuples()]}
         rows = [{"n": r["n"], "side": r["side"], "name": r["name"], "hold": r["hold"], "grade": grades.get((r["n"], r["side"]), "few"), "now": now.get((r["n"], r["side"])), "past": past.get((r["n"], r["side"]))} for r in d["rules"]]
         return {"available": True, "as_of": d["as_of"], "first": d["first"], "ticker": t, "known": bool(now or past), "stock": d["stocks"].get(t), "rows": [x for x in rows if x["now"] or x["past"]]}
+
+    @app.get("/api/journal")
+    def lead_journal():
+        """The lead journal (scripts/precompute_journal.py) with what the price did after each rule's past signals."""
+        from barstore.opportunity import store as opportunity
+        try:
+            with open(os.path.join(data_dir, "opportunity", "journal.json")) as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            return {"available": False}
+        return {"available": True, **d, "odds": opportunity.shipped("odds.json")}
+
+    @app.get("/api/big-moves")
+    def big_moves(year: int | None = None):
+        """What came before big moves (scripts/run_mover_study.py), what the database holds, and the biggest moves of one year."""
+        from barstore.opportunity import features, store as opportunity
+        import pandas as pd
+        root = os.path.join(data_dir, "opportunity")
+        try:
+            e = pd.read_parquet(os.path.join(root, "episodes.parquet"))
+        except (OSError, ValueError):
+            return {"available": False}
+        years = sorted({int(y) for y in e["year"]}, reverse=True)
+        y = year if year in years else years[0]
+        rows = [{k: ((round(v, 4) if math.isfinite(v) else None) if isinstance(v, float) else v) for k, v in r.items()} for r in e[e["year"] == y].drop(columns="year").to_dict("records")]
+        return {"available": True, "study": opportunity.shipped("movers.json"), "database": opportunity.meta(root), "year": y, "years": years, "rows": rows,
+                "what": {k: list(v) for k, v in features.WHAT.items()}, "living_only": list(features.LIVING_ONLY)}
+
+    @app.get("/api/stock-day")
+    def stock_day(ticker: str, day: str):
+        """One stock on one evening: what was known, and what happened next."""
+        import datetime as dt
+
+        from barstore.opportunity import features, outcomes, store as opportunity
+        try:
+            day = dt.date.fromisoformat(day).isoformat()
+        except ValueError:
+            raise HTTPException(400, "The day must look like 2024-03-15")
+        x = opportunity.one(os.path.join(data_dir, "opportunity"), ticker.strip().upper(), day)
+        if x is None:
+            return {"available": False}
+        fit = lambda v: v if v is None or isinstance(v, str) else round(float(v), 5) if math.isfinite(v) else None
+        f, o = ({k: fit(v) for k, v in x[p].items()} for p in ("features", "outcomes"))
+        return {"available": True, "ticker": f["ticker"], "date": f["date"], "sector": f["sector"], "industry": f["industry"], "known": {k: f[k] for k in features.WHAT}, "what": {k: list(v) for k, v in features.WHAT.items()},
+                "horizons": [{"h": h, **{k: o[f"{k}_{h}"] for k in ("ret", "mkt", "sec", "ind", "mfe", "mae", "vol", "path")}, "state": outcomes.STATES[int(o[f"state_{h}"])], "ok": int(o[f"state_{h}"]) in outcomes.USABLE} for h in outcomes.HORIZONS],
+                "reached": {"up": {str(k): int(o[f"up_{k}"]) or None for k in outcomes.UP}, "down": {str(k): int(o[f"dn_{k}"]) or None for k in outcomes.DOWN}}, "seen": int(o["seen"]), "gap": o["entry_gap"]}
 
     @app.get("/api/jobs")
     def scheduled_jobs():

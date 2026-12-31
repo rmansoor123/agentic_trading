@@ -109,6 +109,39 @@ class ApiError extends Error {
   constructor(detail: string) { super(detail); this.detail = detail }
 }
 
+// research and journal
+export type What = Record<string, [string, string, string]>                 // feature -> group, words, format
+export interface JournalRow {
+  as_of: string; side: 'buy' | 'short'; ticker: string; name: string; industry: string | null; source: string; kind: 'list' | 'candidate'; n: number | null; stop: number | null; target: number | null; hold: number; exit_date: string | null
+  close: number | null; dollars: number | null; grade: string; evidence: string; limits: string[]; known: Record<string, number | null>; recorded_at: string
+  status: 'waiting' | 'open' | 'closed' | 'no_fill'; days: number; ret: number | null; net: number | null; vs_spy: number | null
+}
+export interface JournalRule {
+  n: number; side: 'buy' | 'short'; name: string; rule: string; grade: string; named: number; takeover: number; written: number; evidence: string; limits: string[]; hold: number; running_all: number
+  running: { t: string; name: string; entry: string; out: string | null; so_far: number | null }[]
+}
+export interface RuleOdds { rows: number; for: number; against: number; for_first: number; against_first: number; best: number; worst: number }
+export interface JournalResponse {
+  available: boolean; as_of: string; trade_date: string; updated: string; stocks: number; rules: JournalRule[]; rows: JournalRow[]; labels: What
+  summary: { source: string; side: 'buy' | 'short'; kind: string; waiting: number; open: number; closed: number; win: number | null; net: number | null; vs_spy: number | null; worst: number | null }[]
+  odds: Record<string, RuleOdds> & { all: { up: number; down: number; rows: number } }
+}
+export interface MoveCondition {
+  feature: string; end: 'high' | 'low'; rows: number; rise: number; fall: number; lean: number; lean_p: number; ret: number; rise_later: number; fall_later: number; lean_later: number; lean_p_later: number; ret_later: number; held: boolean
+}
+export interface ProfileCheck { rows: number; from: string; to: string; hit: number; wrong: number; hit_all: number; wrong_all: number; ex_21: number; low_21: number; high_21: number; ex_63: number; low_63: number; high_63: number }
+export interface BigMovesResponse {
+  available: boolean; year: number; years: number[]; what: What; living_only: string[]; rows: ({ ticker: string; date: string; side: string; industry: string | null } & Record<string, string | number | null>)[]
+  study: { sample: Record<'learn' | 'check', [string, string, number]>; base: Record<'learn' | 'check', { rise: number; fall: number }>; market: { state: string; days: number; rise: number; fall: number }[]; conditions: MoveCondition[]
+    sides: { buy: { profile: { feature: string; end: string }[]; learn: ProfileCheck; check: ProfileCheck }; short: { profile: unknown[] } } }
+  database: { built: string; first: string; last: string; rows: number; years: { year: string; rows: number; stocks: number; gone: number; states: Record<string, number[]> }[] }
+}
+export interface StockDay {
+  available: boolean; ticker: string; date: string; sector: string | null; industry: string | null; known: Record<string, number | null>; what: What; seen: number; gap: number | null
+  horizons: { h: number; ret: number | null; mkt: number | null; sec: number | null; ind: number | null; mfe: number | null; mae: number | null; vol: number | null; path: number | null; state: string; ok: boolean }[]
+  reached: { up: Record<string, number | null>; down: Record<string, number | null> }
+}
+
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(`/api${path}`)
   if (!r.ok) throw new ApiError((await r.json().catch(() => ({}))).detail || r.statusText)
@@ -967,6 +1000,9 @@ export const api = {
   focus: () => get<FocusResponse>('/focus'),
   plan: () => get<MorningPlan>('/plan'),
   system: () => get<SystemResponse>('/system'),
+  journal: () => get<JournalResponse>('/journal'),
+  bigMoves: (year?: number) => get<BigMovesResponse>(`/big-moves${year ? `?year=${year}` : ''}`),
+  stockDay: (t: string, day: string) => get<StockDay>(`/stock-day?ticker=${encodeURIComponent(t)}&day=${encodeURIComponent(day)}`),
   waves: () => get<WavesResponse>('/waves'),
   strategySignals: () => get<StrategySignals>('/strategy-signals'),
   strategyTicker: (t: string) => get<StrategyTicker>(`/strategy-signals?ticker=${encodeURIComponent(t)}`),

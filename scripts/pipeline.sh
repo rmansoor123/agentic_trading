@@ -83,6 +83,9 @@ fi
 # every strategy: today's stocks each way and its whole record
 .venv/bin/python scripts/precompute_strategies.py  >> "$LOG" 2>&1 \
   || echo "WARNING: strategies failed (page keeps the previous ones)" >> "$LOG"
+# the lead journal: tonight's features of every stock, every lead written down before it trades, and what became of the earlier ones
+.venv/bin/python scripts/precompute_journal.py  >> "$LOG" 2>&1 \
+  || echo "WARNING: lead journal failed (page keeps the previous one)" >> "$LOG"
 # coverage guardrail: alert (non-fatal) if the store falls behind the authoritative
 # symbol list, so a gap like the RBLX/SNOW miss can never sit silent again.
 # threshold 300 reflects ~227 closed-end funds/preferreds in the CEF/preferred tail

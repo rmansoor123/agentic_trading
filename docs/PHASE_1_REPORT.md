@@ -31,6 +31,10 @@ On rules without any edge the first ranges held the truth only 87 to 90% of the 
 - **22, leaders in leading industries:** +1.8% a trade, 0.8 ahead (-0.5 to +2.2). Inconclusive. With our market rule it has been 0.6 behind since 2021.
 - **25, trend pullback:** -0.1% a trade, 0.5 behind. The plain version is rejected; the user's steps A to I come in later phases.
 
+## Found later, in Phase 2
+
+The test data still held 122 foreign companies under US symbols, about 55 companies filed twice, 17 reused symbols, and statements in other currencies set against dollar prices. All were repaired and the 40 rules run again: no grade changed. Details: `docs/PHASE_2_REPORT.md`. The figures above are from before.
+
 ## Not done
 
 1. **Trading costs:** set aside by the user on 2026-12-30. They stay assumptions (0.07% to 0.22% each way, 1% a year to borrow). Two spread estimates from daily prices disagree, so they settle nothing. Whether a share could be borrowed is not known.

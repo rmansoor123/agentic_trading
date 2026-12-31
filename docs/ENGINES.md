@@ -10,6 +10,8 @@ The rule: bought at the open of the next market session. Each day the open comes
 | `lab/engine.py` `simulate`, `portfolio`, `account` | all new tests, "Trading system" results | the rule itself |
 | `system/measure.py` `traded` | Every strategy, Baseline tests, nightly job | calls `simulate` |
 | `system/measure.py` `trades`, `record` | nothing on screen | kept only to repeat the first runs |
+| `opportunity/outcomes.py` `follow` | the opportunity database | its own fast loop over 4.9 million stock-days; equal to `simulate` and `forward_returns` (tested) |
+| `opportunity/journal.py` `results` | Lead journal | lists: `plan.trades`; strategies: the trades of `measure.traded` |
 | `plan.py` `trades` | Morning plan, sector and jump leads | calls `follow` |
 | `practice.py` `trades`, `stopped_return` | Practice shorts, stop study | calls `follow`, `walk` |
 | `practice_plans.py` `trades` | Practice dips and pairs | calls `follow` for each leg |

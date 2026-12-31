@@ -1915,3 +1915,12 @@ The user reviewed Phase 1, found it incomplete, and later asked to wrap it up, s
 - **No verdict without data:** `src/barstore/system/coverage.py` decides which years a strategy may be judged on.
 - **Every test is written down** in `docs/research/experiments.jsonl`; a second look at 2003 to 2013 is refused.
 - Track record: 1,142 of 11,951 leads change, mostly because the open had passed the stop. The average goes from -3.7% to -4.0%. Morning plan and practice results are unchanged.
+
+## 2026-12-30 — Phase 2, first version
+Report: `docs/PHASE_2_REPORT.md`.
+- **Database:** `src/barstore/opportunity/` (`features.py`, `outcomes.py`, `store.py`), in `data/opportunity/`. Rebuilt every Sunday; the journal and the evening snapshots there are never rebuilt.
+- **Doubt is kept, not guessed:** a price record without proof is marked (`lab/doubts.py`) and outcomes that depend on it are left out.
+- **Big moves:** the buy profile failed on 2021 to 2026 and there is no short profile, so the study makes no leads.
+- **Candidates** come only from rules graded promising or inconclusive that made money after costs and beat the average stock. Five names a rule, the most traded.
+- **Journal:** rows are only added. "My Ideas" is left out, as the user asked before.
+- **Statements in another currency** are never set against a dollar price (`detectors.Data.of_value`).

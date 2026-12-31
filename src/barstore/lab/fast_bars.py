@@ -37,10 +37,11 @@ def tables(data_dir: str, tickers, start: str, end: str, sessions: list[str], tr
     b["date"] = b["date"].astype(str)
     b = b.sort_values(["ticker", "date"], kind="stable").reset_index(drop=True)
     a = pd.read_parquet(os.path.join(data_dir, "corporate_actions.parquet"))
-    a = a[a["ticker"].isin(set(want)) & (a["ex_date"].astype(str) <= end)].sort_values("ex_date", kind="stable")
+    a = a[a["ticker"].isin(set(want))].sort_values("ex_date", kind="stable")
     if true_dividends:
         from barstore.splits import dividends_as_traded
-        a = dividends_as_traded(a).sort_values("ex_date", kind="stable")
+        a = dividends_as_traded(a).sort_values("ex_date", kind="stable")            # with every split known today, also those after `end`: the vendor has already restated old dividends for them
+    a = a[a["ex_date"].astype(str) <= end]
     acts: dict = {}
     for t, d, k, v in zip(a["ticker"], a["ex_date"].astype(str), a["type"], a["value"]):
         acts.setdefault(t, []).append((d, k, float(v)))

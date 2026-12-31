@@ -95,6 +95,7 @@ class Data:
         self.o, self.dv = w["open"][cols].where(real[cols]), dv[cols]
         self.ok = (self.raw > 5) & (dv[cols] > 2e7) & c.shift(252).notna()
         self.ind = sec.industry.reindex(cols).fillna("").to_numpy()
+        self.ind_sector = sec.sector.reindex(cols).fillna("").to_numpy()
         r1 = c.pct_change(fill_method=None)
         self.r1, self.idx, self.I = r1.where(r1.abs() < 1.5), c.index, np.array(c.index)
         self.T, self.N = c.shape
@@ -209,6 +210,8 @@ class Data:
             q["t_" + k] = g[k].transform(lambda x: x.rolling(4).sum())
         g = q.groupby("ticker")
         q["gpa"] = q.t_gross_profit / q.assets.where(q.assets > 0)
+        money = q["currency"].replace("", np.nan).groupby(q["ticker"]).transform(lambda x: x.ffill().bfill()) if "currency" in q else pd.Series("USD", q.index)      # the newest quarter often comes without it
+        q["usd"] = money.eq("USD").astype(float)
         q["rev_g"], q["ni_g"] = q.t_revenue / g.t_revenue.shift(4) - 1, q.t_net_income - g.t_net_income.shift(4)
         o = g.t_operating_income
         q["turn"] = ((q.t_operating_income > 0) & (o.shift(1) <= 0) & (o.shift(4) < 0)).astype(float)
@@ -229,6 +232,10 @@ class Data:
     def shares(self): return self.fund("shares")
     @cached_property
     def cap(self): return (self.shares * self.raw).where(lambda x: x > 0)
+
+    def of_value(self, k):
+        """A statement figure against the company's market value, only where the statement is in dollars: Toyota's yen against a dollar price would look like the cheapest stock of all."""
+        return (self.fund(k) / self.cap).where(self.fund("usd") > 0)
 
     @cached_property
     def _series(self):
@@ -332,7 +339,7 @@ def batch_monthly(D, o):
     o.add(37, "Quality plus momentum", -1, M((gpa <= .3) & (mom <= .3)), 21)
     o.add(23, "Best over 12 months", 1, M(mom >= .9), 21)
     o.add(23, "Worst over 12 months", -1, M(mom <= .1), 21)
-    fy, ey, rg, ng = rank(D.fund("t_free_cash") / D.cap), D.fund("t_net_income") / D.cap, D.fund("rev_g"), D.fund("ni_g")
+    fy, ey, rg, ng = rank(D.of_value("t_free_cash")), D.of_value("t_net_income"), D.fund("rev_g"), D.fund("ni_g")
     o.add(36, "Value: cash flow against price", 1, M(fy >= .8), 63)
     o.add(36, "Value: cash flow against price", -1, M(fy <= .1), 63)
     o.add(38, "Growth at a fair price", 1, M((rg >= .15) & (ng > 0) & (rank(ey) >= .5)), 63)
@@ -525,7 +532,7 @@ def new_company(D, o):
     o.add(80, "Holders sitting on losses", -1, M(gain <= .1), 21)
     o.add(93, "Restructuring: debt down, margin up", 1, (D.fund("repair", 5) == 1) & (c > D.s200), 63)
     o.add(93, "Strain: debt up, margin down", -1, (D.fund("strain", 5) == 1) & (c < D.s200), 63)
-    K = {k: D.rank(x) for k, x in {"momentum": c.shift(21) / c.shift(252) - 1, "value": D.fund("t_free_cash") / D.cap, "quality": D.fund("gpa"), "calm": -D.r1.rolling(126, min_periods=100).std(), "small": -D.cap}.items()}
+    K = {k: D.rank(x) for k, x in {"momentum": c.shift(21) / c.shift(252) - 1, "value": D.of_value("t_free_cash"), "quality": D.fund("gpa"), "calm": -D.r1.rolling(126, min_periods=100).std(), "small": -D.cap}.items()}
     me, spread = np.repeat(D.mend[:, None], D.N, 1), {}
     for k, x in K.items():                                        # each style's daily gain, top fifth less bottom fifth, chosen at the last month end
         side = D.frame(np.where(me, np.where(x >= .8, 1.0, np.where(x <= .2, -1.0, 0.0)), np.nan)).ffill(limit=25).shift(1)

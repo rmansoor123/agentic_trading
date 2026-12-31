@@ -33,6 +33,10 @@ WEEKLY_FUNDAMENTALS_CAP=1000 .venv/bin/python scripts/refresh_fundamentals_weekl
 .venv/bin/python scripts/run_signal_lab.py --years 13       >> "$LOG" 2>&1
 # the same signals tested on stocks worth $2B+ that day -> data/lab_large/
 .venv/bin/python scripts/run_signal_lab.py --years 13 --universe large >> "$LOG" 2>&1
+# the historical opportunity database, on cleaned prices with the companies that no longer trade (about 6 minutes, no calls)
+.venv/bin/python scripts/build_testset.py                  >> "$LOG" 2>&1 \
+  && .venv/bin/python scripts/build_opportunities.py       >> "$LOG" 2>&1 \
+  || echo "WARNING: opportunity database not rebuilt (the previous one stays)" >> "$LOG"
 echo "=== $(date) weekly done ===" >> "$LOG"
 # for the app's Jobs page (src/barstore/job_status.py)
 mkdir -p data/jobs && echo "{\"finished_at\": \"$(date -u +%Y-%m-%dT%H:%M:%S+00:00)\"}" > data/jobs/weekly.json

@@ -8,6 +8,7 @@ const NAV: { title: string; items: Item[]; note?: string }[] = [
   { title: 'Start here', items: [
     { to: '/plan', label: 'Morning plan', icon: '➤' },
     { to: '/system', label: 'Trading system', icon: '◈' },
+    { to: '/journal', label: 'Research and journal', icon: '✎' },
   ] },
   { title: '1. Global macro', items: [
     { to: '/market', label: 'Global macro view', icon: '◍' },

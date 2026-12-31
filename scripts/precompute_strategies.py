@@ -25,7 +25,7 @@ from barstore import plan as P                                      # noqa: E402
 from barstore.system import detectors as X, measure as Y            # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-KEEP = ["n", "side", "ticker", "d", "entry", "exit", "days", "state", "r", "ex", "counted"]
+KEEP = ["n", "side", "ticker", "d", "entry", "exit", "days", "state", "r", "ex", "gross", "spy", "counted"]
 
 
 def num(x, d: int = 4):
@@ -99,7 +99,7 @@ def run(data_dir: str, start: str = X.FROM, first: str = Y.FIRST, processes: int
         r["now"].sort(key=lambda x: stocks[x["t"]]["dollars"] or 0, reverse=True)
         r["now"].sort(key=lambda x: x["d"], reverse=True)
     trades = pd.concat([z for _, z, _ in done]).sort_values(["ticker", "n", "side", "d"], ignore_index=True)
-    trades[["r", "ex"]] = trades[["r", "ex"]].astype("float32")
+    trades[["r", "ex", "gross", "spy"]] = trades[["r", "ex", "gross", "spy"]].astype("float32")
     out = {"as_of": done[0][2]["as_of"], "first": first, "rules": rules, "hypotheses": [{"n": n, "side": side, "rule": X.HOW[n][k]} for n in X.NEW for k, side in enumerate(("buy", "short"))], "market": [m for _, _, x in done for m in x["market"]], "stocks": stocks}
     paths = [os.path.join(data_dir, n) for n in ("strategy_trades.parquet", "strategy_signals.json")]
     trades.to_parquet(paths[0] + ".tmp", index=False, row_group_size=20_000)

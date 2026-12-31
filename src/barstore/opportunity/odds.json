@@ -1,0 +1,367 @@
+{
+ "all": {
+  "up": 0.292,
+  "down": 0.269,
+  "rows": 4822524
+ },
+ "14 buy": {
+  "rows": 5840,
+  "for": 0.26,
+  "against": 0.235,
+  "for_first": 0.249,
+  "against_first": 0.22,
+  "best": 0.0558,
+  "worst": -0.0489
+ },
+ "14 short": {
+  "rows": 4147,
+  "for": 0.361,
+  "against": 0.267,
+  "for_first": 0.341,
+  "against_first": 0.25,
+  "best": 0.0708,
+  "worst": -0.053
+ },
+ "20 buy": {
+  "rows": 16057,
+  "for": 0.242,
+  "against": 0.245,
+  "for_first": 0.225,
+  "against_first": 0.229,
+  "best": 0.0512,
+  "worst": -0.0501
+ },
+ "20 short": {
+  "rows": 10176,
+  "for": 0.298,
+  "against": 0.326,
+  "for_first": 0.277,
+  "against_first": 0.303,
+  "best": 0.059,
+  "worst": -0.0645
+ },
+ "22 buy": {
+  "rows": 8820,
+  "for": 0.437,
+  "against": 0.422,
+  "for_first": 0.382,
+  "against_first": 0.354,
+  "best": 0.0832,
+  "worst": -0.0822
+ },
+ "22 short": {
+  "rows": 5578,
+  "for": 0.468,
+  "against": 0.444,
+  "for_first": 0.398,
+  "against_first": 0.393,
+  "best": 0.0922,
+  "worst": -0.0858
+ },
+ "25 buy": {
+  "rows": 41896,
+  "for": 0.24,
+  "against": 0.242,
+  "for_first": 0.222,
+  "against_first": 0.222,
+  "best": 0.0513,
+  "worst": -0.0498
+ },
+ "25 short": {
+  "rows": 21828,
+  "for": 0.331,
+  "against": 0.357,
+  "for_first": 0.303,
+  "against_first": 0.326,
+  "best": 0.0644,
+  "worst": -0.0707
+ },
+ "26 buy": {
+  "rows": 20585,
+  "for": 0.346,
+  "against": 0.282,
+  "for_first": 0.324,
+  "against_first": 0.258,
+  "best": 0.0691,
+  "worst": -0.0576
+ },
+ "26 short": {
+  "rows": 23923,
+  "for": 0.276,
+  "against": 0.313,
+  "for_first": 0.256,
+  "against_first": 0.293,
+  "best": 0.0568,
+  "worst": -0.0627
+ },
+ "27 buy": {
+  "rows": 57979,
+  "for": 0.234,
+  "against": 0.236,
+  "for_first": 0.219,
+  "against_first": 0.221,
+  "best": 0.0518,
+  "worst": -0.0501
+ },
+ "27 short": {
+  "rows": 36876,
+  "for": 0.322,
+  "against": 0.368,
+  "for_first": 0.291,
+  "against_first": 0.336,
+  "best": 0.0627,
+  "worst": -0.0734
+ },
+ "28 buy": {
+  "rows": 3347,
+  "for": 0.303,
+  "against": 0.297,
+  "for_first": 0.28,
+  "against_first": 0.274,
+  "best": 0.0626,
+  "worst": -0.0581
+ },
+ "28 short": {
+  "rows": 1511,
+  "for": 0.316,
+  "against": 0.355,
+  "for_first": 0.287,
+  "against_first": 0.323,
+  "best": 0.0642,
+  "worst": -0.0687
+ },
+ "35 buy": {
+  "rows": 592,
+  "for": 0.363,
+  "against": 0.382,
+  "for_first": 0.321,
+  "against_first": 0.338,
+  "best": 0.0681,
+  "worst": -0.0735
+ },
+ "35 short": {
+  "rows": 615,
+  "for": 0.39,
+  "against": 0.46,
+  "for_first": 0.341,
+  "against_first": 0.408,
+  "best": 0.0764,
+  "worst": -0.0871
+ },
+ "36 buy": {
+  "rows": 12668,
+  "for": 0.3,
+  "against": 0.255,
+  "for_first": 0.284,
+  "against_first": 0.238,
+  "best": 0.0595,
+  "worst": -0.053
+ },
+ "36 short": {
+  "rows": 6526,
+  "for": 0.372,
+  "against": 0.39,
+  "for_first": 0.313,
+  "against_first": 0.346,
+  "best": 0.0706,
+  "worst": -0.0725
+ },
+ "37 buy": {
+  "rows": 21482,
+  "for": 0.336,
+  "against": 0.307,
+  "for_first": 0.313,
+  "against_first": 0.28,
+  "best": 0.0664,
+  "worst": -0.0595
+ },
+ "37 short": {
+  "rows": 19474,
+  "for": 0.304,
+  "against": 0.348,
+  "for_first": 0.274,
+  "against_first": 0.323,
+  "best": 0.0563,
+  "worst": -0.0669
+ },
+ "38 buy": {
+  "rows": 6630,
+  "for": 0.297,
+  "against": 0.317,
+  "for_first": 0.281,
+  "against_first": 0.289,
+  "best": 0.0599,
+  "worst": -0.0627
+ },
+ "38 short": {
+  "rows": 4467,
+  "for": 0.35,
+  "against": 0.408,
+  "for_first": 0.308,
+  "against_first": 0.374,
+  "best": 0.0687,
+  "worst": -0.0768
+ },
+ "44 buy": {
+  "rows": 16372,
+  "for": 0.347,
+  "against": 0.302,
+  "for_first": 0.317,
+  "against_first": 0.274,
+  "best": 0.0705,
+  "worst": -0.0588
+ },
+ "44 short": {
+  "rows": 22675,
+  "for": 0.276,
+  "against": 0.28,
+  "for_first": 0.255,
+  "against_first": 0.264,
+  "best": 0.0566,
+  "worst": -0.0592
+ },
+ "63 buy": {
+  "rows": 934,
+  "for": 0.36,
+  "against": 0.329,
+  "for_first": 0.31,
+  "against_first": 0.294,
+  "best": 0.0738,
+  "worst": -0.0626
+ },
+ "64 buy": {
+  "rows": 13204,
+  "for": 0.262,
+  "against": 0.246,
+  "for_first": 0.249,
+  "against_first": 0.235,
+  "best": 0.0548,
+  "worst": -0.0514
+ },
+ "64 short": {
+  "rows": 6644,
+  "for": 0.386,
+  "against": 0.401,
+  "for_first": 0.33,
+  "against_first": 0.355,
+  "best": 0.0734,
+  "worst": -0.0764
+ },
+ "65 buy": {
+  "rows": 1576,
+  "for": 0.556,
+  "against": 0.574,
+  "for_first": 0.437,
+  "against_first": 0.447,
+  "best": 0.1191,
+  "worst": -0.123
+ },
+ "65 short": {
+  "rows": 2534,
+  "for": 0.515,
+  "against": 0.561,
+  "for_first": 0.41,
+  "against_first": 0.477,
+  "best": 0.1045,
+  "worst": -0.1192
+ },
+ "66 short": {
+  "rows": 3436,
+  "for": 0.444,
+  "against": 0.415,
+  "for_first": 0.386,
+  "against_first": 0.366,
+  "best": 0.0873,
+  "worst": -0.0805
+ },
+ "69 buy": {
+  "rows": 1476,
+  "for": 0.612,
+  "against": 0.645,
+  "for_first": 0.435,
+  "against_first": 0.505,
+  "best": 0.143,
+  "worst": -0.1459
+ },
+ "71 buy": {
+  "rows": 4201,
+  "for": 0.391,
+  "against": 0.378,
+  "for_first": 0.354,
+  "against_first": 0.337,
+  "best": 0.0755,
+  "worst": -0.0727
+ },
+ "71 short": {
+  "rows": 4171,
+  "for": 0.332,
+  "against": 0.351,
+  "for_first": 0.292,
+  "against_first": 0.328,
+  "best": 0.0643,
+  "worst": -0.0713
+ },
+ "73 short": {
+  "rows": 2907,
+  "for": 0.574,
+  "against": 0.613,
+  "for_first": 0.427,
+  "against_first": 0.49,
+  "best": 0.1229,
+  "worst": -0.1406
+ },
+ "78 buy": {
+  "rows": 1421,
+  "for": 0.405,
+  "against": 0.403,
+  "for_first": 0.35,
+  "against_first": 0.342,
+  "best": 0.0788,
+  "worst": -0.0762
+ },
+ "78 short": {
+  "rows": 6436,
+  "for": 0.339,
+  "against": 0.351,
+  "for_first": 0.307,
+  "against_first": 0.321,
+  "best": 0.0688,
+  "worst": -0.0704
+ },
+ "95 buy": {
+  "rows": 18928,
+  "for": 0.337,
+  "against": 0.333,
+  "for_first": 0.307,
+  "against_first": 0.294,
+  "best": 0.066,
+  "worst": -0.0631
+ },
+ "95 short": {
+  "rows": 18782,
+  "for": 0.291,
+  "against": 0.326,
+  "for_first": 0.266,
+  "against_first": 0.306,
+  "best": 0.0568,
+  "worst": -0.0641
+ },
+ "103 buy": {
+  "rows": 1844,
+  "for": 0.346,
+  "against": 0.319,
+  "for_first": 0.316,
+  "against_first": 0.293,
+  "best": 0.0697,
+  "worst": -0.0624
+ },
+ "103 short": {
+  "rows": 443,
+  "for": 0.375,
+  "against": 0.381,
+  "for_first": 0.336,
+  "against_first": 0.336,
+  "best": 0.0722,
+  "worst": -0.0732
+ }
+}

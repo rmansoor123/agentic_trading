@@ -6,6 +6,7 @@ import Movers from './pages/Movers'
 import Practice from './pages/Practice'
 import Plan from './pages/Plan'
 import System from './pages/System'
+import Journal from './pages/Journal'
 import Morning from './pages/Morning'
 import Running from './pages/Running'
 import Screener from './pages/Screener'
@@ -37,6 +38,7 @@ export default function App() {
           <Route index element={<Focus />} />
           <Route path="plan" element={<Plan />} />
           <Route path="system" element={<System />} />
+          <Route path="journal" element={<Journal />} />
           <Route path="morning" element={<Morning />} />
           <Route path="practice" element={<Practice />} />
           <Route path="movers" element={<Movers />} />
