@@ -74,6 +74,9 @@ fi
 # the morning plan: at most three buys and three shorts from the lists above, written down before they trade
 .venv/bin/python scripts/precompute_plan.py  >> "$LOG" 2>&1 \
   || echo "WARNING: morning plan failed (page keeps the previous one)" >> "$LOG"
+# the Trading system page: trends over 1 to 12 months and today's leads with every check behind them
+.venv/bin/python scripts/precompute_system.py  >> "$LOG" 2>&1 \
+  || echo "WARNING: trading system failed (page keeps the previous one)" >> "$LOG"
 # coverage guardrail: alert (non-fatal) if the store falls behind the authoritative
 # symbol list, so a gap like the RBLX/SNOW miss can never sit silent again.
 # threshold 300 reflects ~227 closed-end funds/preferreds in the CEF/preferred tail

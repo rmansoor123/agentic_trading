@@ -115,6 +115,9 @@ def run(data_dir: str, progress=print) -> dict:
     del bars
 
     today = L.build_books(panel, cands, as_of)
+    names = today.loc[(today["universe"] == L.DEFAULT[0]) & (today["variant"] == L.DEFAULT[1]) & (today["side"] != "hedge"), "ticker"]
+    if len(names):                                   # the signals behind each pick, for the Trading system page
+        _write_parquet(L.explain(panel, cands[L.DEFAULT[0]], names).assign(as_of=as_of), os.path.join(book_dir, "parts.parquet"))
     jpath = os.path.join(book_dir, "journal.parquet")
     journal = pd.read_parquet(jpath) if os.path.exists(jpath) else None
     journal = L.append_journal(journal, today)

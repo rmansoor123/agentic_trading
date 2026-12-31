@@ -380,6 +380,16 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
                 "industries": {"strong": [short(x) for x in ind[:3]], "weak": [short(x) for x in ind[::-1][:3]]},
                 "themes": [{"name": x["theme"], "move": x["m3"]} for x in up], "news": news or None, "economy": sorted(events, key=lambda e: e["et_time"])}
 
+    @app.get("/api/system")
+    def trading_system():
+        """The Trading system page (scripts/precompute_system.py) with the rulebook: who trades how, the signals and the strategies."""
+        from barstore.system import rulebook
+        try:
+            with open(os.path.join(data_dir, "system.json")) as f:
+                return {"available": True, **json.load(f), "rulebook": rulebook.payload()}
+        except (OSError, ValueError):
+            return {"available": False, "rulebook": rulebook.payload()}
+
     @app.get("/api/jobs")
     def scheduled_jobs():
         """Whether every scheduled job did its latest run."""

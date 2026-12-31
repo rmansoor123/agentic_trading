@@ -1841,3 +1841,11 @@ Specialized ETFs were added to it by area (config `market_map.areas`; the user: 
 with each area's plain average. Near twins (CIBR and HACK for BUG, SOXX for SMH) and funds trading under about $1M a day are left out.
 Its headings stay in view while it scrolls, and 6M, YTD, 1Y, 3Y, 5Y and 10Y returns stand in every view (`etf_compare.parquet`): totals to the
 last close, not a yearly rate. A fund that did not trade at the start of a period shows a dash.
+
+## 2026-12-30 — Trading system page, step 1: trends in five windows and leads that show their checks
+`/system`, built nightly by `scripts/precompute_system.py` (no API calls, ~25 s) from `barstore/trend.py` and `barstore/system/`. Plan: `docs/superpowers/plans/2026-12-30-trading-system-step1.md`.
+- **Trend:** the user's four rules at 1, 2, 3, 6 and 12 months for 1,875 stocks, their industries and the themes, plus an age (emerging, established, stretched, resting, fading).
+- **Leads:** the leader dip (buys, first day only, written to `system_log.parquet` before it trades, entered at the next open; it was tested at the next close) and the Daily Book's
+  five strongest each way, with every signal's value and score (`book/parts.parquet`). Both are on trial. What speaks against a trade is listed and decides nothing yet.
+- **Takeovers:** ten sessions without a move of 0.6% means the price is held by an agreed deal. Such stocks no longer reach the leads or the Morning plan (CCC, bought at $7.75, was a pick at $7.74 for Dec 31).
+- **The 40 strategies** of the user's notes are listed by kind of trader with where each stands. Nothing else was removed or changed.

@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from barstore.book import construct as C
-from barstore.book.composite import Candidate, composite
+from barstore.book.composite import Candidate, composite, group_of, signal_ranks
 from barstore.book.inputs import IND
 from barstore.book.replay import book_returns
 
@@ -148,3 +148,14 @@ def summary(track: pd.DataFrame) -> dict:
             "months": int(len(months)), "sharpe": _f(sharpe),
             "first": str(t["as_of"].iloc[0]), "last": str(t["as_of"].iloc[-1]),
             "review_in": max(0, REVIEW_AFTER - days), "status": status}
+
+
+def explain(today: pd.DataFrame, chosen: list[Candidate], tickers) -> pd.DataFrame:
+    """Why the default book ranks a stock where it does: one row a ticker and signal with the raw value and its rank from 0 (worst to own) to 1 (best).
+    `today` is the same single-date panel the book was built from, so the ranks are the ones behind its score."""
+    frame = today.reset_index(drop=True)
+    want, rows = frame["ticker"].isin(set(tickers)), []
+    for c in chosen + ([IND] if IND.column in frame.columns else []):
+        r = signal_ranks(frame, c.column, c.orientation, min_names=20)
+        rows.append(pd.DataFrame({"ticker": frame.loc[want, "ticker"], "signal": c.name, "group": group_of(c), "value": frame.loc[want, c.column].astype("float64"), "rank": r[want].astype("float64")}))
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(columns=["ticker", "signal", "group", "value", "rank"])

@@ -520,6 +520,28 @@ export interface MorningPlan {
   industries: { strong: PlanMove[]; weak: PlanMove[] }; themes: PlanMove[]; news: NewsTrades | null; news_trades?: PlanPick[]; news_summary?: { buy: PlanSide; short: PlanSide }
   economy: { et_date: string; et_time: string; event: string; importance: string; estimate: number | null; previous: number | null; unit: string }[]
 }
+export type Win = '1M' | '2M' | '3M' | '6M' | '12M'
+export interface SystemCheck { group: string; label: string; value: string; need: string; ok: boolean }
+export interface SystemSignal { group: string; label: string; value: string; score: number | null; ok: boolean | null }
+export interface SystemLead {
+  ticker: string; name: string; industry: string | null; market_cap: number | null; side: 'buy' | 'short'; close: number; grades: Record<Win, number | null>; returns: Record<Win, number | null>
+  stage: [string, string]; steady: number | null; report_date: string | null; exit_date: string | null; chart: number[]; against: string[]; strategy: 'dip' | 'book'; state: 'triggered' | 'waiting'
+  trigger?: number; quarter?: string; filed?: string; checks?: SystemCheck[]; score?: number; signals?: SystemSignal[]
+}
+export interface SystemGroup { name: string; kind: 'industry' | 'theme'; n: number; score: number; wave: 'up' | 'down' | null; members?: string[]; windows: Record<Win, { up: number; down: number; ret: number | null; wave: 'up' | 'down' | null }> }
+export interface SystemStock { t: string; n: string; i: string; c: number | null; g: (number | null)[]; r: (number | null)[]; s: [string, string]; co: string; p: boolean; d: number | null }
+export interface SystemRule { name: string; side: string; persona: string; idea: string; rules: string[]; record: string; warning: string }
+export interface Rulebook {
+  status: Record<string, string>; rules: { dip: SystemRule; book: SystemRule }
+  personas: { key: string; name: string; hold: string; edge: string; have: string; lack: string; count: number; live: string[]; next: string[] }[]
+  strategies: { n: number; name: string; persona: string; status: string; note: string }[]; signals: { group: string; name: string; tells: string; source: string; state: 'lead' | 'shown' | 'next' | 'missing' }[]
+}
+export interface SystemResponse {
+  available: boolean; rulebook: Rulebook; as_of: string; trade_date: string; updated: string
+  market: { spy: number; vs_200d: number; up: boolean; above: number; stocks: number; counts: Record<Win, { up: number; down: number }> }
+  groups: SystemGroup[]; stocks: SystemStock[]; dips: SystemLead[]; book: SystemLead[]; book_note: string | null; passed_over: { ticker: string; name: string; side: string }[]
+  book_live: { days: number; cumulative: number | null; spy_cumulative: number | null; first: string | null; last: string | null }; trades: PlanPick[]; summary: PlanSide
+}
 export interface NewsTrade {
   kind: 'group' | 'stock'; title: string; label: string; middle: number; headline: { date: string; title: string; link: string }
   stocks: { ticker: string; name: string; prev_close: number; price: number; gap: number; stop_pct: number }[]
@@ -911,6 +933,7 @@ export const api = {
   playbookTrack: () => get<TrackResponse>('/playbook/track'),
   focus: () => get<FocusResponse>('/focus'),
   plan: () => get<MorningPlan>('/plan'),
+  system: () => get<SystemResponse>('/system'),
   practice: () => get<PracticeResponse>('/practice'),
   screens: () => get<ScreensResponse>('/screens'),
   themes: () => get<ThemesResponse>('/themes'),

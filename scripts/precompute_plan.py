@@ -127,6 +127,8 @@ def evening(data_dir: str, adapter=None, now: dt.datetime | None = None) -> dict
     news: dict[str, list[dict]] = {}
 
     def takeover(c):
+        if P.pinned(c["chart"]):
+            return True
         news[c["ticker"]] = headlines(adapter, c["ticker"], c["name"], now)
         return any(is_takeover_target(h["title"], c["ticker"], c["name"]) for h in news[c["ticker"]])
     b, s = candidates(data_dir, as_of, store)
@@ -185,7 +187,7 @@ def morning(data_dir: str, adapter, now: dt.datetime | None = None) -> dict:
             c["now"] = {"price": float(p), "move": move, "skip": P.advice(side, move, c["stop_pct"], c["target_pct"])}
         found = headlines(adapter, c["ticker"], c["name"], now)
         c["headline"] = found[0] if found else c["headline"]
-        if any(is_takeover_target(h["title"], c["ticker"], c["name"]) for h in found):
+        if P.pinned(c["chart"]) or any(is_takeover_target(h["title"], c["ticker"], c["name"]) for h in found):
             c["now"] = {**(c["now"] or {"price": c["close"], "move": 0.0}), "skip": "takeover news"}
     out["updated"] = now.isoformat(timespec="seconds")
     _write(data_dir, out)

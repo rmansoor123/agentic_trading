@@ -11,6 +11,7 @@ from barstore import market_calendar
 TOP, MIN_DOLLARS = 3, 20e6
 HOLD = {"buy": 10, "short": 5}
 STOP_ATR, TARGET_ATR, SHORT_STOP = 2.0, 3.0, 0.20
+PINNED = 0.006
 FELL = 0.10                 # a short already down this much before the open has had its move
 COLUMNS = ["as_of", "side", "ticker", "name", "source", "stop", "target", "recorded_at"]     # stop, target: fractions of the entry
 
@@ -44,6 +45,12 @@ def choose(side: str, candidates: list[dict], other_side: set[str], as_of: str, 
         used.add(ind)
         out.append(c)
     return out, left
+
+
+def pinned(closes) -> bool:
+    """Ten sessions without a move of PINNED or more: the price is held in place, nearly always by an agreed takeover, so nothing is left to gain."""
+    c = [float(x) for x in closes if x == x][-11:]
+    return len(c) == 11 and max(abs(b / a - 1) for a, b in zip(c, c[1:])) < PINNED
 
 
 def levels(side: str, close: float, atr: float | None) -> tuple[float | None, float | None]:

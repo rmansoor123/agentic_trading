@@ -7,6 +7,7 @@ interface Item { to: string; label: string; icon: string; end?: boolean }
 const NAV: { title: string; items: Item[]; note?: string }[] = [
   { title: 'Start here', items: [
     { to: '/plan', label: 'Morning plan', icon: '➤' },
+    { to: '/system', label: 'Trading system', icon: '◈' },
   ] },
   { title: '1. Global macro', items: [
     { to: '/market', label: 'Global macro view', icon: '◍' },

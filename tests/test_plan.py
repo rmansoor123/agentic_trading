@@ -72,3 +72,8 @@ def test_waiting_and_no_fill_and_summary():
     assert P.trades(log("buy", -0.1, 0.1), {}, FLAT.head(2))[0]["status"] == "no_fill"
     s = P.summary(P.trades(log("buy", -0.1, 0.1), {"A": FLAT.head(3)}, FLAT.head(3)))
     assert s["buy"]["open"] == 1 and s["buy"]["ret"] == 0 and "ret" not in s["short"]
+
+
+def test_a_price_held_by_a_takeover_is_seen():
+    held = [7.70, 7.71, 7.72, 7.74, 7.74, 7.74, 7.75, float("nan"), 7.75, 7.75, 7.74, 7.74]
+    assert P.pinned(held) and not P.pinned(held[-8:]) and not P.pinned(held[:-1] + [7.80])

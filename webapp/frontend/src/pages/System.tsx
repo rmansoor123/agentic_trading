@@ -1,0 +1,240 @@
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { api, type Rulebook, type SystemGroup, type SystemLead, type SystemResponse, type SystemRule, type Win } from '../lib/api'
+import { useAsync } from '../lib/useAsync'
+import { usd, signedPct, mktcap } from '../lib/format'
+import { Badge, Card, PageHeader, Spinner, ErrorBanner, Empty } from '../components/ui'
+import { Spark } from '../components/StockBits'
+
+const WINS: Win[] = ['1M', '2M', '3M', '6M', '12M']
+const day = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+const tone = (n: number | null | undefined) => (n == null ? 'text-gray-500' : n >= 0 ? 'text-emerald-700' : 'text-red-700')
+const GRADE: Record<string, [string, string]> = {
+  '3': ['Strong up', 'bg-emerald-600 text-white'], '2': ['Medium up', 'bg-emerald-200 text-emerald-900'], '1': ['Weak up', 'bg-emerald-50 text-emerald-800'], '0': ['No trend', 'bg-gray-50 text-gray-500'],
+  '-1': ['Weak down', 'bg-red-50 text-red-800'], '-2': ['Medium down', 'bg-red-200 text-red-900'], '-3': ['Strong down', 'bg-red-600 text-white'],
+}
+const STAGE: Record<string, string> = {
+  emerging: 'strong for a month or two, not yet over a year', established: 'moving the same way over one, three and six months', stretched: 'established, and moved twice its normal month in the last one',
+  resting: 'strong over six months, pausing this month', fading: 'the long trend is there, but three months have stopped following', 'short-lived': 'only the last month is moving',
+}
+
+function Grade({ g, r }: { g: number | null; r: number | null }) {
+  const [label, cls] = g == null ? ['Too new', 'bg-white text-gray-400'] : GRADE[String(g)]
+  return <span title={label} aria-label={`${label}, ${r == null ? 'no return' : signedPct(r, 0)}`} className={`tnum inline-block w-16 rounded px-1.5 py-0.5 text-right text-xs font-medium ${cls}`}>{r == null ? '—' : signedPct(r, 0)}</span>
+}
+
+function Rule({ r, children }: { r: SystemRule; children?: React.ReactNode }) {
+  return (
+    <Card className="mb-4 p-5 text-sm text-gray-700">
+      <p>{r.idea}</p>
+      <ol className="mt-3 list-decimal space-y-1 pl-5">{r.rules.map((x) => <li key={x}>{x}</li>)}</ol>
+      <p className="mt-3"><span className="font-medium text-gray-900">Record.</span> {r.record}</p>
+      {children}
+      <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-amber-900">{r.warning}</p>
+    </Card>
+  )
+}
+
+function Lead({ x }: { x: SystemLead }) {
+  const buy = x.side === 'buy', wait = x.state === 'waiting'
+  return (
+    <Card className="flex flex-col p-5">
+      <div id={`${x.strategy}-${x.ticker}`} className="flex scroll-mt-4 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Link to={`/research?ticker=${x.ticker}`} className="text-lg font-semibold text-gray-900 hover:text-indigo-700">{x.ticker}</Link>
+            <Badge tone={wait ? 'gray' : buy ? 'green' : 'red'}>{wait ? 'Waiting' : buy ? 'Buy' : 'Short'}</Badge>
+          </div>
+          <div className="truncate text-sm text-gray-600" title={x.name}>{x.name}</div>
+          <div className="text-xs text-gray-500">{x.industry ?? 'Industry unknown'}{x.market_cap ? `, ${mktcap(x.market_cap)}` : ''}</div>
+        </div>
+        <Spark values={x.chart} tone={buy ? '#047857' : '#dc2626'} />
+      </div>
+      <p className="tnum mt-3 text-sm text-gray-900">
+        {x.strategy === 'dip'
+          ? wait ? <>Closed at {usd(x.close, 2)}. Becomes a buy after a close above <b>{usd(x.trigger ?? 0, 2)}</b>.</> : <>Buy at the next open (last close {usd(x.close, 2)}). Sell at the close on <b>{x.exit_date && day(x.exit_date)}</b>.</>
+          : <>{buy ? 'Buy' : 'Short'} at the next open (last close {usd(x.close, 2)}). Close it when it drops off the list. Score <b>{x.score}</b> of 100.</>}
+      </p>
+      <div className="mt-3 grid grid-cols-5 gap-1 text-center">
+        {WINS.map((w) => <div key={w}><div className="text-xs text-gray-500">{w}</div><Grade g={x.grades[w]} r={x.returns[w]} /></div>)}
+      </div>
+      {x.stage[0] !== 'none' && <p className="mt-2 text-xs text-gray-600">Trend: {x.stage[1]} {x.stage[0]}, {STAGE[x.stage[1]]}.{x.steady != null && ` Ahead of the S&P on ${Math.round(x.steady * 100)}% of the last 63 days.`}</p>}
+      {x.checks && (
+        <table className="mt-3 w-full text-xs">
+          <thead><tr className="text-gray-500"><th className="pb-1 text-left font-medium">Check</th><th className="pb-1 text-left font-medium">Now</th><th className="pb-1 text-left font-medium">Needs</th></tr></thead>
+          <tbody>{x.checks.map((c) => (
+            <tr key={c.label} className="border-t border-gray-100 align-top">
+              <td className="py-1 pr-2 text-gray-900"><span className={c.ok ? 'text-emerald-700' : 'text-amber-700'} aria-label={c.ok ? 'met' : 'not met'}>{c.ok ? '✓' : '○'}</span> {c.label}</td>
+              <td className="tnum py-1 pr-2 text-gray-700">{c.value}</td><td className="py-1 text-gray-500">{c.need}</td>
+            </tr>))}</tbody>
+        </table>)}
+      {x.signals && (
+        <table className="mt-3 w-full text-xs">
+          <thead><tr className="text-gray-500"><th className="pb-1 text-left font-medium">Signal</th><th className="pb-1 text-left font-medium">Now</th><th className="pb-1 text-right font-medium">Score</th></tr></thead>
+          <tbody>{x.signals.map((s) => (
+            <tr key={s.label} className="border-t border-gray-100 align-top">
+              <td className="py-1 pr-2 text-gray-900">{s.label}</td><td className="tnum py-1 pr-2 text-gray-700">{s.value}</td>
+              <td className={`tnum py-1 text-right font-medium ${s.ok == null ? 'text-gray-400' : s.ok ? (buy ? 'text-emerald-700' : 'text-red-700') : 'text-gray-500'}`}>{s.score ?? '—'}</td>
+            </tr>))}</tbody>
+        </table>)}
+      {x.against.length > 0 && <div className="mt-3 text-xs text-gray-700"><div className="font-medium text-gray-900">Against it</div><ul className="list-disc space-y-0.5 pl-4">{x.against.map((a) => <li key={a}>{a}</li>)}</ul></div>}
+      <p className="mt-auto pt-3 text-xs text-gray-500">{x.report_date ? `Next earnings ${day(x.report_date)}.` : 'No earnings date known yet.'}{x.quarter && ` Company figures: quarter to ${day(x.quarter)}, filed ${day(x.filed ?? x.quarter)}.`}</p>
+    </Card>
+  )
+}
+
+function AtAGlance({ d }: { d: SystemResponse }) {
+  const side = (s: 'buy' | 'short') => [...d.dips.filter((x) => x.state === 'triggered'), ...d.book].filter((x) => x.side === s)
+  return (
+    <div className="mb-8 grid grid-cols-1 gap-4 lg:grid-cols-2">{(['buy', 'short'] as const).map((s) => (
+      <Card key={s} className="overflow-x-auto p-5"><h2 className="mb-2 text-base font-semibold text-gray-900">{s === 'buy' ? 'Buys' : 'Shorts'}</h2>
+        <table className="w-full text-sm"><tbody>{side(s).map((x) => (
+          <tr key={x.strategy + x.ticker} className="border-t border-gray-100"><td className="py-1.5 pr-2"><a href={`#${x.strategy}-${x.ticker}`} className="font-semibold text-gray-900 hover:text-indigo-700">{x.ticker}</a></td>
+            <td className="max-w-40 truncate py-1.5 pr-2 text-gray-600" title={x.name}>{x.name}</td><td className="tnum py-1.5 pr-2 text-right text-gray-900">{usd(x.close, 2)}</td>
+            <td className="whitespace-nowrap py-1.5 pr-2 text-gray-600">{x.strategy === 'dip' ? 'Leader dip' : 'Daily Book'}</td><td className={`whitespace-nowrap py-1.5 text-right ${x.against.length ? 'text-amber-800' : 'text-gray-500'}`}>{x.against.length ? `${x.against.length} against` : 'none against'}</td></tr>))}</tbody></table></Card>))}
+    </div>
+  )
+}
+
+function Leads({ d }: { d: SystemResponse }) {
+  const fired = d.dips.filter((x) => x.state === 'triggered'), waiting = d.dips.filter((x) => x.state === 'waiting'), live = d.book_live
+  const grid = 'grid grid-cols-1 items-start gap-4 lg:grid-cols-2'
+  const h3 = 'mb-2 mt-5 text-sm font-semibold text-gray-900'
+  return (
+    <>
+      <p className="mb-5 text-sm text-gray-600">For the open on {day(d.trade_date)}. Practice only. Two strategies make leads today; every check that put a stock here is on its card. Select a ticker to jump to it.</p>
+      <AtAGlance d={d} />
+      <section className="mb-10">
+        <h2 className="mb-3 text-lg font-semibold text-gray-900">Leader dip: buys</h2>
+        <Rule r={d.rulebook.rules.dip}>
+          <p className="mt-2"><span className="font-medium text-gray-900">Live.</span> {d.summary.ret == null ? `Followed from its first pick. ${d.summary.waiting} waiting for the open.` : `${d.summary.closed ? `${d.summary.closed} finished` : `${d.summary.open} open`}, average ${signedPct(d.summary.ret)}, ${signedPct(d.summary.vs_spy ?? 0)} against the S&P.`}</p>
+        </Rule>
+        <h3 className={h3}>Triggered ({fired.length})</h3>
+        {fired.length ? <div className={grid}>{fired.map((x) => <Lead key={x.ticker} x={x} />)}</div> : <p className="text-sm text-gray-600">None today. No trade is a valid answer.</p>}
+        <h3 className={h3}>Waiting to turn up ({waiting.length}), closest first</h3>
+        <div className="space-y-2">{waiting.map((x) => (
+          <details key={x.ticker} className="rounded-xl bg-white px-5 py-3 text-sm shadow-[0_1px_3px_rgba(0,0,0,0.1)]"><summary className="cursor-pointer text-gray-700"><b className="font-semibold text-gray-900">{x.ticker}</b> {x.name}: <span className="tnum">a buy after a close above <b>{usd(x.trigger ?? 0, 2)}</b>, {signedPct((x.trigger ?? x.close) / x.close - 1)} from {usd(x.close, 2)}</span></summary><div className="mt-3 max-w-xl"><Lead x={x} /></div></details>))}</div>
+      </section>
+      <section>
+        <h2 className="mb-3 text-lg font-semibold text-gray-900">Daily Book: buys and shorts</h2>
+        <Rule r={d.rulebook.rules.book}>
+          {live.days > 0 && live.first && live.last && <p className="mt-2"><span className="font-medium text-gray-900">Live.</span> {live.days} days from {day(live.first)} to {day(live.last)}: {signedPct(live.cumulative ?? 0)}, S&amp;P {signedPct(live.spy_cumulative ?? 0)}. Too short to judge.</p>}
+        </Rule>
+        {d.book_note && <p className="text-sm text-amber-800">{d.book_note}</p>}
+        {(['buy', 'short'] as const).map((s) => (
+          <div key={s}><h3 className={h3}>{s === 'buy' ? 'Its five strongest buys' : 'Its five strongest shorts'}</h3>
+            <p className="mb-2 text-xs text-gray-500">{s === 'buy' ? 'A score near 100 argues for buying.' : 'A score near 0 argues for shorting.'}</p>
+            <div className={grid}>{d.book.filter((x) => x.side === s).map((x) => <Lead key={x.ticker} x={x} />)}</div></div>))}
+        {d.passed_over.length > 0 && <p className="mt-4 text-sm text-gray-600">Left out because the price has hardly moved for two weeks, most likely an agreed takeover: {d.passed_over.map((x) => x.ticker).join(', ')}.</p>}
+      </section>
+    </>
+  )
+}
+
+function Groups({ rows, pick, picked }: { rows: SystemGroup[]; pick: (g: SystemGroup) => void; picked: string }) {
+  return (
+    <table className="w-full min-w-[720px] text-sm">
+      <thead className="sticky top-0 bg-white"><tr className="text-xs text-gray-500"><th className="py-2 pl-5 text-left font-medium">Industry or theme</th><th className="px-2 text-right font-medium">Stocks</th>{WINS.map((w) => <th key={w} className="px-2 text-right font-medium">{w}</th>)}</tr></thead>
+      <tbody>{rows.map((g) => (
+        <tr key={g.kind + g.name} className={`border-t border-gray-100 ${picked === g.kind + g.name ? 'bg-indigo-50' : ''}`}>
+          <td className="py-1.5 pl-5"><button onClick={() => pick(g)} className="text-left font-medium text-gray-900 hover:text-indigo-700">{g.name}</button>{g.kind === 'theme' && <span className="ml-2 text-xs text-gray-500">theme</span>}</td>
+          <td className="tnum px-2 text-right text-gray-600">{g.n}</td>
+          {WINS.map((w) => { const x = g.windows[w], down = x.down > x.up, s = down ? x.down : x.up
+            return <td key={w} className="tnum whitespace-nowrap px-2 text-right"><span className={x.wave === 'up' ? 'font-semibold text-emerald-700' : x.wave === 'down' ? 'font-semibold text-red-700' : 'text-gray-500'}>{s ? `${Math.round(s * 100)}% ${down ? 'down' : 'up'}` : '—'}</span><span className="ml-1.5 text-xs text-gray-500">{x.ret == null ? '' : signedPct(x.ret, 0)}</span></td> })}
+        </tr>))}</tbody>
+    </table>
+  )
+}
+
+function Trending({ d }: { d: SystemResponse }) {
+  const [side, setSide] = useState<'up' | 'down'>('up'), [stage, setStage] = useState('all'), [group, setGroup] = useState<SystemGroup | null>(null), [co, setCo] = useState('all'), [find, setFind] = useState(''), [win, setWin] = useState<Win>('3M'), [more, setMore] = useState(60)
+  const groups = useMemo(() => [...d.groups].sort((a, b) => (b.windows[win].up - b.windows[win].down - (a.windows[win].up - a.windows[win].down)) * (side === 'up' ? 1 : -1)), [d, win, side])
+  const rows = useMemo(() => {
+    const s = side === 'up' ? 1 : -1, k = WINS.indexOf(win), q = find.trim().toUpperCase()
+    return d.stocks.filter((x) => (q ? x.t.startsWith(q) || x.n.toUpperCase().includes(q) : (x.g[k] ?? 0) * s >= 2 && (stage === 'all' || (x.s[0] === side && x.s[1] === stage)) && (co === 'all' || x.co === co)) && (!group || (group.members ? group.members.includes(x.t) : x.i === group.name)))
+      .sort((a, b) => s * ((b.g[k] ?? 0) - (a.g[k] ?? 0)) || s * ((b.r[k] ?? 0) - (a.r[k] ?? 0)))
+  }, [d, side, stage, co, find, group, win])
+  const select = 'rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900'
+  return (
+    <>
+      <div className="mb-4 flex flex-wrap items-end gap-3 text-sm">
+        <label className="text-gray-600">Direction<br /><select className={select} value={side} onChange={(e) => setSide(e.target.value as 'up' | 'down')}><option value="up">Up</option><option value="down">Down</option></select></label>
+        <label className="text-gray-600">Window<br /><select className={select} value={win} onChange={(e) => setWin(e.target.value as Win)}>{WINS.map((w) => <option key={w}>{w}</option>)}</select></label>
+        <label className="text-gray-600">Trend age<br /><select className={select} value={stage} onChange={(e) => setStage(e.target.value)}><option value="all">Any</option>{Object.keys(STAGE).map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</select></label>
+        <label className="text-gray-600">Company<br /><select className={select} value={co} onChange={(e) => setCo(e.target.value)}><option value="all">Any</option><option value="growing">Growing</option><option value="shrinking">Shrinking</option></select></label>
+        <label className="text-gray-600">Find a stock<br /><input className={select} value={find} onChange={(e) => setFind(e.target.value)} placeholder="NVDA" /></label>
+      </div>
+      {stage !== 'all' && <p className="mb-3 text-sm text-gray-600">{stage[0].toUpperCase() + stage.slice(1)}: {STAGE[stage]}.</p>}
+      <Card className="mb-6"><h2 className="px-5 pt-4 text-base font-semibold text-gray-900">Industries and themes, {win} {side} first</h2>
+        <p className="px-5 pb-2 text-sm text-gray-600">Share of the group's stocks in a strong trend, then the middle stock's return. Coloured when it moves as a wave: at least a third of the group. Select a name to see its stocks below.</p>
+        <div className="max-h-96 overflow-auto"><Groups rows={groups} pick={(g) => setGroup(group === g ? null : g)} picked={group ? group.kind + group.name : ''} /></div></Card>
+      <Card><div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4"><h2 className="text-base font-semibold text-gray-900">{group ? group.name : 'Stocks'}: {rows.length} {find ? 'found' : `in a medium or strong ${win} trend ${side}`}</h2>{group && <button onClick={() => setGroup(null)} className="text-sm font-medium text-indigo-700">Show all groups</button>}</div>
+        <p className="px-5 pb-2 text-sm text-gray-600">Returns, coloured by trend: the darker, the stronger. Prices of $5 and more, with $20M or more traded a day.</p>
+        <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-sm">
+          <thead><tr className="text-xs text-gray-500"><th className="py-2 pl-5 text-left font-medium">Stock</th>{WINS.map((w) => <th key={w} className="px-1 text-right font-medium">{w}</th>)}<th className="px-3 text-left font-medium">Trend age</th><th className="px-3 text-left font-medium">Company</th><th className="pr-5 text-right font-medium">Days ahead of S&amp;P</th></tr></thead>
+          <tbody>{rows.slice(0, more).map((x) => (
+            <tr key={x.t} className="border-t border-gray-100">
+              <td className="py-1.5 pl-5"><Link to={`/research?ticker=${x.t}`} className="font-semibold text-gray-900 hover:text-indigo-700">{x.t}</Link><span className="ml-2 text-xs text-gray-600">{x.n.length > 26 ? `${x.n.slice(0, 25)}…` : x.n}</span>{x.p && <span className="ml-2" title="Its price has hardly moved for two weeks"><Badge tone="amber">likely takeover</Badge></span>}</td>
+              {WINS.map((w, i) => <td key={w} className="px-1 text-right"><Grade g={x.g[i]} r={x.r[i]} /></td>)}
+              <td className="px-3 text-gray-700">{x.s[0] === 'none' ? '—' : `${x.s[1][0].toUpperCase()}${x.s[1].slice(1)} ${x.s[0]}`}</td><td className="px-3 text-gray-700">{x.co === 'unknown' ? 'Not known' : x.co[0].toUpperCase() + x.co.slice(1)}</td>
+              <td className="tnum pr-5 text-right text-gray-700">{x.d == null ? '—' : `${Math.round(x.d * 100)}%`}</td>
+            </tr>))}</tbody>
+        </table></div>
+        {rows.length > more && <div className="px-5 py-3"><button onClick={() => setMore(more + 100)} className="text-sm font-medium text-indigo-700">Show 100 more</button></div>}
+        {!rows.length && <p className="px-5 py-4 text-sm text-gray-600">No stock fits these choices.</p>}</Card>
+    </>
+  )
+}
+
+const STATE = { lead: ['Decides leads', 'green'], shown: ['Shown, decides nothing', 'indigo'], next: ['Being added', 'amber'], missing: ['Missing data', 'gray'] } as const
+function Signals({ b }: { b: Rulebook }) {
+  const groups = [...new Set(b.signals.map((s) => s.group))]
+  return (
+    <Card className="overflow-x-auto p-5">
+      <p className="mb-3 text-sm text-gray-600">Everything the system reads, and whether it already decides a lead.</p>
+      <table className="w-full min-w-[680px] text-sm"><thead><tr className="text-xs text-gray-500"><th className="pb-2 text-left font-medium">Signal</th><th className="pb-2 text-left font-medium">What it tells</th><th className="pb-2 text-left font-medium">Read from</th><th className="pb-2 text-left font-medium">Use</th></tr></thead>
+        {groups.map((g) => <tbody key={g}><tr><th colSpan={4} className="pb-1 pt-4 text-left text-sm font-semibold text-gray-900">{g}</th></tr>
+          {b.signals.filter((s) => s.group === g).map((s) => <tr key={s.name} className="border-t border-gray-100 align-top"><td className="py-2 pr-3 font-medium text-gray-900">{s.name}</td><td className="py-2 pr-3 text-gray-700">{s.tells}</td><td className="py-2 pr-3 text-gray-600">{s.source}</td><td className="whitespace-nowrap py-2"><Badge tone={STATE[s.state][1]}>{STATE[s.state][0]}</Badge></td></tr>)}</tbody>)}
+      </table>
+    </Card>
+  )
+}
+
+const TONE: Record<string, 'green' | 'amber' | 'indigo' | 'gray' | 'red'> = { on_trial: 'green', next: 'amber', to_test: 'indigo', partial: 'indigo', no_edge: 'gray', missing: 'gray' }
+function Traders({ b }: { b: Rulebook }) {
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-gray-600">The 40 strategies from your notes, by the trader who uses them, and where each one stands here.</p>
+      {b.personas.map((p) => (
+        <Card key={p.key} className="p-5">
+          <h2 className="text-base font-semibold text-gray-900">{p.name} <span className="ml-1 text-sm font-normal text-gray-500">{p.hold}</span></h2>
+          <p className="mt-1 text-sm text-gray-700">{p.edge}. {p.live.length ? <b className="font-medium text-emerald-700">Making leads: {p.live.join(', ')}.</b> : p.next.length ? <b className="font-medium text-amber-800">No leads yet. Being tested next: {p.next.join(', ')}.</b> : <b className="font-medium text-gray-900">No leads yet.</b>}</p>
+          <p className="mt-1 text-xs text-gray-500">Data here: {p.have}.{p.lack && ` Missing: ${p.lack}.`}</p>
+          <ul className="mt-3 divide-y divide-gray-100 text-sm">{b.strategies.filter((s) => s.persona === p.key).map((s) => (
+            <li key={s.n} className="grid grid-cols-1 gap-x-3 py-2 md:grid-cols-[14rem_12rem_1fr]"><span className="font-medium text-gray-900">{s.name}</span><span><Badge tone={TONE[s.status]}>{b.status[s.status]}</Badge></span><span className="text-gray-600">{s.note}</span></li>))}</ul>
+        </Card>))}
+    </div>
+  )
+}
+
+const TABS = ['Leads today', 'What is trending', 'Signals', 'Traders and strategies'] as const
+export default function System() {
+  const { data: d, loading, error } = useAsync(() => api.system(), [])
+  const [tab, setTab] = useState<(typeof TABS)[number]>('Leads today')
+  const m = d?.available ? d.market : null
+  return (
+    <div>
+      <PageHeader title="Trading system" subtitle={d?.available ? `On the close of ${day(d.as_of)}` : 'Trends, strategies and leads with every check shown'} />
+      {loading && <Spinner />}
+      {error && <ErrorBanner message={String(error)} />}
+      {m && <Card className="mb-5 p-5 text-sm text-gray-700"><p><b className="font-semibold text-gray-900">Market.</b> The S&amp;P 500 is <span className={`tnum font-medium ${tone(m.vs_200d)}`}>{Math.abs(m.vs_200d * 100).toFixed(1)}% {m.up ? 'above' : 'below'}</span> its 200-day average, and {Math.round(m.above * 100)}% of the {m.stocks.toLocaleString()} stocks followed are above theirs.</p>
+        <p className="tnum mt-1">Strong trends: {WINS.map((w) => `${w} ${m.counts[w].up} up, ${m.counts[w].down} down`).join('; ')}.</p></Card>}
+      {d && <div role="tablist" className="mb-5 flex flex-wrap gap-2">{TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === t ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>{t}</button>)}</div>}
+      {d && !d.available && (tab === 'Leads today' || tab === 'What is trending') && <Empty message="Built after the next evening run." />}
+      {d?.available && tab === 'Leads today' && <Leads d={d} />}
+      {d?.available && tab === 'What is trending' && <Trending d={d} />}
+      {d && tab === 'Signals' && <Signals b={d.rulebook} />}
+      {d && tab === 'Traders and strategies' && <Traders b={d.rulebook} />}
+    </div>
+  )
+}
