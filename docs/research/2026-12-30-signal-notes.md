@@ -100,3 +100,12 @@ stocks at $5+ and $20M+ a day, today's industry labels, industries of 5+, 149 mo
 - Since 2014 (exploratory): 78% of strong uptrends were still in an uptrend 63 sessions later, 65% of strong downtrends still down. Over those 63 sessions strong up +3.3% (level with SPY, 57% rose, average rise 13.7%, fall 10.5%);
   strong down +1.3%, 2.1 points behind SPY (t against the average stock -1.6). With SPY under its 200-day average, strong up trailed the average stock by 1.3 points.
 - Use: the trend grade is the first filter, never the whole reason to trade. User is also getting strategies from another bot; turn each into exact rules and compare all on the same years.
+
+## Trend in five windows, with company growth (`docs/research/code/trend_windows.py`)
+- The user wants trend at 1, 2, 3, 6 and 12 months, not only against the 200-day average. Each window uses its own average (close above it, and rising), then a point each: highs climbing and lows climbing over the
+  window's three thirds, ahead of SPY by half the stock's normal move, a window high in the last fifth. Strong 3-4, medium 2, weak 0-1; down is the mirror.
+- Growing: latest quarter's profit and sales above a year ago, profit up in 3 of 4 quarters, 12-month operating cash up, known from the filing date. 614 growing and 60 shrinking of 1,826 on 2026-12-30.
+- Reading the windows together: all windows up = established; 1-2 months strong but 12 not up = emerging; 6 months strong and 1 month resting = pause in a leader. Down the same way.
+- Since 2014, next 63 sessions, exploratory: every up group ends within a point of SPY (growing + all windows: level, 57.6% rose, +12.8% against -9.7%). Down groups lag SPY by 0.7 to 2.3 points; shrinking +
+  6 months down + bouncing lags most (-2.3, t -1.5). With SPY under its 200-day average the strong-up groups trail the average stock by 0.4 to 3.6 points. So: a ranked watchlist, with entry, exit and market rule still to be settled.
+- User feedback: be proactive, run the next obvious step without asking, lead with lists they can use.
