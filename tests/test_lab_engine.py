@@ -87,6 +87,13 @@ def test_04_hand_worked_trades(side, entry, out, rows, want):
     assert z["gross"][0] == pytest.approx(side * (want[1] / want[0] - 1))
 
 
+def test_04a_a_stop_given_as_a_price():
+    w, s = bars([[100, 101, 99, 100], [98, 99, 95, 97], FLAT, FLAT, FLAT]); at = np.full(s.shape, 97.0)
+    z = E.simulate(w, s, 1, out=E.Exit(days=3, stop_at=at, target=2), cost=0)
+    assert (z["got"][0], z["how"][0]) == (97, "stop") and z["risk"][0] == pytest.approx(.03)
+    assert E.simulate(w, s, 1, out=E.Exit(days=3, stop_at=np.full(s.shape, 100.5)), cost=0).empty        # opened below its stop
+
+
 def test_04b_orders_that_never_fill_are_not_trades_and_a_broken_idea_leaves_at_the_next_open():
     w, s = bars([[99, 100, 98.9, 99.5]] * 6)
     assert E.simulate(w, s, 1, "break").empty
@@ -100,7 +107,7 @@ def test_05_a_stock_picked_every_month_end_is_held_every_month_in_trades_and_in_
     turn = np.full(300, -1); turn[ends] = ends + 21                                # sold at the open where the next list is bought
     z = E.simulate(w, s, 1, out=E.Exit(days=25, rotate=turn), cost=0)
     assert len(z) == 36 and set(z["how"]) == {"renewed"}
-    p = E.portfolio(z, w, 1, slots=3, cost=0)
+    p = E.portfolio(z, w, 1, slots=3)
     assert (p["held"].loc[31:270] == 3).all()                                      # never empty, never skipping a month
     assert len(E.simulate(w, s, 1, out=E.Exit(days=21))) == 18                     # the old fault, kept visible
 
@@ -152,7 +159,7 @@ def test_11_costs_are_paid_both_ways():
     w = market(days=300); s = signals(w["close"].shape, 0.01, 6)
     a, b = (E.simulate(w, s, 1, cost=k) for k in (0, 0.002))
     assert np.allclose(a["net"] - b["net"], 0.004)
-    assert E.portfolio(b, w, 1, cost=0.002)["value"].iloc[-1] < E.portfolio(a, w, 1, cost=0)["value"].iloc[-1]
+    assert E.portfolio(b, w, 1)["value"].iloc[-1] < E.portfolio(a, w, 1)["value"].iloc[-1]
 
 
 @pytest.mark.parametrize("entry", E.ENTRIES)
@@ -198,10 +205,20 @@ def test_14_a_second_independent_version_gives_the_same_trades(side):
 
 def test_the_account_adds_up_for_one_trade():
     w, s = bars([[100, 101, 99, 100], [100, 111, 99, 110], [110, 121, 109, 120], FLAT]); z = E.simulate(w, s, 1, out=E.Exit(days=2), cost=0)
-    assert E.portfolio(z, w, 1, slots=1, cost=0)["value"].iloc[-1] == pytest.approx(1.2)
-    z = E.simulate(w, s, -1, out=E.Exit(days=2), cost=0); assert E.portfolio(z, w, -1, slots=1, cost=0)["value"].iloc[-1] == pytest.approx(0.8)
+    assert E.portfolio(z, w, 1, slots=1)["value"].iloc[-1] == pytest.approx(1.2)
+    z = E.simulate(w, s, -1, out=E.Exit(days=2), cost=0); assert E.portfolio(z, w, -1, slots=1)["value"].iloc[-1] == pytest.approx(0.8)
 
 
 def test_labels():
     assert E.stage(0.01, 0.01, 3.2, 0.01) == "Under validation" and E.stage(0.01, 0.01, 2.2, 0.01) == "Promising"
     assert E.stage(0.0, 0.0, 0.2, 0.014) == "Inconclusive" and E.stage(0.0, 0.0, 0.2, 0.002) == "Rejected" and E.stage(0, 0, float("nan"), 0) == "Inconclusive"
+
+
+def test_11b_thin_stocks_cost_more_and_shorts_pay_to_borrow():
+    k = E.costs(np.array([[1e9, 1e8, 3e7, np.nan]]))[0]
+    assert k[0] < k[1] < k[2] == k[3] and k == pytest.approx([.0007, .0012, .0022, .0022])
+    w = market(days=300, stocks=2); s = signals((300, 2), 0.02, 6); each = np.tile([[.001, .002]], (300, 1))
+    z = E.simulate(w, s, -1, out=E.Exit(days=21), cost=each, borrow=.0252)
+    assert np.allclose(z["gross"] - z["net"], np.where(z["j"] == 0, .002, .004) + .0021)
+    b = E.simulate(w, s, 1, out=E.Exit(days=21), cost=each, borrow=.0252)
+    assert np.allclose(b["cost"], np.where(b["j"] == 0, .002, .004))                # buyers do not borrow

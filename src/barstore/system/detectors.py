@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
+from barstore.lab.testset import believable_reports, public_day
 from barstore.lab import fast_bars
 from barstore.system.measure import Ruler
 
@@ -73,8 +74,9 @@ NEW = (18, 21, 23, 24, 29, 30, 31, 33, 42, 43, 48, 49, 74, 76, 80, 81, 84, 85, 8
 class Data:
     """The tables every rule reads. `next_day`: the session after the last one, so that a month's last close counts as such on the day itself."""
 
-    def __init__(self, data_dir: str, start: str = FROM, end: str | None = None, next_day: str | None = None):
+    def __init__(self, data_dir: str, start: str = FROM, end: str | None = None, next_day: str | None = None, as_first_tested: bool = False):
         self.read = rd = lambda n, **k: pd.read_parquet(os.path.join(data_dir, n), **k)
+        self.as_first_tested = as_first_tested             # the vendor's dates as they are, only to repeat round 1: 1 in 8 filings is dated the last day of its quarter
         sec = rd("securities.parquet").drop_duplicates("ticker").set_index("ticker")
         d = rd("bars.parquet", columns=["ticker", "date"], filters=[("ticker", "==", "SPY")]).date.astype(str)
         days = sorted(x for x in d if start <= x <= (end or "9999"))
@@ -88,6 +90,7 @@ class Data:
         self.cols = cols = [t for t in C0 if t not in self.funds and (dv[t] > 2e7).any()]
         self.c = c = C0[cols].ffill(limit=3)
         self.h, self.l, self.raw, self.v = (w[k][cols].where(real[cols]) for k in ("high", "low", "raw_close", "volume"))
+        self.o, self.dv = w["open"][cols].where(real[cols]), dv[cols]
         self.ok = (self.raw > 5) & (dv[cols] > 2e7) & c.shift(252).notna()
         self.ind = sec.industry.reindex(cols).fillna("").to_numpy()
         r1 = c.pct_change(fill_method=None)
@@ -156,6 +159,8 @@ class Data:
     def _earn(self):
         e = self.read("earnings.parquet")
         e = e[e.ticker.isin(self.cols) & e.actual.notna() & e.estimate.notna()].copy()
+        if not self.as_first_tested:
+            e = e[believable_reports(e)]
         rd = e.report_date.astype(str).str[:10]
         late = ~e.timing.astype(str).str.contains("before", case=False)
         e["d"] = np.where(late, np.searchsorted(self.I, rd, side="right"), np.searchsorted(self.I, rd, side="left"))
@@ -183,8 +188,8 @@ class Data:
     @cached_property
     def _filings(self):
         q = self.read("fundamentals/quarters.parquet")
-        q = q[q.ticker.isin(self.cols) & q.filed.notna()].copy()
-        q["filed"] = q.filed.astype(str).str[:10]
+        q = q[q.ticker.isin(self.cols) & (q.filed.notna() | (not self.as_first_tested))].copy()
+        q["filed"] = q.filed.astype(str).str[:10] if self.as_first_tested else public_day(q.quarter, q.filed)
         q = q.sort_values(["ticker", "quarter"]).drop_duplicates(["ticker", "quarter"], keep="last")
         g = q.groupby("ticker")
         for k in ("gross_profit", "net_income", "free_cash", "operating_income", "revenue"):
