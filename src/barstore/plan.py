@@ -92,17 +92,22 @@ def trades(log: pd.DataFrame, bars: dict[str, pd.DataFrame], spy: pd.DataFrame, 
         entry = float(b.loc[days[0], "open"])
         stop, target = (entry * (1 + r[k]) if pd.notna(r[k]) else None for k in ("stop", "target"))
         price, day, how = float(b["close"].iloc[-1]), days[-1], None
+        at = "close"                                                    # the S&P is sold when the trade is; during a day the hour is unknown: the middle of open and close
         for d, x in b.iterrows():
             o, against, toward = float(x["open"]), float(x["low"] if sign > 0 else x["high"]), float(x["high"] if sign > 0 else x["low"])
-            if stop is not None and sign * (against - stop) <= 0:
-                price, day, how = (o if sign * (o - stop) <= 0 else stop), d, "stop"
+            if d != days[0] and stop is not None and sign * (o - stop) <= 0:            # the open comes first
+                price, day, how, at = o, d, "stop", "open"
+            elif d != days[0] and target is not None and sign * (o - target) >= 0:
+                price, day, how, at = o, d, "target", "open"
+            elif stop is not None and sign * (against - stop) <= 0:
+                price, day, how, at = stop, d, "stop", "middle"
             elif target is not None and sign * (toward - target) >= 0:
-                price, day, how = (o if sign * (o - target) >= 0 else target), d, "target"
+                price, day, how, at = target, d, "target", "middle"
             if how:
                 break
         done = how is not None or len(days) == hold
         ret = sign * (price / entry - 1)
-        market = sign * float(spy.loc[day, "close"] / spy.loc[days[0], "open"] - 1)
+        market = sign * float({"open": spy.loc[day, "open"], "close": spy.loc[day, "close"], "middle": (spy.loc[day, "open"] + spy.loc[day, "close"]) / 2}[at] / spy.loc[days[0], "open"] - 1)
         row.update(status="closed" if done else "open", days=days.index(day) + 1, entry=entry, last=price, exit_date=day if done else None,
                    how=how or ("time" if done else None), ret=ret, vs_spy=ret - market)
     return out

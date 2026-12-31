@@ -216,11 +216,15 @@ def simulate_trade(bars: pd.DataFrame, as_of: str, entry_ref: float,
     first = fut.iloc[0]
     gapped = (float(first["open"]) <= stop) if long else (float(first["open"]) >= stop)
     if gapped:
-        ret = 0.0
-        return TradeResult("gap_through_stop", entry, 1, ret, 0.0)
+        return TradeResult("gap_through_stop", entry, 1, 0.0, 0.0)      # bought and sold at the same open: 0 before costs
 
     for i in range(min(len(fut), max_bars)):
-        hi, lo = float(fut.iloc[i]["high"]), float(fut.iloc[i]["low"])
+        o, hi, lo = (float(fut.iloc[i][k]) for k in ("open", "high", "low"))
+        if i and o > 0:                    # the open comes first: past the stop or the target, it fills there and not at the stated price
+            name = "stop" if (o <= stop if long else o >= stop) else "target" if (o >= target if long else o <= target) else None
+            if name:
+                ret = (o / entry - 1.0) if long else (1.0 - o / entry)
+                return TradeResult(name, o, i + 1, ret, (ret * entry / risk) if risk else None)
         hit_stop = lo <= stop if long else hi >= stop
         hit_target = hi >= target if long else lo <= target
         if hit_stop:                       # checked first — see docstring

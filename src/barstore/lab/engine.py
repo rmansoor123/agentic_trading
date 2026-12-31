@@ -1,6 +1,6 @@
 """The strategy test engine asked for in docs/research/2026-12-30-user-testing-feedback.md. It turns signals into trades that could have been made, trade by trade.
-A signal is known at the close of its day; nothing is bought before the next session. Prices are dates x stocks arrays. A bar that touches stop and target counts as the stop; a gap past a
-level fills at the open. Its 14 checks are in tests/test_lab_engine.py; no result may be quoted from a version that fails one."""
+A signal is known at the close of its day; nothing is bought before the next session. Prices are dates x stocks arrays. Each day the open comes first: an open past the stop or the target fills
+there. After that, a bar that touches both counts as the stop. Its 14 checks are in tests/test_lab_engine.py; no result may be quoted from a version that fails one."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -12,6 +12,7 @@ ENTRIES = ("open", "close", "break", "limit")
 COST = 0.001                                              # paid each way when nothing better is known
 # Assumptions, not measurements, for an account of up to a few hundred thousand dollars. Each way: half the spread, slippage at the open or on a stop, fees.
 LIQUID = ((200e6, 0.0004, 0.0003), (50e6, 0.0007, 0.0005), (0.0, 0.0012, 0.0010))        # dollars a day at least, half spread, slippage
+GONE = 10                                                 # sessions without a price to the end of the data before a stock counts as gone rather than halted
 BORROW = 0.01                                             # a year, on shorts; hard-to-borrow stocks cost far more and are often not to be had
 
 
@@ -41,102 +42,191 @@ def costs(dollars: np.ndarray) -> np.ndarray:
 
 
 def simulate(w: dict, signal: np.ndarray, side: int, entry: str = "open", out: Exit = Exit(), cost: float | np.ndarray = COST, wait: int = 3, rank: np.ndarray | None = None, borrow: float = 0.0) -> pd.DataFrame:
-    """One row a trade. `cost`: one way, one number or dates x stocks (read at the signal). `borrow`: a year, paid by shorts for the sessions held. `w`: open, high, low, close, atr. entry: "open" or "close" of the next session; "break": the signal day's high (low for shorts) is passed within `wait` sessions;
-    "limit": price comes back half an average range within `wait` sessions. A stock already held is not bought again, unless it is
-    sold at that same open, as in a monthly renewal. Trades without enough later sessions to finish are left out; a stock that stops trading is closed at its last price."""
+    """One row a trade. `cost`: one way, one number or dates x stocks (read at the signal). `borrow`: a year, paid by shorts for the sessions held. `w`: open, high, low, close, atr.
+    entry: "open" or "close" of the next session; "break": the signal day's high (low for shorts) is passed within `wait` sessions; "limit": price comes back half an average range within
+    `wait` sessions. A stock already held is not bought again, unless it was sold at that same open, as in a monthly renewal.
+
+    No price, no trade: a stock that is halted when it should be sold is sold at its next open ("late"). If it never trades again it is closed at its last price ("stopped trading"), which the
+    test data has already lowered for companies that failed. The end of the data: a trade that has not ended is kept with how = "open", valued at its last close. `full` says whether the whole
+    holding time was there to see. Averages must use `sample(z)`: near the end only stops and targets have ended, so counting those alone would be a biased choice."""
     if entry not in ENTRIES or side not in (1, -1):
         raise ValueError(f"unknown entry or side: {entry}, {side}")
     O, H, L, C, A = (np.asarray(w[k], float) for k in ("open", "high", "low", "close", "atr"))
+    T = len(C)
     t, j = np.nonzero(signal)
     look = wait if entry in ("break", "limit") else 1
-    keep = t + look + out.days < len(C)
-    t, j = t[keep], j[keep]
-    e, at = np.full(len(t), np.nan), np.zeros(len(t), int)
+    t, j = t[t + 1 < T], j[t + 1 < T]
+    full = t + look + out.days < T
+    e, at = np.full(len(t), np.nan), t + 1
     if entry in ("open", "close"):
-        e, at = (O if entry == "open" else C)[t + 1, j].copy(), t + 1
+        e = (O if entry == "open" else C)[t + 1, j].copy()
     else:
         level = (H if side > 0 else L)[t, j] if entry == "break" else C[t, j] - side * 0.5 * A[t, j]
         for d in range(1, wait + 1):
-            o, h, l = O[t + d, j], H[t + d, j], L[t + d, j]
+            i, there = np.minimum(t + d, T - 1), t + d < T
+            o, h, l = O[i, j], H[i, j], L[i, j]
             up = (side > 0) == (entry == "break")              # the order fills when price rises to it
-            hit = np.isnan(e) & ((h >= level) if up else (l <= level)) & np.isfinite(o)
-            e[hit], at[hit] = (np.maximum(o, level) if up else np.minimum(o, level))[hit], t[hit] + d
+            hit = there & np.isnan(e) & ((h >= level) if up else (l <= level)) & np.isfinite(o)
+            e[hit], at[hit] = (np.maximum(o, level) if up else np.minimum(o, level))[hit], i[hit]
     r = A[t, j]
     good = np.isfinite(e) & (e > 0) & (np.isfinite(r) & (r > 0) if (out.stop or out.trail) else True)
-    if out.stop_at is not None:                                # a stop that is missing, or already passed when the order fills, is no trade
-        good &= side * (e - out.stop_at[t, j]) > 0
-    t, j, e, at, r = t[good], j[good], e[good], at[good], r[good]
+    if out.stop_at is not None:
+        good &= np.isfinite(out.stop_at[t, j])
+    t, j, e, at, r, full = t[good], j[good], e[good], at[good], r[good], full[good]
     n = len(t)
     far = out.stop * r if out.stop else side * (e - out.stop_at[t, j]) if out.stop_at is not None else np.full(n, np.nan)      # what one share risks
+    past = np.isfinite(far) & (far <= 0)                       # filled beyond its own stop: nobody can know that before the order fills, so it is sold at once and pays its costs
     line = np.where(np.isfinite(far), e - side * far, -side * np.inf)
     goal = np.where(np.isfinite(far), e + side * (out.target or np.nan) * far, side * np.inf) if out.target else np.full(n, side * np.inf)
-    px, end, how = np.full(n, np.nan), at + out.days, np.full(n, "time", dtype=object)
+    px, end, how = e.copy(), at + out.days, np.full(n, "", dtype=object)
     best, last, last_at = e.copy(), e.copy(), at.copy()
     good_move, bad_move = np.zeros(n), np.zeros(n)
-    live, broken = np.ones(n, bool), np.zeros(n, bool)
+    live, broken, opened = np.ones(n, bool), np.zeros(n, bool), np.zeros(n, bool)      # opened: sold at an open, so the average stock is sold there too
     turn = np.asarray(out.rotate)[t] if out.rotate is not None else np.full(n, -1)
+
+    def close(m, price, when, name, at_open=False):
+        px[m], end[m] = np.broadcast_to(price, n)[m], np.broadcast_to(when, n)[m]
+        how[m] = np.broadcast_to(np.asarray(name, object), n)[m]
+        opened[m] = at_open
+        live[m] = False
+
+    close(past, e, at, "stop", True)
     for d in range(0, out.days + 1):
-        i = at + d
+        there = at + d < T
+        i = np.minimum(at + d, T - 1)
         o, h, l, c = O[i, j], H[i, j], L[i, j], C[i, j]
-        seen = live & np.isfinite(c)
         if d == 0 and entry == "close":
             continue
-        renew = d > 0 and (i >= turn) & (turn >= 0)
-        q = seen & (broken | renew) & np.isfinite(o)           # the idea broke at an earlier close, or the list is renewed
-        px[q], end[q], how[q] = o[q], i[q], np.where(broken, "broken", "renewed")[q]
-        live &= ~q
-        seen &= ~q
+        if d:                                                  # the open comes before anything else that day
+            q = live & there & np.isfinite(o)
+            close(q & (broken | ((turn >= 0) & (i >= turn))), o, i, np.where(broken, "broken", "renewed"), True)      # the idea broke at an earlier close, or the list is renewed
+            q &= live
+            low, high = q & (side * (o - line) <= 0), q & (side * (o - goal) >= 0)
+            for m in (low, high):
+                good_move[m], bad_move[m] = np.maximum(good_move, side * (o / e - 1))[m], np.minimum(bad_move, side * (o / e - 1))[m]
+            close(low, o, i, "stop", True)
+            close(high & ~low, o, i, "target", True)
+        seen = live & there & np.isfinite(c)
         against, favour = (l, h) if side > 0 else (h, l)
-        gap = side * (o - line) <= 0 if d else np.zeros(n, bool)
         hit = seen & (side * (against - line) <= 0)
-        px[hit], end[hit], how[hit] = np.where(gap, o, line)[hit], i[hit], "stop"
         won = seen & ~hit & (side * (favour - goal) >= 0) & (d > 0 or entry == "open")
-        px[won], end[won], how[won] = np.where((side * (o - goal) >= 0) & (d > 0), o, goal)[won], i[won], "target"
         m = seen & ~hit
         good_move[m] = np.maximum(good_move, side * (favour / e - 1))[m]
-        bad_move[seen] = np.minimum(bad_move, side * (np.where(hit, px, against) / e - 1))[seen]
-        live &= ~(hit | won)
+        bad_move[seen] = np.minimum(bad_move, side * (np.where(hit, line, against) / e - 1))[seen]
+        close(hit, line, i, "stop")
+        close(won, goal, i, "target")
         s = seen & live
         last[s], last_at[s] = c[s], i[s]
+        close(s & (d == out.days), c, i, "time")
+        s &= live
         if out.trail:
             best[s] = np.where(side * (c - best) > 0, c, best)[s]
             tight = best - side * out.trail * r
             line[s] = np.where(side * (tight - line) > 0, tight, line)[s]
         if out.leave is not None:
             broken[s] = out.leave[i, j][s]
-    stopped = live & (last_at < at + out.days)                 # no price on the last day
-    px[live], end[live] = last[live], last_at[live]
-    how[stopped] = "stopped trading"
-    z = pd.DataFrame({"t": t, "j": j, "enter": at, "leave": end, "paid": e, "got": px, "gross": side * (px / e - 1), "best": good_move, "worst": bad_move, "how": how})
+    if live.any():                                             # no price on the last day, or no more data
+        later = np.full((T + 1, C.shape[1]), T)                # the next session with an open, from each session on
+        for k in range(T - 1, -1, -1):
+            later[k] = np.where(np.isfinite(O[k]), k, later[k + 1])
+        nxt = later[np.minimum(at + out.days + 1, T), j]
+        late = live & (nxt < T)
+        close(late, O[np.minimum(nxt, T - 1), j], nxt, "late", True)
+        gone = live & (at + out.days < T) & (T - 1 - last_at >= GONE)
+        close(gone, last, last_at, "stopped trading")
+        still = live.copy()
+        close(still, last, np.full(n, T - 1), "open")
+        full &= ~still
+    z = pd.DataFrame({"t": t, "j": j, "enter": at, "leave": end, "paid": e, "got": px, "gross": side * (px / e - 1), "best": good_move, "worst": bad_move, "how": how, "opened": opened, "full": full})
     z["cost"] = 2 * (cost if np.isscalar(cost) else np.asarray(cost)[t, j]) + (borrow * (z["leave"] - z["enter"]) / 252 if side < 0 else 0.0)
     z["net"] = z["gross"] - z["cost"]
-    z["risk"] = far / e
+    z["risk"] = np.where(far > 0, far / e, np.nan)
     if rank is not None:
         z["rank"] = np.asarray(rank, float)[t, j]
     return one_at_a_time(z)
 
 
-AT_OPEN = ("broken", "renewed")
+def sample(z: pd.DataFrame) -> pd.DataFrame:
+    """The trades an average may use: those whose whole holding time lies inside the data."""
+    return z[z["full"]].reset_index(drop=True)
+
+
+def endings(z: pd.DataFrame) -> dict:
+    """How the trades ended, and what the end of the data did to them."""
+    return {"trades": len(z), "counted": int(z["full"].sum()), "ended but too recent to count": int((~z["full"] & (z["how"] != "open")).sum()), "still open": int((z["how"] == "open").sum()),
+            "sold late after a halt": int((z["how"] == "late").sum()), "stopped trading": int((z["how"] == "stopped trading").sum())}
+
+
+@dataclass(frozen=True)
+class Walk:
+    how: str                                              # stop, target, time, late, stopped trading, open
+    price: float
+    k: int                                                # sessions after the entry
+    opened: bool
+
+
+def walk(o, h, l, c, side: int, days: int, stop: float | None = None, target: float | None = None, first_open: bool = True) -> Walk:
+    """The rule of `simulate` for one trade bought at o[0], with price levels instead of ranges. Rows are market sessions from the entry on, NaN where the stock did not trade.
+    Every screen that follows a single trade uses this, so the same trade has the same result everywhere (tests/test_one_rule.py)."""
+    e, last, last_k = float(o[0]), float(o[0]), 0
+    past = lambda x, level: level is not None and side * (x - level) <= 0
+    beyond = lambda x, level: level is not None and side * (x - level) >= 0
+    if past(e, stop):
+        return Walk("stop", e, 0, True)
+    for k in range(min(days + 1, len(c))):
+        if k and o[k] == o[k]:
+            if past(o[k], stop):
+                return Walk("stop", float(o[k]), k, True)
+            if beyond(o[k], target):
+                return Walk("target", float(o[k]), k, True)
+        if c[k] != c[k]:
+            continue
+        if past(l[k] if side > 0 else h[k], stop):
+            return Walk("stop", float(stop), k, False)
+        if beyond(h[k] if side > 0 else l[k], target):
+            return Walk("target", float(target), k, False)
+        last, last_k = float(c[k]), k
+        if k == days:
+            return Walk("time", last, k, False)
+    for k in range(days + 1, len(o)):
+        if o[k] == o[k]:
+            return Walk("late", float(o[k]), k, True)
+    if len(c) > days and len(c) - 1 - last_k >= GONE:
+        return Walk("stopped trading", last, last_k, False)
+    return Walk("open", last, len(c) - 1, False)
+
+
+def market_over(o, c, x: Walk) -> float:
+    """What the market made over exactly the time of a trade bought at o[0]; during a day the hour is unknown, so the middle of open and close is used."""
+    end = o[x.k] if x.opened else (o[x.k] + c[x.k]) / 2 if x.how in ("stop", "target") else c[x.k]
+    return float(end / o[0] - 1)
 
 
 def one_at_a_time(z: pd.DataFrame) -> pd.DataFrame:
     z = z.sort_values(["j", "enter", "t"], kind="stable")
     keep, stock, until = np.zeros(len(z), bool), -1, -1
-    for k, (j, a, b, h) in enumerate(zip(z["j"].to_numpy(), z["enter"].to_numpy(), z["leave"].to_numpy(), z["how"].to_numpy())):
+    for k, (j, a, b, h) in enumerate(zip(z["j"].to_numpy(), z["enter"].to_numpy(), z["leave"].to_numpy(), z["opened"].to_numpy())):
         if j != stock or a >= until:
-            keep[k], stock, until = True, j, b + (h not in AT_OPEN)
+            keep[k], stock, until = True, j, b + (not h)
     return z[keep].sort_values(["enter", "j"], kind="stable").reset_index(drop=True)
 
 
 def against_average(z: pd.DataFrame, w: dict, eligible: np.ndarray, side: int, entry: str = "open") -> pd.Series:
-    """What the average eligible stock made over exactly the same sessions, held not rebalanced, bought at the same time of day. Eligible as known at the signal's close."""
-    first, C, seen = np.asarray(w["open" if entry == "open" else "close"], float), pd.DataFrame(np.asarray(w["close"], float)).ffill().to_numpy(), {}
-    out = np.empty(len(z))
-    for k, (a, b) in enumerate(zip(z["enter"].to_numpy(), z["leave"].to_numpy())):
-        if (a, b) not in seen:
-            ok = eligible[a - 1] & np.isfinite(first[a]) & (first[a] > 0)
-            seen[a, b] = float(np.mean(C[b, ok] / first[a, ok] - 1)) if ok.any() else np.nan
-        out[k] = side * seen[a, b]
+    """What the average eligible stock made over exactly the same time, held not rebalanced. Bought when the trade was: at the open, or the close for entry "close". Sold when the trade was: at the open
+    if the trade left there, at the close if it left there. For anything filled during a day the hour is unknown, so the middle between that day's open and close is used. Eligible as known at the signal's close."""
+    O, C = (np.asarray(w[k], float) for k in ("open", "close"))
+    last = pd.DataFrame(C).ffill().to_numpy()
+    first_open = np.where(np.isfinite(O), O, np.vstack([np.full((1, O.shape[1]), np.nan), last[:-1]]))       # a stock without an open that day is worth its last close
+    exits = {"open": first_open, "close": last, "middle": (first_open + last) / 2}
+    buys = {"open": O, "close": C, "break": (O + C) / 2, "limit": (O + C) / 2}[entry]
+    when = np.where(z["opened"], "open", np.where(z["how"].isin(["stop", "target"]), "middle", "close"))
+    seen, out = {}, np.empty(len(z))
+    for k, key in enumerate(zip(z["enter"].to_numpy(), z["leave"].to_numpy(), when)):
+        if key not in seen:
+            a, b, x = key
+            ok = eligible[a - 1] & np.isfinite(buys[a]) & (buys[a] > 0) & np.isfinite(exits[x][b])
+            seen[key] = float(np.mean(exits[x][b, ok] / buys[a, ok] - 1)) if ok.any() else np.nan
+        out[k] = side * seen[key]
     return pd.Series(out, z.index)
 
 
@@ -151,8 +241,9 @@ def steadiness(x: pd.Series, day: pd.Series, hold: float) -> tuple[float, float]
 
 def portfolio(z: pd.DataFrame, w: dict, side: int, slots: int = 20, start: int = 0) -> pd.DataFrame:
     """Daily value of an account that starts at 1 and holds at most `slots` trades, each 1/slots of its value when opened, best `rank` first when there are more signals than room.
-    Each trade pays its own `cost` (both ways and borrowing), half when opened and half when closed."""
-    C = pd.DataFrame(np.asarray(w["close"], float)).ffill().to_numpy()
+    It never borrows: a purchase is cut to the cash there is, and shorts together are never opened beyond the account's own value. Sales at the open pay for purchases at that open; sales
+    later in the day do not. Each trade pays its own `cost` (both ways and borrowing), half when opened and half when closed. `short_of_cash`: purchases cut or skipped that day."""
+    C, O = pd.DataFrame(np.asarray(w["close"], float)).ffill().to_numpy(), np.asarray(w["open"], float) if "open" in w else None
     by_day = {d: g for d, g in z.groupby("enter")}
     cash, held, rows = 1.0, [], []
     for d in range(start, len(C)):
@@ -162,15 +253,23 @@ def portfolio(z: pd.DataFrame, w: dict, side: int, slots: int = 20, start: int =
                 cash += side * p["n"] * p["got"] - p["fee"]
             else:
                 stay.append(p)
-        value = cash + sum(p["n"] * C[d - 1, p["j"]] * side for p in stay)
-        if d in by_day and len(stay) < slots:
+        at_open = lambda p: O[d, p["j"]] if O is not None and np.isfinite(O[d, p["j"]]) else C[d - 1, p["j"]]
+        out_there = sum(p["n"] * at_open(p) for p in stay)
+        value, cut, opened_to = cash + side * out_there, 0, np.nan
+        if d in by_day and len(stay) < slots and value > 0:
             g = by_day[d]
             g = g.sort_values("rank", ascending=False, kind="stable") if "rank" in g else g
             have = {p["j"] for p in stay}
             for x in g[~g["j"].isin(have)].head(slots - len(stay)).itertuples(index=False):
-                size = value / slots
-                stay.append({"j": x.j, "n": size / x.paid, "leave": x.leave, "got": x.got, "early": x.how in AT_OPEN, "fee": x.cost / 2 * size})
+                room = cash / (1 + x.cost / 2) if side > 0 else value - out_there
+                size = min(value / slots, room)
+                cut += size < value / slots - 1e-12
+                if size <= 1e-9:
+                    continue
+                stay.append({"j": x.j, "n": size / x.paid, "leave": x.leave if x.how != "open" else len(C), "got": x.got, "early": x.opened and x.leave > d, "fee": x.cost / 2 * size})
                 cash -= side * size + x.cost / 2 * size
+                out_there += size
+            opened_to = out_there / value
         still = []
         for p in stay:
             if p["leave"] == d:
@@ -178,9 +277,10 @@ def portfolio(z: pd.DataFrame, w: dict, side: int, slots: int = 20, start: int =
             else:
                 still.append(p)
         held = still
-        now = cash + sum(side * p["n"] * C[d, p["j"]] for p in held)
-        rows.append((d, now, len(held), sum(p["n"] * C[d, p["j"]] for p in held) / now if now > 0 else np.nan))
-    return pd.DataFrame(rows, columns=["d", "value", "held", "invested"]).set_index("d")
+        worth = sum(p["n"] * C[d, p["j"]] for p in held)
+        now = cash + side * worth
+        rows.append((d, now, len(held), worth / now if now > 0 else np.nan, cash, opened_to, cut))
+    return pd.DataFrame(rows, columns=["d", "value", "held", "invested", "cash", "opened_to", "short_of_cash"]).set_index("d")
 
 
 def account(v: pd.Series) -> dict:

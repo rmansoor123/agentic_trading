@@ -46,7 +46,7 @@ def signals(w: dict, ok: pd.DataFrame) -> dict[tuple[str, int], pd.DataFrame]:
 
 def simulate(w: dict, sig: pd.DataFrame, a: pd.DataFrame, side: int, stop, target, trail: bool, days: int) -> pd.DataFrame:
     """One row a trade: t (signal row), j (ticker column), k (sessions held), ret (as traded), how it ended. A bar that touches
-    stop and target is a stop; a gap past either fills at the open."""
+    stop and target is a stop; an open past either fills there, before anything else that day."""
     O, H, L, C, A = (x.to_numpy() for x in (w["open"], w["high"], w["low"], w["close"], a))
     t, j = np.nonzero(sig.to_numpy())
     room = t + days < len(O)
@@ -63,9 +63,10 @@ def simulate(w: dict, sig: pd.DataFrame, a: pd.DataFrame, side: int, stop, targe
         o, h, l, c = (x[t + d, j] for x in (O, H, L, C))
         seen = open_ & np.isfinite(c)
         against, favour = (l, h) if side > 0 else (h, l)
-        hit = seen & (side * (against - line) <= 0)
+        early = seen & (side * (o - goal) >= 0) & (d > 1)
+        hit = seen & ~early & (side * (against - line) <= 0)
         out[hit] = np.where(side * (o - line) <= 0, o, line)[hit]
-        won = seen & ~hit & (side * (favour - goal) >= 0)
+        won = early | (seen & ~hit & (side * (favour - goal) >= 0))
         out[won] = np.where(side * (o - goal) >= 0, o, goal)[won]
         for m, name in ((hit, "stop"), (won, "target")):
             k[m], how[m] = d, name

@@ -3,7 +3,7 @@
 Entry is the open of bar `entry_m` (the strategy put the signal on an earlier, closed
 bar). Bars entry_m..exit_m are scanned for the stop and target; a bar touching both
 counts as the stop (we cannot know the order inside a minute). A stop gapped through
-fills at that bar's open. Otherwise the trade exits at bar exit_m's close, or — when
+fills at that bar's open, and so does a target; the open comes before the rest of the bar. Otherwise the trade exits at bar exit_m's close, or — when
 `next_close` — at the next session's close with no stop (an overnight hold).
 """
 from __future__ import annotations
@@ -56,13 +56,14 @@ def fill(S, d: int, t: Trade) -> Trade:
             hit = hi >= t.target if t.side > 0 else lo <= t.target
             if hit.any():
                 k_tgt = int(np.argmax(hit))
-        if k_stop < n and k_stop <= k_tgt:
+        over = k_tgt < n and k_tgt > 0 and (op[k_tgt] >= t.target if t.side > 0 else op[k_tgt] <= t.target)
+        if k_stop < n and (k_stop < k_tgt or (k_stop == k_tgt and not over)):
             o = op[k_stop]
             gapped = o < t.stop if t.side > 0 else o > t.stop
             t.exit_px, t.reason = float(o if gapped else t.stop), "stop"
             t.exit_m = e + k_stop
         elif k_tgt < n:
-            t.exit_px, t.reason = float(t.target), "target"
+            t.exit_px, t.reason = float(op[k_tgt] if over else t.target), "target"
             t.exit_m = e + k_tgt
         else:
             t.exit_px, t.reason = float(S.C[d, x]), "time"

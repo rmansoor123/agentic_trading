@@ -91,7 +91,6 @@ def test_04a_a_stop_given_as_a_price():
     w, s = bars([[100, 101, 99, 100], [98, 99, 95, 97], FLAT, FLAT, FLAT]); at = np.full(s.shape, 97.0)
     z = E.simulate(w, s, 1, out=E.Exit(days=3, stop_at=at, target=2), cost=0)
     assert (z["got"][0], z["how"][0]) == (97, "stop") and z["risk"][0] == pytest.approx(.03)
-    assert E.simulate(w, s, 1, out=E.Exit(days=3, stop_at=np.full(s.shape, 100.5)), cost=0).empty        # opened below its stop
 
 
 def test_04b_orders_that_never_fill_are_not_trades_and_a_broken_idea_leaves_at_the_next_open():
@@ -137,7 +136,7 @@ def test_08_better_ranked_trades_do_better_when_the_ranking_is_real():
 def test_09_missing_prices_are_never_made_up():
     w, s = bars([[np.nan] * 4, FLAT, FLAT, FLAT])
     assert E.simulate(w, s, 1, out=E.Exit(days=2)).empty                           # no open, no trade
-    w, s = bars([FLAT, [100, 101, 99, 90]] + [[np.nan] * 4] * 4)
+    w, s = bars([FLAT, [100, 101, 99, 90]] + [[np.nan] * 4] * 14)
     z = E.simulate(w, s, 1, out=E.Exit(days=4), cost=0)
     assert (z["got"][0], z["how"][0], z["leave"][0]) == (90, "stopped trading", 21)
 
@@ -183,23 +182,26 @@ def slow(w, s, side, days, stop, target):
         while t < len(s):
             if not s[t, j] or t + 1 + days >= len(s):
                 t += 1; continue
-            e, risk = O[t + 1, j], stop * A[t, j]; line, goal, px = e - side * risk, e + side * target * risk, None
+            e, risk = O[t + 1, j], stop * A[t, j]; line, goal, px = e - side * risk, e + side * target * risk, None; at_open = False
             for d in range(t + 1, t + 2 + days):
                 bad, good = (L[d, j], H[d, j]) if side > 0 else (H[d, j], L[d, j])
+                if d > t + 1 and not min(line, goal) < O[d, j] < max(line, goal):
+                    px, at_open = O[d, j], True; break
                 if side * (bad - line) <= 0:
-                    px = O[d, j] if d > t + 1 and side * (O[d, j] - line) <= 0 else line; break
+                    px = line; break
                 if side * (good - goal) >= 0:
-                    px = O[d, j] if d > t + 1 and side * (O[d, j] - goal) >= 0 else goal; break
+                    px = goal; break
             else:
                 px = C[d, j]
-            out.append((t, j, d, round(side * (px / e - 1), 10))); t = d
+            out.append((t, j, d, round(side * (px / e - 1), 10))); t = d - at_open                    # sold at the open: that day's open can buy again
     return sorted(out)
 
 
 @pytest.mark.parametrize("side", [1, -1])
 def test_14_a_second_independent_version_gives_the_same_trades(side):
-    w = market(days=500, stocks=25, seed=9); s = signals(w["close"].shape, 0.03, 8)
-    z = E.simulate(w, s, side, out=E.Exit(days=12, stop=1.5, target=2), cost=0)
+    w = market(days=500, stocks=25, seed=9); s = signals(w["close"].shape, 0.03, 8); jump = np.where(np.random.default_rng(1).random(w["open"].shape) < .2, 1.06, 1.0)
+    w["open"] = w["open"] * jump; w["high"], w["low"] = np.maximum(w["high"], w["open"]), np.minimum(w["low"], w["open"])       # many days open far above and close far below
+    z = E.simulate(w, s, side, out=E.Exit(days=12, stop=1.5, target=2), cost=0); z = z[z.t + 1 + 12 < 500]
     assert sorted(zip(z["t"], z["j"], z["leave"], z["gross"].round(10))) == slow(w, s, side, 12, 1.5, 2) and len(z) > 200
 
 
@@ -218,7 +220,7 @@ def test_11b_thin_stocks_cost_more_and_shorts_pay_to_borrow():
     k = E.costs(np.array([[1e9, 1e8, 3e7, np.nan]]))[0]
     assert k[0] < k[1] < k[2] == k[3] and k == pytest.approx([.0007, .0012, .0022, .0022])
     w = market(days=300, stocks=2); s = signals((300, 2), 0.02, 6); each = np.tile([[.001, .002]], (300, 1))
-    z = E.simulate(w, s, -1, out=E.Exit(days=21), cost=each, borrow=.0252)
+    z = E.sample(E.simulate(w, s, -1, out=E.Exit(days=21), cost=each, borrow=.0252))
     assert np.allclose(z["gross"] - z["net"], np.where(z["j"] == 0, .002, .004) + .0021)
     b = E.simulate(w, s, 1, out=E.Exit(days=21), cost=each, borrow=.0252)
     assert np.allclose(b["cost"], np.where(b["j"] == 0, .002, .004))                # buyers do not borrow

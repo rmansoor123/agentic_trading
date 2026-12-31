@@ -52,6 +52,7 @@ class BacktestEngine:
         positions: dict[str, int] = {}
         equity_curve, trade_log = [], []
         total_costs = 0.0
+        last_day = {tk: max(p) for tk, p in panel.items() if p}
         pending: dict[str, float] | None = None
         last_close: dict[str, float] = {}   # carry-forward valuation across gaps
 
@@ -99,6 +100,11 @@ class BacktestEngine:
                         sh = target - cur
                         px = op(tk, d)
                         fill = cost_model.buy_fill(px)
+                        sh = min(sh, max(int(cash // fill), 0))        # never more than the cash there is
+                        while sh > 0 and sh * fill + cost_model.commission(sh * fill) > cash + 1e-9:
+                            sh -= 1
+                        if sh <= 0:
+                            continue
                         comm = cost_model.commission(sh * fill)
                         cash -= sh * fill + comm
                         total_costs += comm + sh * (fill - px)
@@ -117,6 +123,14 @@ class BacktestEngine:
                 c = cp(tk, d)
                 if c is not None:
                     last_close[tk] = c
+
+            # a stock that never trades again is closed at its last price, not carried for ever
+            for tk in [t for t in positions if last_day.get(t, d) <= d and i < len(dates) - 1]:
+                sh, fill = positions.pop(tk), cost_model.sell_fill(last_close[tk])
+                comm = cost_model.commission(sh * fill)
+                cash += sh * fill - comm
+                total_costs += comm + sh * (last_close[tk] - fill)
+                trade_log.append({"date": d, "ticker": tk, "side": "SELL", "shares": sh, "price": fill, "commission": comm})
 
             # 3) generate signals as_of d -> pending for next open (skip the last day)
             if i < len(dates) - 1:
