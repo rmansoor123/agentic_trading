@@ -1,8 +1,12 @@
-"""The words of the trading system: who trades how, every signal it reads, and the 40 strategies of the user's notes with where each one stands here.
-Statuses are ours and quote docs/DECISIONS.md and webapp/backend/strategy_library.py; change them together."""
+"""The words of the trading system: who trades how, every signal it reads, and the rules behind each lead. The strategies are in library.py."""
 from __future__ import annotations
 
-STATUS = {"on_trial": "On trial, making leads", "next": "Being tested next", "to_test": "Can be tested", "no_edge": "No edge so far", "partial": "Promising, not proven", "missing": "Missing data"}
+import json
+from pathlib import Path
+
+from barstore.system import library
+
+STATUS = {"on_trial": "On trial, making leads", "passed": "Passed our tests", "next": "Being tested next", "to_test": "Can be tested", "no_edge": "No edge so far", "partial": "Promising, not proven", "missing": "Missing data"}
 
 # key, name, holds for, what it trades on, data we have, data we lack
 PERSONAS = [
@@ -37,54 +41,15 @@ SIGNALS = [
     ("Company", "Estimate changes", "Analysts raising or cutting forecasts", "Only today's estimates are stored", "missing"),
     ("Catalyst", "Next earnings date", "Warns when a report falls inside the holding time", "Earnings calendar", "shown"),
     ("Catalyst", "Industry earnings wave", "Several companies in one industry reporting strongly, or badly", "Earnings and prices", "next"),
-    ("Catalyst", "News", "What the headline is about, not its tone", "Headlines", "next"),
-    ("Market", "S&P 500 against its long average", "Whether the wind is behind buys or shorts", "SPY", "shown"),
+    ("Catalyst", "News", "Whether any story explains a jump", "Headlines", "lead"),
+    ("Relative strength", "Industry leadership", "Six-month rank of the industry, and of the stock against its own industry", "Daily prices", "lead"),
+    ("Market", "S&P 500 against its long average", "Sector leaders are only bought above it; elsewhere it is a warning", "SPY", "lead"),
+    ("Market", "Trend strength and momentum", "How firmly the index is moving, and whether it is speeding up", "SPY", "shown"),
+    ("Market", "Volatility and stress", "The size of swings to expect", "VIX and its three-month version", "shown"),
+    ("Market", "Credit, conditions and rates", "Whether money is getting tighter", "Federal Reserve data", "shown"),
+    ("Market", "Dealer hedging", "Whether options dealers calm or feed moves", "Gamma estimate", "shown"),
     ("Market", "Breadth", "How many stocks are above their own 200-day average", "Daily prices", "shown"),
     ("Consistency", "Share of days ahead of the S&P", "Whether gains come steadily or in one jump", "Daily prices", "shown"),
-]
-
-# number in the notes, name, persona, status, what we know
-STRATEGIES = [
-    (1, "Order book imbalance", "scalper", "missing", "Needs the order book."),
-    (2, "Order flow momentum", "scalper", "missing", "Needs trade-by-trade history."),
-    (3, "Liquidity sweep reversal", "scalper", "missing", "Needs the order book."),
-    (4, "Micro pullback", "scalper", "to_test", "Only on the 46 names with one-minute history."),
-    (5, "Spread capture", "scalper", "missing", "Needs exchange-speed systems."),
-    (6, "VWAP micro reversion", "scalper", "no_edge", "Our VWAP trades fell short on 46 names (best t 1.9)."),
-    (7, "Absorption reversal", "scalper", "missing", "Needs the order book."),
-    (8, "Opening range breakout", "day", "no_edge", "Failed on 46 fixed names. Worth a retest on stocks in the news, once we have their one-minute history."),
-    (9, "VWAP trend continuation", "day", "no_edge", "VWAP trades fell short on 46 names (best t 1.9)."),
-    (10, "VWAP reclaim", "day", "no_edge", "VWAP trades fell short on 46 names (best t 1.9)."),
-    (11, "Gap and go", "day", "no_edge", "Following gaps failed on 46 names."),
-    (12, "Gap fade", "day", "partial", "Fading gaps above 4% looked better (t 1.7), but was not the version chosen in advance."),
-    (13, "Previous-day breakout", "day", "to_test", "Only on the 46 names with one-minute history."),
-    (14, "Relative strength trading", "day", "no_edge", "The 10:00 version stopped working after 2024."),
-    (15, "Failed breakout reversal", "day", "to_test", "Only on the 46 names with one-minute history."),
-    (16, "Intraday range trading", "day", "to_test", "Only on the 46 names with one-minute history."),
-    (17, "Afternoon continuation", "day", "no_edge", "The first half hour did not predict the last."),
-    (18, "Volume expansion breakout", "momentum", "no_edge", "57,000 breakouts since 2014 did slightly worse than the average stock."),
-    (19, "Catalyst momentum", "momentum", "no_edge", "Trending stocks with solid news showed no edge. The news trades on the Morning plan keep their own record."),
-    (20, "Volatility contraction breakout", "momentum", "next", "Quiet trading is one of our best buy signals (t 2.7), below the bar on its own."),
-    (21, "52-week high breakout", "momentum", "no_edge", "No pass at any holding time (best t 1.4)."),
-    (22, "Sector momentum", "momentum", "partial", "Strong industries kept leading in 4 to 5 of 5 periods (t 2.0 to 2.6)."),
-    (23, "Cross-sectional momentum", "momentum", "no_edge", "Ranking stocks on 12-month returns did not pass (best t 1.5)."),
-    (24, "Time-series momentum", "momentum", "partial", "On eight funds since 2005: 5.5% a year against 7.1% for holding them, with a worst fall of 9% against 35%."),
-    (25, "Trend pullback", "swing", "on_trial", "Our leader dip. A plainer version showed no edge; this one adds company growth."),
-    (26, "Mean reversion", "swing", "next", "Buying weakness failed in all markets together. Next: sideways markets only."),
-    (27, "Breakout and retest", "swing", "to_test", "Daily prices are enough."),
-    (28, "Post-earnings drift", "event", "next", "Shorting misses passes at 2 and 5 days, buying beats gains little. Next: several strong or weak reports in one industry."),
-    (29, "Oversold recovery", "swing", "no_edge", "RSI and similar indicators: 0 of 108 tests passed."),
-    (30, "Pairs trading", "neutral", "no_edge", "32,000 cases on industry funds averaged zero. Pairs of single stocks are not tested."),
-    (31, "Long-term trend following", "position", "partial", "Calmer returns, not higher ones, on eight funds since 2005."),
-    (32, "Earnings revision momentum", "position", "missing", "Needs the history of analyst estimates."),
-    (33, "Sector rotation", "position", "partial", "Industry leadership lasts, below our bar."),
-    (34, "Global macro", "macro", "missing", "Needs futures prices. Timing the S&P with economic data failed."),
-    (35, "Fundamental turnaround", "position", "to_test", "Company statements with filing dates are on disk."),
-    (36, "Value investing", "investor", "to_test", "Company statements with filing dates are on disk."),
-    (37, "Quality investing", "investor", "to_test", "Company statements with filing dates are on disk."),
-    (38, "Growth at a reasonable price", "investor", "to_test", "Company statements with filing dates are on disk."),
-    (39, "Carry and volatility premium", "macro", "missing", "Options history only starts on December 22, 2026."),
-    (40, "Multi-factor investing", "neutral", "on_trial", "Our Daily Book combines 11 signals, 100 buys and 100 shorts."),
 ]
 
 DIP_RULE = {
@@ -104,13 +69,30 @@ BOOK_RULE = {
     "warning": "Not proven. In its first version the shorts lost 5% to 8% a year from 2014 to 2021, and this version was partly chosen on the years it was judged on. It was tested as 200 stocks together, so one pick alone says little.",
 }
 
+SECTOR_RULE = {
+    "name": "Sector leaders", "side": "buy", "persona": "Momentum trader",
+    "idea": "Find the industries that have led for six months, then the strongest stocks inside them.",
+    "rules": ["Its industry is in the top fifth over six months", "It is in the top fifth of all stocks for how far it beat its own industry", "Chosen at the end of each month and held for 21 trading days", "Only while the S&P 500 is above its 200-day average"],
+    "record": "Since 2014: +2.3% a trade, 52% gained, by 14.5% on average; the rest lost 11.1%. It was 1.1 points ahead of the average stock. In 2003 to 2013: +1.3% a trade, 0.2 points ahead.",
+    "warning": "Not proven. The lead shrank in the earlier years, and the market rule was added after seeing the results. With the S&P above its average it was ahead in both spans (0.7 and 0.9 points); below it, far behind before 2014 and far ahead since.",
+}
+
+JUMP_RULE = {
+    "name": "Jump fade", "side": "short", "persona": "Event trader",
+    "idea": "A stock leaps in one day and nobody can say why. Such jumps tend to fall back as the excitement fades.",
+    "rules": ["Up 10% or more in the last session", "No story found in the news and no earnings report", "$20M or more traded a day", "Short at the next open, buy back after 21 trading days"],
+    "record": "3,992 cases since 2021: 1.3 points ahead of shorting the S&P 500 on average, and 59% did better than that. Ahead of the average stock in all five periods (t 3.1).",
+    "warning": "It passed our test, but only just. It fell behind in 2023 and 2025, and the worst trade lost over nine times its size. Search the news yourself first: our feed misses stories, and a jump on a takeover does not fall back.",
+}
+
 
 def payload() -> dict:
     p = [dict(zip(("key", "name", "hold", "edge", "have", "lack"), x)) for x in PERSONAS]
-    s = [dict(zip(("n", "name", "persona", "status", "note"), x)) for x in STRATEGIES]
+    s = library.strategies()
     for x in p:
         mine = [y for y in s if y["persona"] == x["key"]]
         x["count"], x["live"] = len(mine), [y["name"] for y in mine if y["status"] == "on_trial"]
         x["next"] = [y["name"] for y in mine if y["status"] == "next"]
-    return {"status": STATUS, "personas": p, "strategies": s, "signals": [dict(zip(("group", "name", "tells", "source", "state"), x)) for x in SIGNALS],
-            "rules": {"dip": DIP_RULE, "book": BOOK_RULE}}
+    return {"status": STATUS, "results": json.loads((Path(__file__).parent / "results.json").read_text()), "personas": p, "strategies": s, "signals": [dict(zip(("group", "name", "tells", "source", "state"), x)) for x in SIGNALS],
+            "families": [f for f, _, _ in library.FAMILIES], "when": library.WHEN,
+            "rules": {"dip": DIP_RULE, "book": BOOK_RULE, "sector": SECTOR_RULE, "jump": JUMP_RULE}}

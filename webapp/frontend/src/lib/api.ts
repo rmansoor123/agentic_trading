@@ -512,7 +512,7 @@ export interface PlanPick {
   as_of: string; side: 'buy' | 'short'; ticker: string; name: string; source: string; status: 'waiting' | 'open' | 'closed' | 'no_fill'
   days: number; entry: number | null; last: number | null; exit_date: string | null; how: 'stop' | 'target' | 'time' | null; ret: number | null; vs_spy: number | null
 }
-interface PlanSide { closed: number; open: number; waiting: number; ret?: number; vs_spy?: number; win?: number }
+export interface PlanSide { closed: number; open: number; waiting: number; ret?: number; vs_spy?: number; win?: number }
 export interface MorningPlan {
   available: boolean; as_of: string; trade_date: string; updated: string; prices_at: string | null
   buys: PlanCard[]; shorts: PlanCard[]; left_out: { ticker: string; side: 'buy' | 'short'; why: string }[]; trades: PlanPick[]; summary: { buy: PlanSide; short: PlanSide }
@@ -525,22 +525,25 @@ export interface SystemCheck { group: string; label: string; value: string; need
 export interface SystemSignal { group: string; label: string; value: string; score: number | null; ok: boolean | null }
 export interface SystemLead {
   ticker: string; name: string; industry: string | null; market_cap: number | null; side: 'buy' | 'short'; close: number; grades: Record<Win, number | null>; returns: Record<Win, number | null>
-  stage: [string, string]; steady: number | null; report_date: string | null; exit_date: string | null; chart: number[]; against: string[]; strategy: 'dip' | 'book'; state: 'triggered' | 'waiting'
+  stage: [string, string]; steady: number | null; report_date: string | null; exit_date: string | null; chart: number[]; against: string[]; strategy: 'dip' | 'book' | 'sector' | 'jump'; state: 'triggered' | 'waiting'
   trigger?: number; quarter?: string; filed?: string; checks?: SystemCheck[]; score?: number; signals?: SystemSignal[]
 }
 export interface SystemGroup { name: string; kind: 'industry' | 'theme'; n: number; score: number; wave: 'up' | 'down' | null; members?: string[]; windows: Record<Win, { up: number; down: number; ret: number | null; wave: 'up' | 'down' | null }> }
 export interface SystemStock { t: string; n: string; i: string; c: number | null; g: (number | null)[]; r: (number | null)[]; s: [string, string]; co: string; p: boolean; d: number | null }
 export interface SystemRule { name: string; side: string; persona: string; idea: string; rules: string[]; record: string; warning: string }
+export interface SystemStrategy { n: number; name: string; family: string; persona: string; status: string; when: string; entry: string; exit: string; why: string; note: string }
+export interface SystemResult { n: number; name: string; side: 'buy' | 'short'; trades: number; hold: number; avg: number; win: number; avg_win: number; avg_loss: number; worst_month: number | null; vs_spy: number; early: number | null; late: number | null; t: number | null; grade: string; exam: number | null; exam_avg: number | null }
 export interface Rulebook {
-  status: Record<string, string>; rules: { dip: SystemRule; book: SystemRule }
+  status: Record<string, string>; rules: { dip: SystemRule; book: SystemRule; sector: SystemRule; jump: SystemRule }; families: string[]; when: Record<string, string>; results: { tested: string; rows: SystemResult[] }
   personas: { key: string; name: string; hold: string; edge: string; have: string; lack: string; count: number; live: string[]; next: string[] }[]
-  strategies: { n: number; name: string; persona: string; status: string; note: string }[]; signals: { group: string; name: string; tells: string; source: string; state: 'lead' | 'shown' | 'next' | 'missing' }[]
+  strategies: SystemStrategy[]; signals: { group: string; name: string; tells: string; source: string; state: 'lead' | 'shown' | 'next' | 'missing' }[]
 }
 export interface SystemResponse {
   available: boolean; rulebook: Rulebook; as_of: string; trade_date: string; updated: string
   market: { spy: number; vs_200d: number; up: boolean; above: number; stocks: number; counts: Record<Win, { up: number; down: number }> }
   groups: SystemGroup[]; stocks: SystemStock[]; dips: SystemLead[]; book: SystemLead[]; book_note: string | null; passed_over: { ticker: string; name: string; side: string }[]
-  book_live: { days: number; cumulative: number | null; spy_cumulative: number | null; first: string | null; last: string | null }; trades: PlanPick[]; summary: PlanSide
+  book_live: { days: number; cumulative: number | null; spy_cumulative: number | null; first: string | null; last: string | null }; trades: PlanPick[]; summary: { dip: PlanSide; sector: PlanSide; jump: PlanSide }
+  sector: SystemLead[]; jumps: SystemLead[]; jump_note: string | null; month_end: boolean; regime: { dimensions: { name: string; state: string; reading: string; tone: 'good' | 'bad' | 'plain' }[]; tags: string[] }
 }
 export interface NewsTrade {
   kind: 'group' | 'stock'; title: string; label: string; middle: number; headline: { date: string; title: string; link: string }

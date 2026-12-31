@@ -69,6 +69,36 @@ def dip_state(grades: dict[str, pd.DataFrame], state: pd.Series, close: pd.DataF
     return pd.DataFrame({"fired": fired, "waiting": waiting, "dip_before": dip.iloc[-2], "dip": dip.iloc[-1], "beat": top3.iloc[-1].where(fired, close.tail(3).max())})
 
 
+def sector_leaders(ret6: pd.Series, industry: pd.Series, least: int = 5) -> pd.DataFrame:
+    """Per stock: its industry's average six-month return, how that ranks among all stocks (0-1), how the stock ranks for beating its own industry, and
+    `leader`: top fifth on both. Industries with fewer than `least` stocks are left out."""
+    ind = industry.where(industry.ne(""))
+    g = ret6.groupby(ind)
+    mean = ind.map(g.mean().where(g.count() >= least)).astype(float)
+    out = pd.DataFrame({"industry_ret": mean, "industry_rank": mean.rank(pct=True), "ahead": ret6 - mean})
+    out["stock_rank"] = out["ahead"].rank(pct=True)
+    out["leader"] = (out["industry_rank"] >= 0.8) & (out["stock_rank"] >= 0.8)
+    return out
+
+
+def leader_checks(x: dict, month_end: bool, market_up: bool) -> list[dict]:
+    return [check("Industry", "Its industry over six months", f"{x['industry_ret']:+.0%}, ahead of {x['industry_rank']:.0%}", "top fifth", x["industry_rank"] >= 0.8),
+            check("Relative strength", "Against its own industry", f"{100 * x['ahead']:+.0f} points, ahead of {x['stock_rank']:.0%}", "top fifth", x["stock_rank"] >= 0.8),
+            check("Market", "S&P 500 against its 200-day average", "above" if market_up else "below", "above", market_up),
+            check("Timing", "Last trading day of the month", "yes" if month_end else "no", "yes", month_end)]
+
+
+JUMP = 0.10
+
+
+def jump_checks(m: dict, dollars: float) -> list[dict]:
+    """The one short that passed our tests: a jump nobody has explained. `m`: a row of data/movers.json; a reason of None means the news could not be read."""
+    why = m.get("reason")
+    return [check("Price action", "Rise in the last session", f"{m['ret']:+.0%}", "10% or more", m["ret"] >= JUMP),
+            check("Catalyst", "News behind it", "could not be read" if why is None else m["label"].lower(), "no story and no earnings report", why == "none"),
+            check("Volume and flow", "Traded a day", f"${dollars / 1e6:,.0f}M", "$20M or more", dollars >= MIN_DOLLARS)]
+
+
 def book_signals(parts: pd.DataFrame, side: str) -> list[dict]:
     """The Daily Book's signals for one stock, grouped, strongest reason first. `score` runs 0 (worst to own) to 100 (best); `ok`: it argues for this side."""
     out = []
@@ -82,11 +112,13 @@ def book_signals(parts: pd.DataFrame, side: str) -> list[dict]:
     return sorted(out, key=lambda x: -lean(x))
 
 
-def against(side: str, market_up: bool | None, report: str | None, exit_date: str | None, stage: tuple[str, str], group: dict | None, ten: float | None = None) -> list[str]:
+def against(side: str, market_up: bool | None, report: str | None, exit_date: str | None, stage: tuple[str, str], group: dict | None, ten: float | None = None, weak: bool = False) -> list[str]:
     """What speaks against the trade, in plain words."""
     out, buy = [], side == "buy"
-    if market_up is not None and market_up != buy:
-        out.append(f"The S&P 500 is {'below' if buy else 'above'} its 200-day average, so the market is not helping {'buys' if buy else 'shorts'}.")
+    if buy and market_up is False:
+        out.append("The S&P 500 is below its 200-day average, so the market is not helping buys.")
+    if not buy and market_up is False and weak:
+        out.append("It is a beaten-down stock while the S&P 500 is below its 200-day average. Since 2003 the lowest-scoring tenth of stocks on nine classic signals rose about 3% a month in such markets.")
     if report and exit_date and report <= exit_date:
         out.append(f"It reports earnings on {pd.Timestamp(report):%b} {pd.Timestamp(report).day}, before the exit. A report can move it sharply either way.")
     if not buy and ten is not None and ten >= RUNNING:

@@ -107,7 +107,7 @@ for n, name, side, sig, hold, stop, target in S:
     if len(z) < 50: print("too few", name, side, len(z)); continue
     a, b_ = z[z.d < CUT], z[z.d >= CUT]; won = z.r > 0; m = z.groupby(z.d.str[:7]).r.mean(); yr = z.groupby(z.d.str[:4]).ex.mean(); every[(n, side)] = z
     rows.append({"n": n, "strategy": name, "side": "buy" if side > 0 else "short", "trades": len(z), "avg": z.r.mean() * 100, "win": won.mean() * 100, "avg_win": z.r[won].mean() * 100, "avg_loss": z.r[~won].mean() * 100, "pf": z.r[won].sum() / -z.r[~won].sum(), "vs_spy": z.spy.mean() * 100, "ex": z.ex.mean() * 100,
-                 "ex_early": a.ex.mean() * 100, "ex_late": b_.ex.mean() * 100, "t": tstat(z, hold), "years+": (yr > 0).mean() * 100, "ex_bull": z.ex[z.bull].mean() * 100, "ex_bear": z.ex[~z.bull].mean() * 100, "late_avg": b_.r.mean() * 100, "days": z.days.mean()})
+                 "ex_early": a.ex.mean() * 100, "ex_late": b_.ex.mean() * 100, "t": tstat(z, hold), "years+": (yr > 0).mean() * 100, "ex_bull": z.ex[z.bull].mean() * 100, "ex_bear": z.ex[~z.bull].mean() * 100, "late_avg": b_.r.mean() * 100, "days": z.days.mean(), "worst_month": m[z.groupby(z.d.str[:7]).size() >= 5].min() * 100, "hold": hold})
 D = pd.DataFrame(rows); both = (D.ex_early > 0) & (D.ex_late > 0); late_only = D.ex_early.isna() & (D.ex_late > 0); D["grade"] = np.where((both) & (D.t >= 3), "PASS", np.where((both | late_only) & (D.t >= 2), "promising", "no edge"))
 pd.set_option("display.width", 300, "display.max_columns", 40, "display.max_rows", 99); print(D.sort_values("t", ascending=False).round(2).to_string(index=False)); print(round(time.time() - t0), "s")
 D.to_parquet(f"{'/private/tmp/claude-501/s/872523850418/scratchpad'}/round1{'_exam' if EXAM else ''}.parquet")

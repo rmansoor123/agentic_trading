@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type Rulebook, type SystemGroup, type SystemLead, type SystemResponse, type SystemRule, type Win } from '../lib/api'
+import { api, type Rulebook, type SystemGroup, type SystemLead, type PlanSide, type SystemResponse, type SystemRule, type SystemStrategy, type Win } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 import { usd, signedPct, mktcap } from '../lib/format'
 import { Badge, Card, PageHeader, Spinner, ErrorBanner, Empty } from '../components/ui'
@@ -53,6 +53,8 @@ function Lead({ x }: { x: SystemLead }) {
       <p className="tnum mt-3 text-sm text-gray-900">
         {x.strategy === 'dip'
           ? wait ? <>Closed at {usd(x.close, 2)}. Becomes a buy after a close above <b>{usd(x.trigger ?? 0, 2)}</b>.</> : <>Buy at the next open (last close {usd(x.close, 2)}). Sell at the close on <b>{x.exit_date && day(x.exit_date)}</b>.</>
+          : x.strategy === 'sector' ? wait ? <>Closed at {usd(x.close, 2)}. On the watch list until every check is met.</> : <>Buy at the next open (last close {usd(x.close, 2)}). Sell at the close on <b>{x.exit_date && day(x.exit_date)}</b>.</>
+          : x.strategy === 'jump' ? <>Short at the next open (last close {usd(x.close, 2)}). Buy back at the close on <b>{x.exit_date && day(x.exit_date)}</b>.</>
           : <>{buy ? 'Buy' : 'Short'} at the next open (last close {usd(x.close, 2)}). Close it when it drops off the list. Score <b>{x.score}</b> of 100.</>}
       </p>
       <div className="mt-3 grid grid-cols-5 gap-1 text-center">
@@ -84,15 +86,32 @@ function Lead({ x }: { x: SystemLead }) {
 }
 
 function AtAGlance({ d }: { d: SystemResponse }) {
-  const side = (s: 'buy' | 'short') => [...d.dips.filter((x) => x.state === 'triggered'), ...d.book].filter((x) => x.side === s)
+  const side = (s: 'buy' | 'short') => [...d.dips.filter((x) => x.state === 'triggered'), ...d.sector.filter((x) => x.state === 'triggered').slice(0, 10), ...d.jumps, ...d.book].filter((x) => x.side === s)
   return (
     <div className="mb-8 grid grid-cols-1 gap-4 lg:grid-cols-2">{(['buy', 'short'] as const).map((s) => (
       <Card key={s} className="overflow-x-auto p-5"><h2 className="mb-2 text-base font-semibold text-gray-900">{s === 'buy' ? 'Buys' : 'Shorts'}</h2>
         <table className="w-full text-sm"><tbody>{side(s).map((x) => (
           <tr key={x.strategy + x.ticker} className="border-t border-gray-100"><td className="py-1.5 pr-2"><a href={`#${x.strategy}-${x.ticker}`} className="font-semibold text-gray-900 hover:text-indigo-700">{x.ticker}</a></td>
             <td className="max-w-40 truncate py-1.5 pr-2 text-gray-600" title={x.name}>{x.name}</td><td className="tnum py-1.5 pr-2 text-right text-gray-900">{usd(x.close, 2)}</td>
-            <td className="whitespace-nowrap py-1.5 pr-2 text-gray-600">{x.strategy === 'dip' ? 'Leader dip' : 'Daily Book'}</td><td className={`whitespace-nowrap py-1.5 text-right ${x.against.length ? 'text-amber-800' : 'text-gray-500'}`}>{x.against.length ? `${x.against.length} against` : 'none against'}</td></tr>))}</tbody></table></Card>))}
+            <td className="whitespace-nowrap py-1.5 pr-2 text-gray-600">{{ dip: 'Leader dip', sector: 'Sector leaders', jump: 'Jump fade', book: 'Daily Book' }[x.strategy]}</td><td className={`whitespace-nowrap py-1.5 text-right ${x.against.length ? 'text-amber-800' : 'text-gray-500'}`}>{x.against.length ? `${x.against.length} against` : 'none against'}</td></tr>))}</tbody></table></Card>))}
     </div>
+  )
+}
+
+function Live({ s }: { s: PlanSide }) {
+  return <p className="mt-2"><span className="font-medium text-gray-900">Live.</span> {s.ret == null ? s.waiting ? `Followed from its first pick. ${s.waiting} waiting for the open.` : 'No picks yet; each one is followed from the start.' : `${s.closed ? `${s.closed} finished` : `${s.open} open`}, average ${signedPct(s.ret)}, ${signedPct(s.vs_spy ?? 0)} against the S&P.`}</p>
+}
+
+function SectorList({ d }: { d: SystemResponse }) {
+  const [all, setAll] = useState(false), live = d.sector.some((x) => x.state === 'triggered')
+  const missing = [...(d.month_end ? [] : ['it is not the last trading day of the month']), ...(d.market.up ? [] : ['the S&P 500 is below its 200-day average'])]
+  return (
+    <>
+      <p className="mb-2 text-sm text-gray-700">{live ? <><b className="font-medium text-gray-900">{d.sector.length} buys today.</b> The past record is for buying all of them in equal amounts.</> : <><b className="font-medium text-gray-900">Watch list, no buys today:</b> {missing.join(', and ')}.</>} Strongest first; select a stock for its checks.</p>
+      <div className="space-y-2">{(all ? d.sector : d.sector.slice(0, 10)).map((x) => (
+        <details key={x.ticker} className="rounded-xl bg-white px-5 py-3 text-sm shadow-[0_1px_3px_rgba(0,0,0,0.1)]"><summary className="cursor-pointer text-gray-700"><b className="font-semibold text-gray-900">{x.ticker}</b> {x.name}, {x.industry}: <span className="tnum">{signedPct(x.returns['6M'] ?? 0, 0)} in six months, {usd(x.close, 2)}</span></summary><div className="mt-3 max-w-xl"><Lead x={x} /></div></details>))}</div>
+      {d.sector.length > 10 && <button onClick={() => setAll(!all)} className="mt-3 text-sm font-medium text-indigo-700">{all ? 'Show ten' : `Show all ${d.sector.length}`}</button>}
+    </>
   )
 }
 
@@ -102,18 +121,29 @@ function Leads({ d }: { d: SystemResponse }) {
   const h3 = 'mb-2 mt-5 text-sm font-semibold text-gray-900'
   return (
     <>
-      <p className="mb-5 text-sm text-gray-600">For the open on {day(d.trade_date)}. Practice only. Two strategies make leads today; every check that put a stock here is on its card. Select a ticker to jump to it.</p>
+      <p className="mb-5 text-sm text-gray-600">For the open on {day(d.trade_date)}. Practice only. Four strategies make leads; every check that put a stock here is on its card. Select a ticker to jump to it.</p>
       <AtAGlance d={d} />
       <section className="mb-10">
         <h2 className="mb-3 text-lg font-semibold text-gray-900">Leader dip: buys</h2>
         <Rule r={d.rulebook.rules.dip}>
-          <p className="mt-2"><span className="font-medium text-gray-900">Live.</span> {d.summary.ret == null ? `Followed from its first pick. ${d.summary.waiting} waiting for the open.` : `${d.summary.closed ? `${d.summary.closed} finished` : `${d.summary.open} open`}, average ${signedPct(d.summary.ret)}, ${signedPct(d.summary.vs_spy ?? 0)} against the S&P.`}</p>
+          <Live s={d.summary.dip} />
         </Rule>
         <h3 className={h3}>Triggered ({fired.length})</h3>
         {fired.length ? <div className={grid}>{fired.map((x) => <Lead key={x.ticker} x={x} />)}</div> : <p className="text-sm text-gray-600">None today. No trade is a valid answer.</p>}
         <h3 className={h3}>Waiting to turn up ({waiting.length}), closest first</h3>
         <div className="space-y-2">{waiting.map((x) => (
           <details key={x.ticker} className="rounded-xl bg-white px-5 py-3 text-sm shadow-[0_1px_3px_rgba(0,0,0,0.1)]"><summary className="cursor-pointer text-gray-700"><b className="font-semibold text-gray-900">{x.ticker}</b> {x.name}: <span className="tnum">a buy after a close above <b>{usd(x.trigger ?? 0, 2)}</b>, {signedPct((x.trigger ?? x.close) / x.close - 1)} from {usd(x.close, 2)}</span></summary><div className="mt-3 max-w-xl"><Lead x={x} /></div></details>))}</div>
+      </section>
+      <section className="mb-10">
+        <h2 className="mb-3 text-lg font-semibold text-gray-900">Jump fade: shorts</h2>
+        <Rule r={d.rulebook.rules.jump}><Live s={d.summary.jump} /></Rule>
+        <h3 className={h3}>Triggered ({d.jumps.length})</h3>
+        {d.jump_note ? <p className="text-sm text-amber-800">{d.jump_note}</p> : d.jumps.length ? <div className={grid}>{d.jumps.map((x) => <Lead key={x.ticker} x={x} />)}</div> : <p className="text-sm text-gray-600">None today.</p>}
+      </section>
+      <section className="mb-10">
+        <h2 className="mb-3 text-lg font-semibold text-gray-900">Sector leaders: buys</h2>
+        <Rule r={d.rulebook.rules.sector}><Live s={d.summary.sector} /></Rule>
+        <SectorList d={d} />
       </section>
       <section>
         <h2 className="mb-3 text-lg font-semibold text-gray-900">Daily Book: buys and shorts</h2>
@@ -200,24 +230,80 @@ function Signals({ b }: { b: Rulebook }) {
   )
 }
 
-const TONE: Record<string, 'green' | 'amber' | 'indigo' | 'gray' | 'red'> = { on_trial: 'green', next: 'amber', to_test: 'indigo', partial: 'indigo', no_edge: 'gray', missing: 'gray' }
-function Traders({ b }: { b: Rulebook }) {
+const TONE: Record<string, 'green' | 'amber' | 'indigo' | 'gray' | 'red'> = { on_trial: 'green', passed: 'green', next: 'amber', to_test: 'indigo', partial: 'indigo', no_edge: 'gray', missing: 'gray' }
+function Strategy({ s, b }: { s: SystemStrategy; b: Rulebook }) {
+  return (
+    <details className="py-2"><summary className="cursor-pointer text-gray-600"><span className="tnum mr-1 text-xs text-gray-500">{s.n}</span> <span className="mr-2 font-medium text-gray-900">{s.name}</span><Badge tone={TONE[s.status]}>{b.status[s.status]}</Badge> <span className="block pl-4 pt-1 md:inline md:pl-1">{s.note}</span></summary>
+      <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 pl-4 text-gray-700 md:grid-cols-[9rem_1fr]">
+        {([['When it fits', b.when[s.when]], ['Get in', s.entry], ['Get out, or wrong if', s.exit], ['Why it could work', s.why]] as const).map(([k, v]) => <div key={k} className="contents"><dt className="text-gray-500">{k}</dt><dd>{v}</dd></div>)}
+      </dl></details>
+  )
+}
+
+function Traders({ b, tags }: { b: Rulebook; tags: string[] }) {
+  const [family, setFamily] = useState('all'), [status, setStatus] = useState('all'), [fit, setFit] = useState(false)
+  const select = 'rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900'
+  const list = b.strategies.filter((s) => (family === 'all' || s.family === family) && (status === 'all' || s.status === status) && (!fit || tags.includes(s.when)))
   return (
     <div className="space-y-4">
-      <p className="text-sm text-gray-600">The 40 strategies from your notes, by the trader who uses them, and where each one stands here.</p>
-      {b.personas.map((p) => (
+      <p className="text-sm text-gray-600">Your 100 strategies and three of mine, by the trader who uses them. Select one to see when it fits, how it gets in and out, and why it could work.</p>
+      <div className="flex flex-wrap items-end gap-3 text-sm">
+        <label className="text-gray-600">Family<br /><select className={select} value={family} onChange={(e) => setFamily(e.target.value)}><option value="all">All</option>{b.families.map((f) => <option key={f}>{f}</option>)}</select></label>
+        <label className="text-gray-600">Where it stands<br /><select className={select} value={status} onChange={(e) => setStatus(e.target.value)}><option value="all">All</option>{Object.entries(b.status).filter(([k]) => b.strategies.some((s) => s.status === k)).map(([k, v]) => <option key={k} value={k}>{v} ({b.strategies.filter((s) => s.status === k).length})</option>)}</select></label>
+        {tags.length > 0 && <label className="flex items-center gap-2 py-1.5 text-gray-700"><input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} />Only what fits today's market</label>}
+        <span className="py-1.5 text-gray-600">{list.length} shown</span>
+      </div>
+      {b.personas.filter((p) => list.some((s) => s.persona === p.key)).map((p) => (
         <Card key={p.key} className="p-5">
           <h2 className="text-base font-semibold text-gray-900">{p.name} <span className="ml-1 text-sm font-normal text-gray-500">{p.hold}</span></h2>
           <p className="mt-1 text-sm text-gray-700">{p.edge}. {p.live.length ? <b className="font-medium text-emerald-700">Making leads: {p.live.join(', ')}.</b> : p.next.length ? <b className="font-medium text-amber-800">No leads yet. Being tested next: {p.next.join(', ')}.</b> : <b className="font-medium text-gray-900">No leads yet.</b>}</p>
           <p className="mt-1 text-xs text-gray-500">Data here: {p.have}.{p.lack && ` Missing: ${p.lack}.`}</p>
-          <ul className="mt-3 divide-y divide-gray-100 text-sm">{b.strategies.filter((s) => s.persona === p.key).map((s) => (
-            <li key={s.n} className="grid grid-cols-1 gap-x-3 py-2 md:grid-cols-[14rem_12rem_1fr]"><span className="font-medium text-gray-900">{s.name}</span><span><Badge tone={TONE[s.status]}>{b.status[s.status]}</Badge></span><span className="text-gray-600">{s.note}</span></li>))}</ul>
+          <div className="mt-3 divide-y divide-gray-100 text-sm">{list.filter((s) => s.persona === p.key).map((s) => <Strategy key={s.n} s={s} b={b} />)}</div>
         </Card>))}
+      {!list.length && <p className="text-sm text-gray-600">No strategy fits these choices.</p>}
     </div>
   )
 }
 
-const TABS = ['Leads today', 'What is trending', 'Signals', 'Traders and strategies'] as const
+function Results({ b }: { b: Rulebook }) {
+  const [side, setSide] = useState<'all' | 'buy' | 'short'>('all')
+  const pc = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`),
+    pt = (v: number | null) => { if (v == null) return '—'; const r = Math.round(v * 10) / 10; return r === 0 ? '0.0' : `${r > 0 ? '+' : ''}${r.toFixed(1)}` }
+  const col = (v: number | null) => tone(v == null || Math.abs(v) < 0.05 ? null : v)
+  const th = 'px-1.5 pb-2 text-right font-medium', td = 'tnum whitespace-nowrap px-1.5 py-1.5 text-right'
+  return (
+    <Card className="overflow-x-auto p-5">
+      <p className="text-sm text-gray-700">{new Set(b.results.rows.map((r) => r.n)).size} strategies tested the same way: one rule each, fixed before the test, on stocks of $5 and more with $20M traded a day, 2014 to 2026. <b className="font-medium text-gray-900">None of these passed.</b> Jump fade, tested earlier in the same spirit, did. A pass needs to beat the average stock in both periods with a confidence score (t) of 3 or more.</p>
+      <p className="mt-1 text-sm text-gray-700">The two best price rules were then tried on 2003 to 2013, which had not been used before. Both shrank to 0.2 points ahead, and the short lost money.</p>
+      <div className="my-3 flex gap-2 text-sm">{(['all', 'buy', 'short'] as const).map((s) => <button key={s} onClick={() => setSide(s)} aria-pressed={side === s} className={`rounded-md px-3 py-1 font-medium ${side === s ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}>{{ all: 'All', buy: 'Buys', short: 'Shorts' }[s]}</button>)}</div>
+      <table className="w-full min-w-[900px] text-sm">
+        <thead><tr className="align-bottom text-xs text-gray-500"><th className="pb-2 text-left font-medium">Strategy</th><th className={th}>Trades</th><th className={th}>Days held</th><th className={th}>Average trade</th><th className={th}>Gained</th><th className={th}>Average gain</th><th className={th}>Average loss</th><th className={th}>Worst month</th><th className={th}>Against S&amp;P, points</th><th className={th}>Against average stock, 2014–20</th><th className={th}>2021–26</th><th className={th}>2003–13</th><th className={th}>t</th></tr></thead>
+        <tbody>{b.results.rows.filter((r) => side === 'all' || r.side === side).map((r) => (
+          <tr key={r.name + r.side} className="border-t border-gray-100"><td className="py-1.5 pr-2 text-gray-900"><span className="tnum mr-1 text-xs text-gray-500">{r.n}</span> {r.name} <Badge tone={r.side === 'buy' ? 'green' : 'red'}>{r.side === 'buy' ? 'Buy' : 'Short'}</Badge></td>
+            <td className={td}>{r.trades.toLocaleString()}</td><td className={td}>{r.hold}</td><td className={`${td} font-medium ${tone(r.avg)}`}>{pc(r.avg)}</td><td className={td}>{Math.round(r.win)}%</td><td className={td}>{pc(r.avg_win)}</td><td className={td}>{pc(r.avg_loss)}</td><td className={td}>{pc(r.worst_month)}</td>
+            <td className={`${td} ${col(r.vs_spy)}`}>{pt(r.vs_spy)}</td><td className={`${td} ${col(r.early)}`}>{pt(r.early)}</td><td className={`${td} ${col(r.late)}`}>{pt(r.late)}</td><td className={`${td} ${col(r.exam)}`}>{pt(r.exam)}</td><td className={`${td} ${r.grade === 'promising' ? 'font-semibold text-gray-900' : 'text-gray-500'}`}>{r.t?.toFixed(1) ?? '—'}</td></tr>))}</tbody>
+      </table>
+      <p className="mt-3 text-xs text-gray-500">Worst month: the lowest average result of all trades opened in one month. For shorts, points against the S&amp;P compare with shorting the S&amp;P.</p>
+    </Card>
+  )
+}
+
+function Regime({ d }: { d: SystemResponse }) {
+  const b = d.rulebook, fits = b.strategies.filter((s) => d.regime.tags.includes(s.when) && ['on_trial', 'passed', 'partial'].includes(s.status))
+  const col = { good: 'text-emerald-700', bad: 'text-red-700', plain: 'text-gray-900' }
+  return (
+    <div className="space-y-5">
+      <Card className="p-5"><h2 className="text-base font-semibold text-gray-900">The market on 12 measures</h2>
+        <p className="mb-2 mt-1 text-sm text-gray-600">Green helps buyers, red hurts them. This describes today. In our tests since 1994 no single market reading told the next month's direction, but stress readings did go with larger swings.</p>
+        <table className="w-full text-sm"><tbody>{d.regime.dimensions.map((x) => <tr key={x.name} className="border-t border-gray-100 align-top"><td className="py-2 pr-3 text-gray-600">{x.name}</td><td className={`whitespace-nowrap py-2 pr-3 font-semibold ${col[x.tone]}`}>{x.state}</td><td className="tnum py-2 text-gray-700">{x.reading}</td></tr>)}</tbody></table></Card>
+      <Card className="p-5"><h2 className="text-base font-semibold text-gray-900">What fits this market</h2>
+        <p className="mb-2 mt-1 text-sm text-gray-600">Today counts as: {d.regime.tags.filter((t) => t !== 'any').map((t) => b.when[t].toLowerCase()).join(', ') || 'no clear type'}. These are the strategies suited to it that are on trial, passed or promising. The match follows the notes, not a test.</p>
+        <div className="divide-y divide-gray-100 text-sm">{fits.map((s) => <Strategy key={s.n} s={s} b={b} />)}</div></Card>
+    </div>
+  )
+}
+
+const TABS = ['Leads today', 'Market state', 'What is trending', 'Traders and strategies', 'Test results', 'Signals'] as const
 export default function System() {
   const { data: d, loading, error } = useAsync(() => api.system(), [])
   const [tab, setTab] = useState<(typeof TABS)[number]>('Leads today')
@@ -230,11 +316,13 @@ export default function System() {
       {m && <Card className="mb-5 p-5 text-sm text-gray-700"><p><b className="font-semibold text-gray-900">Market.</b> The S&amp;P 500 is <span className={`tnum font-medium ${tone(m.vs_200d)}`}>{Math.abs(m.vs_200d * 100).toFixed(1)}% {m.up ? 'above' : 'below'}</span> its 200-day average, and {Math.round(m.above * 100)}% of the {m.stocks.toLocaleString()} stocks followed are above theirs.</p>
         <p className="tnum mt-1">Strong trends: {WINS.map((w) => `${w} ${m.counts[w].up} up, ${m.counts[w].down} down`).join('; ')}.</p></Card>}
       {d && <div role="tablist" className="mb-5 flex flex-wrap gap-2">{TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === t ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>{t}</button>)}</div>}
-      {d && !d.available && (tab === 'Leads today' || tab === 'What is trending') && <Empty message="Built after the next evening run." />}
+      {d && !d.available && (tab === 'Leads today' || tab === 'Market state' || tab === 'What is trending') && <Empty message="Built after the next evening run." />}
       {d?.available && tab === 'Leads today' && <Leads d={d} />}
+      {d?.available && tab === 'Market state' && <Regime d={d} />}
+      {d && tab === 'Test results' && <Results b={d.rulebook} />}
       {d?.available && tab === 'What is trending' && <Trending d={d} />}
       {d && tab === 'Signals' && <Signals b={d.rulebook} />}
-      {d && tab === 'Traders and strategies' && <Traders b={d.rulebook} />}
+      {d && tab === 'Traders and strategies' && <Traders b={d.rulebook} tags={d.available ? d.regime.tags : []} />}
     </div>
   )
 }

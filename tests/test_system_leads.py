@@ -9,10 +9,11 @@ GOOD = {"net_income": 12.0, "income_before": 10.0, "revenue": 110.0, "revenue_be
 
 def test_rulebook_is_complete():
     p = rulebook.payload()
-    assert [s["n"] for s in p["strategies"]] == list(range(1, 41)) and len({s["name"] for s in p["strategies"]}) == 40
+    assert [s["n"] for s in p["strategies"]] == list(range(1, 104)) and len({s["name"] for s in p["strategies"]}) == 103
+    assert all(all(s[k] for k in ("when", "entry", "exit", "why", "note")) and s["when"] in p["when"] and s["family"] in p["families"] for s in p["strategies"])
     keys = {x["key"] for x in p["personas"]}
     assert all(s["persona"] in keys and s["status"] in rulebook.STATUS for s in p["strategies"]) and all(x["count"] for x in p["personas"])
-    assert [s["name"] for s in p["strategies"] if s["status"] == "on_trial"] == ["Trend pullback", "Multi-factor investing"]
+    assert [s["name"] for s in p["strategies"] if s["status"] == "on_trial"] == ["Sector momentum", "Trend pullback", "Multi-factor investing", "News overreaction"]
     assert {s["state"] for s in p["signals"]} == {"lead", "shown", "next", "missing"}
 
 
@@ -55,3 +56,23 @@ def test_groups():
     x = L.group_row("G", "theme", t, g, r)
     assert x["wave"] == "up" and x["windows"]["1M"]["up"] == 0.6 and x["windows"]["1M"]["ret"] == 0.1
     assert L.wave(0.5, 0.3, 5, 3) is None and L.wave(0.0, 0.4, 0, 4) == "down" and L.wave(1.0, 0.0, 2, 0) is None
+
+
+def test_sector_leaders_and_short_warning():
+    n = 50; t = [f"T{i}" for i in range(n)]
+    ind = pd.Series(["Hot"] * 10 + ["Mid"] * 20 + ["Cold"] * 17 + [""] * 3, index=t)
+    r = pd.Series([0.5] * 8 + [0.9, 1.2] + [0.1] * 20 + [-0.2] * 17 + [9.0] * 3, index=t)
+    x = L.sector_leaders(r, ind)
+    assert list(x.index[x["leader"]]) == ["T8", "T9"] and not x["leader"].iloc[-3:].any()             # no industry, no lead
+    assert not L.sector_leaders(r, pd.Series(["Hot"] * 4 + [""] * 46, index=t))["leader"].any()       # too small a group
+    c = L.leader_checks(x.loc["T9"].to_dict(), False, False)
+    assert [k["ok"] for k in c] == [True, True, False, False]
+    assert "beaten-down" in L.against("short", False, None, None, ("none", "none"), None, None, True)[0]
+    assert L.against("short", True, None, None, ("none", "none"), None, None, True) == []
+
+
+def test_jump_needs_ten_percent_no_story_and_volume():
+    ok = lambda m, d=30e6: all(k["ok"] for k in L.jump_checks({"label": "No story found", **m}, d))
+    assert ok({"ret": 0.12, "reason": "none"})
+    assert not ok({"ret": 0.08, "reason": "none"}) and not ok({"ret": -0.3, "reason": "none"}) and not ok({"ret": 0.12, "reason": "none"}, 10e6)
+    assert not ok({"ret": 0.12, "reason": "deal"}) and not ok({"ret": 0.12, "reason": None})          # explained, or the news could not be read

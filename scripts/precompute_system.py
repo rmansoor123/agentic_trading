@@ -1,6 +1,6 @@
 # scripts/precompute_system.py
 """Write data/system.json for the Trading system page: the market, what is trending over 1 to 12 months, and today's leads with every check behind them.
-Reads stored data only, no API calls. New leader-dip buys are written down once, before they trade, in data/system_log.parquet.
+Reads stored data only, no API calls. New trades of the rule-based strategies are written down once, before they trade, in data/system_log.parquet.
 
     BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_system.py
 """
@@ -23,6 +23,7 @@ from barstore.lab import fast_bars                                # noqa: E402
 from barstore.practice import in_time                             # noqa: E402
 from barstore.store.barstore import BarStore                      # noqa: E402
 from barstore.system import leads as L                            # noqa: E402
+from barstore.system import regime                                # noqa: E402
 from barstore.system.growth import growth                         # noqa: E402
 from precompute_focus import _TAIL                                # noqa: E402
 
@@ -88,7 +89,7 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
         return {"ticker": t, "name": name(t), "industry": industry[t] or None, "market_cap": num(cap, 0) if cap and cap > 0 else None, "side": side, "close": num(price[t], 2),
                 "grades": {k: num(G.loc[t, k], 0) for k in WINDOWS}, "returns": {k: num(R.loc[t, k]) for k in WINDOWS}, "stage": list(stage[t]), "steady": num(steady[t], 2),
                 "report_date": reports.get(t), "exit_date": exit_date, "chart": [round(float(v), 4) for v in c[t].dropna().tail(63)],
-                "against": L.against(side, market_up, reports.get(t), exit_date, stage[t], by_industry.get(industry[t]), num(c[t].iloc[-1] / c[t].iloc[-11] - 1))}
+                "against": L.against(side, market_up, reports.get(t), exit_date, stage[t], by_industry.get(industry[t]), num(c[t].iloc[-1] / c[t].iloc[-11] - 1), bool(G.loc[t, "6M"] <= -2))}
 
     # 1. leader dips
     s = L.dip_state({k: m[k]["grade"].tail(3) for k in ("3M", "6M")}, state, c, pd.Series(True, index=cols))
@@ -102,7 +103,28 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
                      "quarter": str(figures[t]["quarter"])[:10], "filed": str(figures[t]["filed"])[:10], "checks": checks})
     dips.sort(key=lambda x: (x["state"] != "triggered", x["trigger"] / x["close"]))
 
-    # 2. the Daily Book's strongest picks each way
+    # 2. the leaders of the leading industries: bought at a month's end while the market is above its average, shown all month
+    month_end = P.sessions_after(as_of, 1)[:7] != as_of[:7]
+    lead = L.sector_leaders(R["6M"], industry)
+    names = [t for t in lead.index[lead["leader"]].tolist() if t not in held]
+    names.sort(key=lambda t: -lead.loc[t, ["industry_rank", "stock_rank"]].sum())
+    go = month_end and market_up
+    sector = [{**base(t, "buy", P.sessions_after(as_of, L.HOLD)), "strategy": "sector", "state": "triggered" if go else "waiting", "checks": L.leader_checks(lead.loc[t].to_dict(), month_end, market_up)} for t in names]
+
+    # 3. jumps that nobody has explained: shorted at the next open
+    jumps, jump_note, mp = [], None, os.path.join(data_dir, "movers.json")
+    moves = json.load(open(mp)) if os.path.exists(mp) else {}
+    if moves.get("as_of") == as_of:
+        for x in moves["moves"]:
+            if x["ticker"] in industry.index and x["ticker"] not in held and all(k["ok"] for k in L.jump_checks(x, float(dollars[x["ticker"]]))):
+                one = {**base(x["ticker"], "short", P.sessions_after(as_of, L.HOLD)), "strategy": "jump", "state": "triggered", "checks": L.jump_checks(x, float(dollars[x["ticker"]]))}
+                if lead.loc[x["ticker"], "leader"]:
+                    one["against"].append("It is also one of the Sector leaders, which argue for rising prices.")
+                jumps.append(one)
+    else:
+        jump_note = "The day's big moves have not been read yet, so these shorts are missing."
+
+    # 4. the Daily Book's strongest picks each way
     passed_over: list[dict] = []
     book_leads, note, pp = [], None, os.path.join(data_dir, "book", "parts.parquet")
     parts = pd.read_parquet(pp) if os.path.exists(pp) else pd.DataFrame(columns=["as_of"])
@@ -121,12 +143,14 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
     track = pd.read_parquet(tr) if os.path.exists(tr) else pd.DataFrame(columns=["universe", "variant"])
     live = book.summary(track[(track["universe"] == book.DEFAULT[0]) & (track["variant"] == book.DEFAULT[1])])
 
-    # 3. write the new dips down before they trade, and score the earlier ones
+    # 5. write the new trades down before they trade, and score the earlier ones
     lp, trade_date = os.path.join(data_dir, "system_log.parquet"), P.sessions_after(as_of, 1)
     log = pd.read_parquet(lp) if os.path.exists(lp) else pd.DataFrame(columns=P.COLUMNS)
-    new = [x for x in dips if x["state"] == "triggered"]
-    if new and not log["as_of"].eq(as_of).any() and in_time(as_of, now, trade_date):
-        add = pd.DataFrame([{"as_of": as_of, "side": "buy", "ticker": x["ticker"], "name": x["name"], "source": "Leader dip", "stop": np.nan, "target": np.nan,
+    source = {"dip": "Leader dip", "sector": "Sector leaders", "jump": "Jump fade"}
+    written = set(log.loc[log["as_of"] == as_of, "source"])            # each strategy is written once a day and never changed
+    new = [x for x in dips + sector + jumps if x["state"] == "triggered" and source[x["strategy"]] not in written]
+    if new and in_time(as_of, now, trade_date):
+        add = pd.DataFrame([{"as_of": as_of, "side": x["side"], "ticker": x["ticker"], "name": x["name"], "source": source[x["strategy"]], "stop": np.nan, "target": np.nan,
                              "recorded_at": now.isoformat(timespec="seconds")} for x in new], columns=P.COLUMNS)
         log = add if log.empty else pd.concat([log, add], ignore_index=True)
         log.to_parquet(lp + ".tmp", index=False)
@@ -138,18 +162,22 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
         bars = {t: store.history(t, start, as_of, as_of=as_of).drop_duplicates("date").set_index("date") for t in log["ticker"].unique()}
         trades = P.trades(log, bars, bench, {"buy": L.HOLD, "short": L.HOLD})
 
+    macro = lambda n: pd.read_parquet(os.path.join(data_dir, "macro", n))
+    bars = pd.DataFrame({k: w[k]["SPY"] for k in ("high", "low", "close")}).ffill()
+    state_now = regime.states(bars, macro("series.parquet"), macro("breadth.parquet"), daily, groups, as_of)
     order = sorted(cols, key=lambda t: -G.loc[t].fillna(0).sum())
     stocks = [{"t": t, "n": name(t), "i": industry[t], "c": num((secs["market_cap"].get(t) or np.nan) / 1e9, 1), "g": [num(G.loc[t, k], 0) for k in WINDOWS], "r": [num(R.loc[t, k], 3) for k in WINDOWS],
                "s": list(stage[t]), "co": state[t], "p": t in held, "d": num(steady[t], 2)} for t in order]
     out = {"as_of": as_of, "trade_date": trade_date, "updated": now.isoformat(timespec="seconds"),
            "market": {"spy": num(price["SPY"], 2), "vs_200d": num(spy.iloc[-1] / average - 1), "up": market_up, "above": num((c.iloc[-1] > c.rolling(200).mean().iloc[-1]).sum() / c.rolling(200).mean().iloc[-1].notna().sum(), 3),
                       "stocks": len(cols), "counts": {k: {"up": int((G[k] == 3).sum()), "down": int((G[k] == -3).sum())} for k in WINDOWS}},
-           "groups": sorted(groups, key=lambda g: -g["score"]), "stocks": stocks, "dips": dips, "book": book_leads, "book_note": note, "passed_over": passed_over, "book_live": live, "trades": trades, "summary": P.summary(trades)["buy"]}
+           "groups": sorted(groups, key=lambda g: -g["score"]), "stocks": stocks, "dips": dips, "book": book_leads, "book_note": note, "passed_over": passed_over, "book_live": live, "sector": sector, "jumps": jumps, "jump_note": jump_note, "month_end": month_end, "regime": state_now,
+           "trades": trades, "summary": {k: P.summary([x for x in trades if x["source"] == v])["short" if k == "jump" else "buy"] for k, v in source.items()}}
     dest = os.path.join(data_dir, "system.json")
     with open(dest + ".tmp", "w") as f:
         json.dump(out, f, allow_nan=False)
     os.replace(dest + ".tmp", dest)
-    print(f"trading system {as_of}: {len(cols)} stocks, {len(groups)} groups, dips {[x['ticker'] for x in dips if x['state'] == 'triggered']} + {sum(x['state'] == 'waiting' for x in dips)} waiting, "
+    print(f"trading system {as_of}: {len(cols)} stocks, {len(groups)} groups, dips {[x['ticker'] for x in dips if x['state'] == 'triggered']} + {sum(x['state'] == 'waiting' for x in dips)} waiting, jump shorts {[x['ticker'] for x in jumps]}, sector leaders {len(sector)}{'' if go else ' (watch)'}, "
           f"book {[x['ticker'] for x in book_leads]}, {time.time() - t0:.0f}s")
     return out
 
