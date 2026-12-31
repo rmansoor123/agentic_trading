@@ -1853,7 +1853,7 @@ last close, not a yearly rate. A fund that did not trade at the start of a perio
 ## 2026-12-30 — Trading system, step 2: 103 strategies with rules, one batch test, market state, two more lead sources
 The user's second notes (41 to 100) are saved word for word (`docs/research/2026-12-30-user-strategy-notes-2.md`). `barstore/system/library.py` holds all 100 plus three of ours: when it
 fits, entry, exit, why it could work, where it stands. Exits of 41 to 100 and all three of ours are ours.
-- **Batch test** (`docs/research/code/library_round1.py`; rules and bar committed in efe1a0f before the first run; two crashes fixed after it, no rule touched). 24 strategies, 40 sides, $5+ and
+- **Batch test** (`docs/research/code/library_round1.py`; rules and bar committed in efe1a0f before the first run; two crashes fixed after it, no rule touched). 22 strategies, 40 sides, $5+ and
   $20M+ a day, 2014 to 2026, next close to close. **0 of 40 passed** (ahead of the average stock in both periods, t >= 3). Best: shorting weak stocks in a strong market t 2.8, leaders of leading
   industries t 2.2, news tone against price (short) t 2.0. Full table: `barstore/system/results.json`, tab "Test results".
 - **2003 to 2013, used once for the two best price rules:** both fell to +0.2 points (t 0.1); the short lost 1.5% a trade. That span is no longer unseen for these two.
@@ -1864,3 +1864,5 @@ fits, entry, exit, why it could work, where it stands. Exits of 41 to 100 and al
 - **Sector leaders** (number 22) goes on trial: month end, 21 sessions, only with SPY above its 200-day average. That gate was added after seeing the results. Not proven.
 - **Jump fade** (number 74) goes on trial as the page's rule-based short: 10%+ jump, no story, no earnings, $20M+, 21 sessions, the setup that passed on 2026-12-25 (+1.3 points against SPY, 59%, t 3.1).
   The frozen one-list rule is unchanged. Value, quality and share-count entries in the older strategy library no longer say the data is missing.
+- **First Jump fade picks, checked by hand the same evening:** CYPH, ARQQ, AVPT and BB counted as "no story", but web reports tie AVPT, BB and ARQQ to a rally in cybersecurity and quantum stocks and CYPH to a
+  rise in Zcash. The rule was tested on our feed, so the picks stay in the log. To test next: does the fade still work when the whole industry jumped the same day?
