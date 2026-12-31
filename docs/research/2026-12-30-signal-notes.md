@@ -109,3 +109,8 @@ stocks at $5+ and $20M+ a day, today's industry labels, industries of 5+, 149 mo
 - Since 2014, next 63 sessions, exploratory: every up group ends within a point of SPY (growing + all windows: level, 57.6% rose, +12.8% against -9.7%). Down groups lag SPY by 0.7 to 2.3 points; shrinking +
   6 months down + bouncing lags most (-2.3, t -1.5). With SPY under its 200-day average the strong-up groups trail the average stock by 0.4 to 3.6 points. So: a ranked watchlist, with entry, exit and market rule still to be settled.
 - User feedback: be proactive, run the next obvious step without asking, lead with lists they can use.
+
+## Themes, entries and exits (`themes_now.py`, `entries_exits.py`)
+- Cybersecurity was missing because the vendor files all 16 checked names under Software - Infrastructure. BUG: +29% 1 month, +68% 6 months, +113% 12 months, second strongest of 95 funds. 88% of the 16 are in a strong 6-month trend.
+- Entries and exits: 150 buy and 106 short rule sets, chosen before 2021 and read after. The best early buys did not stay best (rank correlation 0.04); 13 of 150 beat SPY in both periods, the most even being growing + 6-month strong + dip that
+  turns up + 21 sessions (picked after seeing both periods, t about 1 or less). Buying 50-day highs lagged SPY since 2021. No short rule set made money in both periods; 4 beat SPY in both.
