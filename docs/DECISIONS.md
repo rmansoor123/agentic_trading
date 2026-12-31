@@ -1866,3 +1866,14 @@ fits, entry, exit, why it could work, where it stands. Exits of 41 to 100 and al
   The frozen one-list rule is unchanged. Value, quality and share-count entries in the older strategy library no longer say the data is missing.
 - **First Jump fade picks, checked by hand the same evening:** CYPH, ARQQ, AVPT and BB counted as "no story", but web reports tie AVPT, BB and ARQQ to a rally in cybersecurity and quantum stocks and CYPH to a
   rise in Zcash. The rule was tested on our feed, so the picks stay in the log. To test next: does the fade still work when the whole industry jumped the same day?
+
+## 2026-12-30 — Waves: the user's definition made exact, a map of every stock, and honest odds
+The user's notes are saved word for word (`docs/research/2026-12-30-user-wave-notes.md`). `barstore/waves.py`: the abnormal move (daily returns less beta x SPY) over its normal swing for that length, 2 or more, with a
+path 1.5 times as direct as a random walk, in five lengths from 5 to 750 sessions. The look-back with the largest significance gives start, length and size. Eleven stages from the notes that prices can show.
+- **Test** (`docs/research/code/wave_states.py`, fixed in 14bd8a4 before the first run): 13 kinds of wave, both ways, 20/40/60 sessions, 2014 to 2026. **0 of 78 passed.** Best: shorting tired and resting long down waves,
+  t 2.1 to 2.2, but those shorts lost money outright. Aligned waves in three lengths lagged by 0.9 points. So stages describe and never make a lead.
+- **Odds** (`wave_odds.py`): the 40-session range from past outcomes scaled to the stock's own swings, fitted on 2014 to 2020, checked on 2021 to 2026: 79% inside the 80% range. The first version overstated +20% for wild
+  stocks (36% said, 21% was); the spread is now pulled to the middle by a power fitted on the early years. Still off for the wildest: -10% said 32%, was 51%. Splitting by stage did not improve them, so they are not split.
+- **Driver:** earnings days and the average move of the stock's industry or theme over the same days. News, policy and positioning drivers are not read yet.
+- Page: tab "Waves" on `/system`, `scripts/precompute_waves.py` nightly after the trading system (17 s, no API calls). The older "wave" on "What is trending" (a third of a group in a strong trend) is unchanged.
+- Not built: micro and intraday waves (no minute prices for the whole market), the 12 scores, pattern discovery, alerts.

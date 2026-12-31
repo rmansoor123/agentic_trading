@@ -390,6 +390,15 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         except (OSError, ValueError):
             return {"available": False, "rulebook": rulebook.payload()}
 
+    @app.get("/api/waves")
+    def wave_map():
+        """Every stock's waves in five lengths, and the industries and funds (scripts/precompute_waves.py)."""
+        try:
+            with open(os.path.join(data_dir, "waves.json")) as f:
+                return {"available": True, **json.load(f)}
+        except (OSError, ValueError):
+            return {"available": False}
+
     @app.get("/api/jobs")
     def scheduled_jobs():
         """Whether every scheduled job did its latest run."""

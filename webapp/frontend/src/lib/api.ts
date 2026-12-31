@@ -545,6 +545,18 @@ export interface SystemResponse {
   book_live: { days: number; cumulative: number | null; spy_cumulative: number | null; first: string | null; last: string | null }; trades: PlanPick[]; summary: { dip: PlanSide; sector: PlanSide; jump: PlanSide }
   sector: SystemLead[]; jumps: SystemLead[]; jump_note: string | null; month_end: boolean; regime: { dimensions: { name: string; state: string; reading: string; tone: 'good' | 'bad' | 'plain' }[]; tags: string[] }
 }
+export type Band = 'short' | 'swing' | 'medium' | 'long' | 'structural'
+export interface WaveBand { wave: -1 | 0 | 1; z: number | null; days: number; ret: number | null; extra: number | null }
+export interface WaveStock {
+  t: string; n: string; i: string | null; c: number | null; p: number; way: -1 | 0 | 1; stage: string | null; bands: Partial<Record<Band, WaveBand>>; main: Band | null; held: boolean
+  odds: { low: number; mid: number; high: number; gain: number; up20: number; down10: number; n: number } | null
+  start?: string; eff?: number; back?: number; driver?: string | null; parts?: { total: number; earnings: number; industry: number; group: string | null }; chart?: number[]
+}
+export interface WaveGroup { name: string; kind: 'industry' | 'theme'; n: number; members: string[]; bands: Record<Band, { up: number; down: number; up_before: number; down_before: number }> }
+export interface WavesResponse {
+  available: boolean; as_of: string; followed: number; stocks: WaveStock[]; funds: WaveStock[]; groups: WaveGroup[]
+  record: { hold: number; stages: Record<string, { n: number; ret: number; ex: number }>; checked: { inside: number; from: string; on: string } }
+}
 export interface NewsTrade {
   kind: 'group' | 'stock'; title: string; label: string; middle: number; headline: { date: string; title: string; link: string }
   stocks: { ticker: string; name: string; prev_close: number; price: number; gap: number; stop_pct: number }[]
@@ -937,6 +949,7 @@ export const api = {
   focus: () => get<FocusResponse>('/focus'),
   plan: () => get<MorningPlan>('/plan'),
   system: () => get<SystemResponse>('/system'),
+  waves: () => get<WavesResponse>('/waves'),
   practice: () => get<PracticeResponse>('/practice'),
   screens: () => get<ScreensResponse>('/screens'),
   themes: () => get<ThemesResponse>('/themes'),

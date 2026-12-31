@@ -5,6 +5,7 @@ import { useAsync } from '../lib/useAsync'
 import { usd, signedPct, mktcap } from '../lib/format'
 import { Badge, Card, PageHeader, Spinner, ErrorBanner, Empty } from '../components/ui'
 import { Spark } from '../components/StockBits'
+import { Waves } from '../components/Waves'
 
 const WINS: Win[] = ['1M', '2M', '3M', '6M', '12M']
 const day = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
@@ -303,7 +304,7 @@ function Regime({ d }: { d: SystemResponse }) {
   )
 }
 
-const TABS = ['Leads today', 'Market state', 'What is trending', 'Traders and strategies', 'Test results', 'Signals'] as const
+const TABS = ['Leads today', 'Market state', 'Waves', 'What is trending', 'Traders and strategies', 'Test results', 'Signals'] as const
 export default function System() {
   const { data: d, loading, error } = useAsync(() => api.system(), [])
   const [tab, setTab] = useState<(typeof TABS)[number]>('Leads today')
@@ -319,6 +320,7 @@ export default function System() {
       {d && !d.available && (tab === 'Leads today' || tab === 'Market state' || tab === 'What is trending') && <Empty message="Built after the next evening run." />}
       {d?.available && tab === 'Leads today' && <Leads d={d} />}
       {d?.available && tab === 'Market state' && <Regime d={d} />}
+      {tab === 'Waves' && <Waves />}
       {d && tab === 'Test results' && <Results b={d.rulebook} />}
       {d?.available && tab === 'What is trending' && <Trending d={d} />}
       {d && tab === 'Signals' && <Signals b={d.rulebook} />}
