@@ -1882,3 +1882,9 @@ path 1.5 times as direct as a random walk, in five lengths from 5 to 750 session
 `docs/research/code/one_stock.py PANW`. The user asked how PANW "failed": it was never judged alone. Bought 40 sessions at the first day of each medium wave up since 2014: 14 finished, 9 gained, +10.4% on average, but +1.2% without the
 two of 2026. Shorted in its down waves: 2 of 12 gained, -10.1%. The same rule on every stock: 13,172 waves, +1.7%, 0.2 points behind the average stock (t -0.5). Leaving at a close under the 50-day average instead (fixed before the run) did not
 help: 13,366 waves, +1.3%, 40% gained, 0.2 behind. So holding time is not what hides an edge in the plain wave rule. The user wants every strategy implemented and shown, passed or not.
+
+## 2026-12-30 — Audit of the batch test (the user: "your tests have some problems")
+`docs/research/code/audit_round1.py`, all 40 rules. **Faults found:** a stock picked again at the next month end was mostly skipped (Sector leaders: 5,764 trades, should be 7,646), and the average stock was rebalanced
+daily, which flattered it by 0.02 points over 21 sessions and 0.1 over 63. Entry at the open and trades that ended early made little difference. **No verdict changes:** best t 2.6 after the fixes. Sector leaders become +2.0% a trade, 1.0 ahead (t 2.1).
+**The larger problem is the bar.** The middle rule needs an edge of 1.4 points a trade to reach t 3. Of 60 random rules, none passed; with 0.5, 1 and 2 points planted, 78%, 100% and 100% passed, but those were 40-stock monthly
+portfolios, steadier than most real rules. So "no edge" often means "cannot tell". Results must separate: works, too uncertain to tell, and does not work.
