@@ -532,9 +532,9 @@ export interface SystemGroup { name: string; kind: 'industry' | 'theme'; n: numb
 export interface SystemStock { t: string; n: string; i: string; c: number | null; g: (number | null)[]; r: (number | null)[]; s: [string, string]; co: string; p: boolean; d: number | null }
 export interface SystemRule { name: string; side: string; persona: string; idea: string; rules: string[]; record: string; warning: string }
 export interface SystemStrategy { n: number; name: string; family: string; persona: string; status: string; when: string; entry: string; exit: string; why: string; note: string }
-export interface SystemResult { n: number; name: string; side: 'buy' | 'short'; trades: number; hold: number; avg: number; win: number; avg_win: number; avg_loss: number; worst_month: number | null; vs_spy: number; early: number | null; late: number | null; t: number | null; grade: string; exam: number | null; exam_avg: number | null }
+export interface SystemResult { n: number; name: string; side: 'buy' | 'short'; trades: number; hold: number; avg: number; win: number; avg_win: number; avg_loss: number; worst_month: number | null; vs_spy: number; ex?: number; edge?: number; need?: number; early: number | null; late: number | null; t: number | null; grade: string; exam: number | null; exam_avg: number | null }
 export interface Rulebook {
-  status: Record<string, string>; rules: { dip: SystemRule; book: SystemRule; sector: SystemRule; jump: SystemRule }; families: string[]; when: Record<string, string>; results: { tested: string; rows: SystemResult[] }
+  status: Record<string, string>; rules: { dip: SystemRule; book: SystemRule; sector: SystemRule; jump: SystemRule }; families: string[]; when: Record<string, string>; results: { tested: string; label: string; rows: SystemResult[]; first_run: SystemResult[] }
   personas: { key: string; name: string; hold: string; edge: string; have: string; lack: string; count: number; live: string[]; next: string[] }[]
   strategies: SystemStrategy[]; signals: { group: string; name: string; tells: string; source: string; state: 'lead' | 'shown' | 'next' | 'missing' }[]
 }
@@ -544,6 +544,18 @@ export interface SystemResponse {
   groups: SystemGroup[]; stocks: SystemStock[]; dips: SystemLead[]; book: SystemLead[]; book_note: string | null; passed_over: { ticker: string; name: string; side: string }[]
   book_live: { days: number; cumulative: number | null; spy_cumulative: number | null; first: string | null; last: string | null }; trades: PlanPick[]; summary: { dip: PlanSide; sector: PlanSide; jump: PlanSide }
   sector: SystemLead[]; jumps: SystemLead[]; jump_note: string | null; month_end: boolean; regime: { dimensions: { name: string; state: string; reading: string; tone: 'good' | 'bad' | 'plain' }[]; tags: string[] }
+}
+export interface StrategyRecord { trades: number; hold: number; avg: number; win: number; avg_win: number | null; avg_loss: number | null; worst_month: number | null; vs_spy: number; ex: number; edge: number; need: number; early: number | null; late: number | null; t: number | null; grade: string }
+export interface StrategyNow { t: string; d: string; entry: string; new: boolean; stop: number | null; target: number | null; out: string; so_far: number | null }
+export interface StrategyRule { n: number; side: 'buy' | 'short'; name: string; rule: string; hold: number; record: StrategyRecord | null; tested: number; now: StrategyNow[] }
+export interface StrategyStock { p: number | null; dollars: number | null; held: boolean; name: string; industry: string | null }
+export interface StrategySignals {
+  available: boolean; as_of: string; first: string; rules: StrategyRule[]; hypotheses: { n: number; side: 'buy' | 'short'; rule: string }[]; stocks: Record<string, StrategyStock>
+  market: { n: number; name: string; side: 'for' | 'against'; on: boolean; record: { since: string; share: number; on: number; off: number; edge: number; t: number | null; grade: string } | null }[]
+}
+export interface StrategyTicker {
+  available: boolean; as_of: string; first: string; ticker: string; known: boolean; stock: StrategyStock | null
+  rows: { n: number; side: 'buy' | 'short'; name: string; hold: number; grade: string; now: StrategyNow | null; past: { trades: number; avg: number | null; win: number | null; ex: number | null; list: { d: string; entry: string | null; exit: string; state: string; r: number }[] } | null }[]
 }
 export type Band = 'short' | 'swing' | 'medium' | 'long' | 'structural'
 export interface WaveBand { wave: -1 | 0 | 1; z: number | null; days: number; ret: number | null; extra: number | null }
@@ -950,6 +962,8 @@ export const api = {
   plan: () => get<MorningPlan>('/plan'),
   system: () => get<SystemResponse>('/system'),
   waves: () => get<WavesResponse>('/waves'),
+  strategySignals: () => get<StrategySignals>('/strategy-signals'),
+  strategyTicker: (t: string) => get<StrategyTicker>(`/strategy-signals?ticker=${encodeURIComponent(t)}`),
   practice: () => get<PracticeResponse>('/practice'),
   screens: () => get<ScreensResponse>('/screens'),
   themes: () => get<ThemesResponse>('/themes'),

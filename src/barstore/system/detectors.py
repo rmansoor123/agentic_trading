@@ -1,5 +1,5 @@
 """Every strategy of the user's notes that stored daily data can run, as one fixed rule each: the same code measures the past and finds today's stocks. Measuring is in measure.py.
-The `batch_*` rules are those of docs/research/code/library_round1.py, unchanged. The numbers in NEW were written down here before they were measured, 2026-12-30.
+The `batch_*` rules are those of docs/research/code/library_round1.py, unchanged. The numbers in NEW are hypotheses: rules only, written 2026-12-30, run once and set aside (see DECISIONS), left out of every record and list until the user decides to test them.
 Stocks at $5+ with $20M+ traded a day. HOW holds each rule in words."""
 from __future__ import annotations
 
@@ -544,14 +544,15 @@ def new_funds(D, o):
 
 
 PARTS = {f.__name__: f for f in (batch_price, batch_events, batch_monthly, batch_flows, new_price, new_profile, new_pairs, new_macro, new_company, new_funds)}
-SPLIT = (("batch_price", "new_profile", "new_funds"), ("batch_monthly", "new_company", "new_pairs"), ("batch_events", "batch_flows", "new_price", "new_macro"))      # three processes, about the same work each
+SPLIT = (("batch_price",), ("batch_monthly",), ("batch_events", "batch_flows"))      # three processes
 
 
-def signals(D: Data, parts=None) -> Out:
+def signals(D: Data, parts=None, hypotheses: bool = False) -> list:
+    """The rules' signals. The hypotheses are only included when asked for."""
     o = Out(D)
-    for k in parts or PARTS:
+    for k in parts or [k for k in PARTS if hypotheses or k.startswith("batch")]:
         PARTS[k](D, o)
-    return o
+    return [s for s in o if hypotheses or s.n not in NEW]
 
 
 def market(spy: pd.Series, macro) -> list[dict]:
@@ -561,6 +562,7 @@ def market(spy: pd.Series, macro) -> list[dict]:
     M = lambda n, name, on, side, since=None: {"n": n, "name": name, "on": on.fillna(False).astype(bool), "side": side, "since": since}
     return [M(51, "Dealer hedging feeds moves: the gamma estimate is in its lowest fifth of the year", low(macro("GEX")) <= .2, -1, "GEX"),
             M(56, "VIX is above its three-month version", vix > macro("VIX3M"), -1, "VIX3M"),
+            M(61, "Off-exchange buying of the whole market is in its highest fifth of the year", low(macro("DIX")) >= .8, 1, "DIX"),
             M(70, "Leveraged funds are at their most short of S&P futures in three years", low(macro("COT_ES_LEVFUND_NET"), 756) <= .2, 1, "COT_ES_LEVFUND_NET"),
             M(72, "Panic is easing: VIX was over 30 and is a fifth under its 10-day high", (vix.rolling(10).max() >= 30) & (vix <= .8 * vix.rolling(10).max()), 1),
             M(82, "Three-month rates are above ten-year rates", macro("CURVE_10Y3M") < 0, -1),

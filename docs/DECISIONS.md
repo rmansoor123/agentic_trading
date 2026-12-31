@@ -1888,3 +1888,14 @@ help: 13,366 waves, +1.3%, 40% gained, 0.2 behind. So holding time is not what h
 daily, which flattered it by 0.02 points over 21 sessions and 0.1 over 63. Entry at the open and trades that ended early made little difference. **No verdict changes:** best t 2.6 after the fixes. Sector leaders become +2.0% a trade, 1.0 ahead (t 2.1).
 **The larger problem is the bar.** The middle rule needs an edge of 1.4 points a trade to reach t 3. Of 60 random rules, none passed; with 0.5, 1 and 2 points planted, 78%, 100% and 100% passed, but those were 40-stock monthly
 portfolios, steadier than most real rules. So "no edge" often means "cannot tell". Results must separate: works, too uncertain to tell, and does not work.
+
+## 2026-12-30 — Every strategy on one page, one measuring module, and new words for where a strategy stands
+The user wants every strategy implemented and visible whatever its result, and the existing ones retested in a better engine before any new one is tested.
+- **Rules** are in `system/detectors.py` (22 baseline strategies; identical to round 1 on every stock and day, 40 of 40 sides). **Measuring** is only in `system/measure.py`: monthly picks renewed, the average stock held as long, last price for stocks that stop trading.
+- **Baseline tests:** the corrected table replaces the first on the page; the first run is kept word for word in `results.json` (`first_run`) and can be shown. 28 sides inconclusive, 12 rejected in this version.
+- **Words:** hypothesis, research candidate, conditional edge, promising, under validation, historically validated, forward validated, rejected in the tested version, inconclusive, suspended, missing data. Rejected only when a lead of 0.5 points a trade is ruled out at 2 standard errors
+  and, for a strategy, on every side it has. The four that make leads are under validation.
+- **Hypotheses:** 23 daily rules (`detectors.NEW`) were committed in 70e749c and then **measured once on 2014 to 2026, before the decision to wait reached this work**. Their results are not on the page or in the files and no rule was changed after. Whoever tests them must count that look: those years are not unseen for these rules.
+- **Sector leaders as it runs** (S&P above its 200-day average): 0.6 points ahead since 2014, but 0.2 behind since 2021. Without the filter 1.0 ahead. The filter stays until the user decides; the page says this.
+- Nightly: `scripts/precompute_strategies.py` after the waves, no API calls. Page: tab "Every strategy" (by strategy or by stock).
+- **No daily list:** 4, 13, 15, 16 (one-minute history for 46 stocks only), 75 (headlines not sorted by meaning), 100 (needs signals that hold up), and those marked missing data.

@@ -13,7 +13,7 @@ def test_rulebook_is_complete():
     assert all(all(s[k] for k in ("when", "entry", "exit", "why", "note")) and s["when"] in p["when"] and s["family"] in p["families"] for s in p["strategies"])
     keys = {x["key"] for x in p["personas"]}
     assert all(s["persona"] in keys and s["status"] in rulebook.STATUS for s in p["strategies"]) and all(x["count"] for x in p["personas"])
-    assert [s["name"] for s in p["strategies"] if s["status"] == "on_trial"] == ["Sector momentum", "Trend pullback", "Multi-factor investing", "News overreaction"]
+    assert [s["name"] for s in p["strategies"] if s["status"] == "under_validation"] == ["Sector momentum", "Trend pullback", "Multi-factor investing", "News overreaction"]
     assert {s["state"] for s in p["signals"]} == {"lead", "shown", "next", "missing"}
 
 
