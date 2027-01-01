@@ -154,7 +154,7 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     price = dict(zip(D.cols, D.raw.iloc[-1]))
     lists = []
     for h in F.HOLDS:
-        for score in ("ridge", "logit", "equal", *(("wave",) if str(h) in book["waves"] else ())):
+        for score in ("ridge", "logit", "momentum", "drift", "equal", *(("wave",) if str(h) in book["waves"] else ())):
             for side in ("buy", "short"):
                 q = mine[(mine["score"] == score) & (mine["h"] == h) & (mine["side"] == side)]
                 rows = []

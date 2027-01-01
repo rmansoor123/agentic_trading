@@ -22,7 +22,7 @@ def test_predictions_and_factor_study(tmp_path):
     (tmp_path / "opportunity/quant.json").write_text(json.dumps({"as_of": "2026-12-30", "lists": [], "abstains": True}))
     assert c.get("/api/predictions").json() == {"available": True, "as_of": "2026-12-30", "lists": [], "abstains": True}
     d = c.get("/api/lab/factors").json()
-    assert d["available"] and len(d["hypotheses"]) == 8 and {r["h"] for r in d["scores"]} == {5, 10, 21, 42, 63} and set(d["waves"]) == {"21", "63"}
+    assert d["available"] and len(d["hypotheses"]) == 8 and {r["h"] for r in d["scores"]} == {5, 10, 21, 42, 63} and set(d["waves"]) == {"5", "10", "21", "42", "63"}
 
 
 def test_evening_and_lab(tmp_path):

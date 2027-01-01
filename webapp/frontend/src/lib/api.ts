@@ -1043,6 +1043,25 @@ export interface LabResult { spec: LabSpec; runs: number; hold: number; learn: L
 interface LabBrief { trades: number; net: number | null; ex: number | null }
 export interface LabOptions { available: boolean; kinds: Record<SetupKind, string>; holds: Record<WaveCategory, number>; markets: string[]; default: LabSpec; runs: { at: string; spec: LabSpec; checked: boolean; learn: LabBrief; check: LabBrief | null }[] }
 
+// ---- Phase 6: the opportunity board and its engines ----
+export interface Two<T> { early: T; late: T }
+export interface Money { n: number; net: number | null; low: number | null; high: number | null }
+export interface CaseStats { won: number; right: number; factor: number | null; target: number; stop: number; time: number; best: number; worst: number; low_10: number; high_90: number; days: number }
+export interface BoardEvidence { plan: Two<Money>; held: Two<Money>; ex: Two<Money>; more: Two<CaseStats | null>; proven: boolean }
+export interface BoardPlan { entry: number; zone: [number, number]; stop: number; target: number; risk: number; gain: number; cost: number; ratio: number | null; needed: number | null; hold: number; borrow?: number; borrow_hard?: number; available?: string }
+export interface LeadRow { ticker: string; name: string | null; side: 'buy' | 'short'; kind: string; h: number; class: string; place: number; close: number; industry: string | null; sector: string | null; group: string | null; near: boolean; persona: string; also: string[]
+  wave: { type: string; state: string; sessions: number; travelled: number | null }; engines: Record<string, { place: number; cover: number; run: number; gain: number }>; large: number; cover: number; for: string[]; against: string[]; why_not: string[]; plan: BoardPlan; dollars: number; swing: number
+  catalysts: { kind: string; at: string; text: string; link?: string }[]; report: string | null; strategies: string[]; alike: { cases: number; h: string; range: [number, number, number]; ahead: number; rose: number } | null; forward: { evenings: number; over: number; done: number; net: number | null } | null }
+export interface BoardResponse { available: boolean; as_of: string; trade_date: string; updated: string; stocks: number; market: { state: string; since: string; sessions: number }; rows: LeadRow[]; counts: Record<string, Record<string, Record<string, number>>>; kinds: Record<string, { name: string; why: string }>; classes: Record<string, string>
+  engines: Record<string, { name: string; idea: string; h: number; fails: string }>; way: string; evidence: Record<string, BoardEvidence>; gone: { as_of: string; ticker: string; name: string | null; side: string; kind: string; h: number; status: string; ret: number | null; days: number }[]
+  track: { class: string; side: string; leads: number; waiting: number; running: number; target: number; stop: number; time: number; no_fill: number }[]; caught: { h: number; side: string; moves: number; named: number; wrong: number; seen: number }[]
+  reasons: { kind: string; reason: string; n: number; ret: number }[]; reason_words: Record<string, string>; needed: number; evenings: number; since: string | null; whole: boolean }
+export type Made = { n: number; net: Est; ex: Est; right: number } | null
+export interface EngineLab { available: boolean; way: string; ways: Record<string, string>; engines: Record<string, { name: string; idea: string; h: number; facts: string[]; fails: string }>; kinds: Record<string, { name: string; why: string }>; claims: ({ n: number; text: string; chance: number; holds: boolean } & Two<Est>)[]
+  skill: Record<number, Record<string, Two<Est>>>; gain: Record<number, Record<string, Two<Est>>>; move: Record<number, Record<string, Two<Est>>>; picks: Record<number, Record<string, Record<string, Two<{ net: Est; ex: Est; right: number }>>>>; votes: Record<number, Record<string, Record<string, Two<Made>>>>; pairs: Record<number, Record<string, Record<string, Two<Made>>>>
+  evidence: Record<string, BoardEvidence>; waves: Record<number, { type: string; sides: Record<string, { states: Record<string, Two<{ n: number; large_with: number; large_against: number; best: number; worst: number; plan_target: number; ex: Est }>>; lists: Record<string, Record<string, Two<{ right: number; wrong_way: number; target_first: number; stopped: number; plan: Est }>>> }> }>
+  backlog: { name: string; asks: string; have: string; missing: string }[] }
+
 export const api = {
   sectors: () => get<string[]>('/sectors'),
   criteria: () => get<Criteria>('/criteria'),
@@ -1084,6 +1103,8 @@ export const api = {
   labBook: () => get<BookLab>('/lab/book'),
   labFactors: () => get<FactorLab>('/lab/factors'),
   predictions: () => get<Predictions>('/predictions'),
+  board: () => get<BoardResponse>('/board'),
+  labEngines: () => get<EngineLab>('/lab/engines'),
   labOptions: () => get<LabOptions>('/lab/opportunities'),
   labRun: (spec: LabSpec, check: boolean) => post<LabResult>('/lab/opportunities', { spec, check }),
   bigMoves: (year?: number) => get<BigMovesResponse>(`/big-moves${year ? `?year=${year}` : ''}`),

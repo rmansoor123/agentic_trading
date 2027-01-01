@@ -495,6 +495,22 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         except (OSError, ValueError):
             return {"available": False}
 
+    @app.get("/api/board")
+    def opportunity_board():
+        """Phase 6 (scripts/precompute_board.py): tonight's opportunities with their plans, the class of evidence behind each, and the forward test so far."""
+        from barstore.alpha import study
+        try:
+            with open(os.path.join(data_dir, "opportunity", "board.json")) as f:
+                return {"available": True, "evidence": {k: {a: v[a] for a in ("plan", "held", "ex", "more", "proven")} for k, v in study.shipped()["evidence"].items() if not k.startswith("any")}, **json.load(f)}
+        except (FileNotFoundError, KeyError):
+            return {"available": False}
+
+    @app.get("/api/lab/engines")
+    def engine_lab():
+        """What the four engines, their combinations, the categories of the board and the wave states were worth in the past."""
+        from barstore.alpha import backlog, study
+        return study.lab(backlog.BACKLOG)
+
     @app.get("/api/lab/factors")
     def lab_factors():
         """Phase 5: what fifteen factors, their families and two learned models knew and made, the early-wave lists next to plain rules, and the accounts."""

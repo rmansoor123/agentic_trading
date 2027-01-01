@@ -1972,3 +1972,16 @@ Verdict: no reliable edge, as before. Change: whole strategies can now be graded
 
 Evidence: `docs/PHASE_5_REPORT.md`. Fifteen factors, three models, five horizons, learned only on earlier years. 0 of 8 hypotheses hold; no list makes money after costs in both periods.
 Verdict: movement and downside can be predicted, leaders hardly. Change: no complex model (learned weights did not beat a plain average); the page abstains until a list is supported; lists, plain rules and chance are followed every evening from here on.
+
+## 2027-01-01 — Phase 5.1: eight faults repaired, no earlier conclusion changed
+
+Evidence: `docs/PHASE_5_1_REPORT.md`. 15 tests that fail on the old code. Limits cut the largest name from as much as 39% of an account to under 10%, sectors to about a third.
+Verdict: no score makes money with buys and shorts together in both periods. Buying the strongest stocks of the last months did, mostly with the market.
+Change: a cohort settles stock by stock; buys and shorts are ranked apart; all five horizons everywhere; first-written results are never replaced, later ones get a version.
+
+## 2027-01-01 — Phase 6: an opportunity board whose classes cannot be talked up
+
+Evidence: `docs/PHASE_6_REPORT.md`, rules in `docs/research/2027-01-01-phase-5-1-and-6-rules.md`. Four engines, 12 hypotheses, none holds. Engines that agree did no better than engines that do not. Catalyst repricing was the only one that added to the others in both periods.
+Verdict: no validated candidate. With its plan every short category lost in both periods; nine of 13 buy categories made money, all of them less than the average stock since 2021.
+Change: the board uses the plain average of the engines, because the learned one did not earn its place. A lead becomes "validated" only when its past gain is beyond luck and 20 finished evenings of its forward test agree.
+**Do not.** Read "4 of 4 engines" as a better chance. It was tested and is not one.

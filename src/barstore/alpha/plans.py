@@ -44,6 +44,9 @@ def follow(w: dict, swing: np.ndarray, t: np.ndarray, j: np.ndarray, side: int, 
         ret[q], how[q], days[q] = side * (np.where(first, better, worse)[out] / e[q] - 1), np.where(first[out], REACHED, STOPPED), k
         last[live] = np.where(np.isfinite(c), c, last[live])
         live = live[~out]
+    for q in live[~np.isfinite(C[t[live] + h, j[live]].astype("float64"))] if len(live) else ():     # halted on its last day: sold at its next open, as everywhere else here; never traded again: its last price stands
+        later = np.flatnonzero(np.isfinite(O[t[q] + h + 1:, j[q]]))
+        last[q] = O[t[q] + h + 1 + later[0], j[q]] if len(later) else last[q]
     ret[live], how[live], days[live] = side * (last[live] / e[live] - 1), TIME, h
     return {"ret": ret, "how": how, "days": days}
 
@@ -57,6 +60,7 @@ def tonight(close: float, swing: float, side: int, h: int, cost: float) -> dict:
             "needed": (a + cost) / (a + b) if a + b > 0 else None, "hold": h}
 
 
+GONE = 21                                                                                    # sessions without a trade after which a stock counts as gone
 WAITING, RUNNING, NO_FILL, LOST = "waiting", "running", "not filled", "no longer traded here"
 
 
@@ -83,4 +87,9 @@ def progress(w: dict, swing: float, t: int, j: int, side: int, h: int) -> dict:
             x = o if side * (o - stop) < 0 else stop
             return {"status": WORDS[STOPPED], "ret": side * (x / e - 1), "days": k, "left": t + k}
         last = float(C[t + k]) if np.isfinite(C[t + k]) else last
+    if not np.isfinite(C[t + h]):                                                            # halted on its last day: as in follow(); what it is worth is not known before it trades again
+        later = np.flatnonzero(np.isfinite(O[t + h + 1:]))
+        if not len(later) and T - 1 - (t + h) < GONE:
+            return {"status": RUNNING, "ret": side * (last / e - 1), "days": h, "left": None}
+        last = float(O[t + h + 1 + later[0]]) if len(later) else last
     return {"status": WORDS[TIME], "ret": side * (last / e - 1), "days": h, "left": t + h}

@@ -58,7 +58,8 @@ Categories are fixed conditions, the same in the past and tonight (`alpha/board.
 Holds: range above zero in both periods and corrected chance under 5%. Everything else measured is exploratory and is called so.
 
 ## Changes after a result
-None yet.
+- A stock halted on the last day of a plan is now sold at its next open, as in `lab/engine.py`; before, at its last price. Found by comparing the two on the same random trades, not by looking at returns. It changed 6 to 41 of 3,868,319 plans at each holding time; the studies that use plans were run again. No rule, threshold or hypothesis was changed.
+- The page shows both measures of past cases (with the plan, and held to the end), because the class "paper-trading candidate" needs only one of the two. The class rule itself is the one written above.
 
 ## Settled while building, still before any result of Phase 6
 - Surprise is divided by the price adjusted for later splits, as the vendor's earnings are.

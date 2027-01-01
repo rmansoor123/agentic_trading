@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, type Forming, type GroupState, type IntelResponse, type Opportunity, type ScoreName, type SetupKind, type Sure, type WaveCategory } from '../lib/api'
 import { mktcap, pct, signedPct, usd } from '../lib/format'
 import { useAsync } from '../lib/useAsync'
+import { OpportunityBoard } from './Board'
 import { Predicted } from './Predictions'
 import { Badge, Card, Empty, ErrorBanner, Spinner } from './ui'
 
@@ -209,22 +210,22 @@ function Evidence({ d }: { d: IntelResponse }) {
 }
 
 const STATE: Record<string, string> = { pending: 'Waiting for the entry', running: 'Entered, still held', completed: 'Entered and finished', unfilled: 'Never entered: the price did not come', repeat: 'Same setup already held, no second trade', unresolved: 'No result: the price record cannot be trusted' }
-const TABS = [['ranked', 'Ranked'], ['predicted', 'Predicted'], ['forming', 'Forming now'], ['market', 'Market and industries'], ['strategies', 'Strategies together'], ['evidence', 'How well it works']] as const
+const TABS = [['board', 'Board'], ['ranked', 'Setups, ranked'], ['predicted', 'Predicted'], ['forming', 'Forming now'], ['market', 'Market and industries'], ['strategies', 'Strategies together'], ['evidence', 'How well it works']] as const
 
 export function Opportunities() {
-  const { data: d, loading, error } = useAsync(() => api.intel(), []), [tab, setTab] = useState<(typeof TABS)[number][0]>('ranked')
+  const { data: d, loading, error } = useAsync(() => api.intel(), []), [tab, setTab] = useState<(typeof TABS)[number][0]>('board')
   if (loading) return <Spinner />
   if (error) return <ErrorBanner message={error} />
   if (!d?.available) return <Empty message="Not built yet. It is made every night after the lead journal." />
   const buys = d.rows.filter((r) => r.side === 'buy').length
   return (
     <div>
-      <Card className="mb-4 p-5 text-sm text-gray-700">
+      {tab !== 'board' && <Card className="mb-4 p-5 text-sm text-gray-700">
         <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold text-gray-900">{buys} buys and {d.rows.length - buys} shorts to research for {day(d.trade_date)}</h2><Badge tone={TONE[d.market.state]}>{Cap(d.market.state)} market</Badge></div>
         <p className="mt-1 max-w-3xl">From {d.looked.toLocaleString()} setups after the close of {day(d.as_of)}. {d.rows.some((r) => r.grade === 'supported') ? 'Setups that beat the average stock in both test periods come first.' : 'None of these setups has beaten the average stock dependably after costs, so treat them as candidates to research, not as proven trades.'} All of them are followed from here on.</p>
-      </Card>
+      </Card>}
       <div className="mb-4 flex flex-wrap gap-2">{TABS.map(([k, l]) => <button key={k} aria-pressed={k === tab} onClick={() => setTab(k)} className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${k === tab ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 shadow-sm hover:text-gray-900'}`}>{l}</button>)}</div>
-      {tab === 'ranked' ? <Ranked d={d} /> : tab === 'predicted' ? <Predicted /> : tab === 'forming' ? <FormingNow d={d} /> : tab === 'market' ? <MarketView d={d} /> : tab === 'strategies' ? <StrategiesView d={d} /> : <Evidence d={d} />}
+      {tab === 'board' ? <OpportunityBoard /> : tab === 'ranked' ? <Ranked d={d} /> : tab === 'predicted' ? <Predicted /> : tab === 'forming' ? <FormingNow d={d} /> : tab === 'market' ? <MarketView d={d} /> : tab === 'strategies' ? <StrategiesView d={d} /> : <Evidence d={d} />}
     </div>
   )
 }

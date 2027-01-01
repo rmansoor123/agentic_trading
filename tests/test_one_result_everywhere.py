@@ -105,9 +105,30 @@ def test_logged_ideas_and_strategy_pages(seed):
     assert z["gross"] == pytest.approx(x["gross"]) and z["cost"] == pytest.approx(2 * .0012) and z["spy"] == pytest.approx(x["gross"] - .0024 - market_of(x, spy))
 
 
+@pytest.mark.parametrize("side", [1, -1])
+def test_plans_of_the_board_end_like_every_other_trade(side):
+    """alpha/plans.py walks millions of past plans at once, so it has its own loop: the same trade must end on the same day at the same price as in the engine."""
+    from barstore.alpha import plans as PL
+    ends = set()
+    for seed in range(40):
+        w, b, spy = frames(seed)
+        for swing in (.004, .012, .03):
+            f = PL.follow(w, np.full(w["close"].shape, swing), np.array([0]), np.array([0]), side, 21)
+            p = PL.progress(w, swing, 0, 0, side, 21)
+            if f["how"][0] == PL.UNFILLED:
+                assert p["status"] == PL.NO_FILL
+                continue
+            e = w["open"][1, 0]
+            a, g = (float(x) for x in PL.distances(swing, 21))
+            x = engine_trade(w, side, 20, e * (1 - side * a), e * (1 + side * (min(g, .95) if side < 0 else g)))
+            assert f["ret"][0] == pytest.approx(x["gross"]) and p["ret"] == pytest.approx(x["gross"])
+            ends.add(int(f["how"][0]))
+    assert ends == {PL.STOPPED, PL.REACHED, PL.TIME}                     # every way to end was met
+
+
 def test_no_other_file_follows_a_trade_on_its_own():
     """A new screen that walks stops and targets by itself would bring back two answers for one trade."""
     import pathlib, re
-    root, known = pathlib.Path(__file__).parents[1] / "src/barstore", {"lab/engine.py", "system/measure.py", "intraday_lab/sim.py"}
+    root, known = pathlib.Path(__file__).parents[1] / "src/barstore", {"lab/engine.py", "system/measure.py", "intraday_lab/sim.py", "alpha/plans.py"}
     found = {str(p.relative_to(root)) for p in root.rglob("*.py") if re.search(r"(low|lo|against|hit)\b.*<=\s*\(?(stop|line|level)|o\s*<=\s*stop", p.read_text())}
     assert found <= known, found - known
