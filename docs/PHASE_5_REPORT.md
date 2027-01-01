@@ -75,7 +75,7 @@ Four separate steps: found, qualified, ranked, near an entry. Share of a list of
 - **Direction is the weak point.** Of the large moves on the 21-session rise list, 52% went up. Falls over 63 sessions did better: 65% went down.
 - **Two of my steps do not pay.** For falls, ranking every stock was as good as or better than finding and qualifying first (5.6% against 4.9%). Being near an entry added nothing.
 - **Lead time:** with lists of 100, 26% of the 21-session rises were listed, typically 4 sessions after their start with 63% of the move ahead. 20% of picks on the list of 20 got 20% their way before 10% against.
-- **Before the wave** (on the Waves page): large falls started from weak stocks, large rises from no clear pattern of strength. No fact told rises from falls in both periods at 21 sessions.
+- **Before the wave** (on the Waves page): at 21 sessions, large falls started from stocks already weak over half a year. Large rises started from stocks with wider swings, thinner profit margins and more shares sold short than similar stocks. No fact told rises from falls in both periods at 21 sessions; at 63, strength over half a year did: falls came from weak stocks.
 - No list made money after costs in both periods.
 
 ## 4. Forward test

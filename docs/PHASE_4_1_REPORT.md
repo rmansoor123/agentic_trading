@@ -27,7 +27,7 @@ Request: `docs/research/2027-01-01-user-phase-4-1-and-5.md`, part A. Rules and a
 | G3 Nothing later is used | Data cut off on 2019-12-31 and 2023-06-30: three accounts each identical; 0 of 1,843,420 known wave labels different |
 | G4 Made-up markets | Passed |
 | G5 Six past evenings replayed with the nightly code | 3,775 of 3,778 trades the same (99.9%). Three differ by 1.1 points each (AFG, FHN twice); I did not trace why |
-| G6 All tests | 2,578 passed, 2 skipped |
+| G6 All tests | 2,578 passed, 2 skipped (2,579 after Phase 5) |
 
 G3 failed on its first run. The check had thrown away later splits, which are needed to read old dividends, and one label of 590,086 hung on a rounding error. Both are fixed.
 
