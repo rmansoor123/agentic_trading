@@ -29,3 +29,5 @@ The rule: bought at the open of the next market session. Each day the open comes
 | `macro/lab.py`, `themes.py`, `scripts/run_persistence_study.py`, `system/measure.py` `market_record` | index and fund studies | plain index returns, no stops, no halts: nothing to differ |
 
 What still differs on purpose, and says so: screens that follow single picks (plan, practice, ideas) show results **before** costs; strategy tests show them **after** costs, with the return before costs beside it.
+
+Since Phase 4.1, costs, borrowing and what happens at a fill come from `lab/execution.py` for all of them. Phase 5 adds no engine: `scripts/run_quant.py` and `scripts/precompute_quant.py` use the same prices, costs and `book/account.py`.

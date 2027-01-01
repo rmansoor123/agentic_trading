@@ -1962,3 +1962,13 @@ Report: `docs/PHASE_2_REPORT.md`.
 **Change.** Nothing in the lead rules. Ranked opportunities show the six answers, similar cases, conditions and simple rankings, and say when a setup lost money in the past (those come last). Plans and facts are frozen each evening (`plans.parquet`, `evenings.jsonl`), first results are kept (`outcomes.parquet`). The Daily Book runs as a paper account (`book/scores_live.parquet`).
 **Do not.** Choose "a 21st a day" because 2022 to 2026 looks good: it was the best of 13 to 2021 with a range from -13% to +21% a year, and it fails at realistic borrowing costs.
 **Mistake to remember.** Two strategies "agreeing in the same week" counted signals after the entry and made 161 pairs look good. Agreement counts only when it was known at the entry (tested).
+
+## 2027-01-01 — Phase 4.1: seven faults repaired, conclusions kept, Daily Book worse than shown
+
+Evidence: `docs/PHASE_4_1_REPORT.md`. Ten repairs, 18 tests that fail on the old code, all studies run again. Daily Book since 2022: +39.9% a year before, +17.5% after, wiped out in five of nine tests; the old code had cut off real jumps (SMX, November to December 2025).
+Verdict: no reliable edge, as before. Change: whole strategies can now be graded; limits hold at the fill; unknown labels count nowhere; one file for costs and borrowing (`lab/execution.py`).
+
+## 2027-01-01 — Phase 5: predictions shown under observation, not as leads
+
+Evidence: `docs/PHASE_5_REPORT.md`. Fifteen factors, three models, five horizons, learned only on earlier years. 0 of 8 hypotheses hold; no list makes money after costs in both periods.
+Verdict: movement and downside can be predicted, leaders hardly. Change: no complex model (learned weights did not beat a plain average); the page abstains until a list is supported; lists, plain rules and chance are followed every evening from here on.

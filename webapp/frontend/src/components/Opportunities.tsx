@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, type Forming, type GroupState, type IntelResponse, type Opportunity, type ScoreName, type SetupKind, type Sure, type WaveCategory } from '../lib/api'
 import { mktcap, pct, signedPct, usd } from '../lib/format'
 import { useAsync } from '../lib/useAsync'
+import { Predicted } from './Predictions'
 import { Badge, Card, Empty, ErrorBanner, Spinner } from './ui'
 
 export const HOLDS: Record<WaveCategory, string> = { micro: '5 sessions', short: '21 sessions', medium: '63 sessions', long: '126 sessions' }
@@ -41,12 +42,13 @@ function Plan({ r }: { r: Opportunity }) {
     <div className="mt-3 text-sm text-gray-700">
       <p><b className="font-medium text-gray-900">Entry.</b> {p.trigger === 'break' ? <>{buy ? 'Buy' : 'Sell short'} when the price {buy ? 'rises through' : 'falls through'} {usd(p.entry, 2)}, within {p.valid} sessions; otherwise no trade.</> : <>{buy ? 'Buy' : 'Sell short'} at the next open, near {usd(p.entry, 2)}.</>}{' '}
         <b className="font-medium text-gray-900">Wrong {buy ? 'below' : 'above'}</b> {usd(p.stop, 2)}, {pct(p.risk, 1)} away{p.main === 'time' && ' (this setup was tested without a stop)'}.{' '}
-        <b className="font-medium text-gray-900">Exits to consider.</b> {p.targets.map((t) => `${usd(Math.max(t.price, 0), 2)} for ${t.times} times the risk`).join(', ')}, or after {p.hold} sessions. Cost about {pct(p.cost, 2)}.</p>
+        <b className="font-medium text-gray-900">Exits to consider.</b> {p.targets.map((t) => `${usd(Math.max(t.price, 0), 2)} for ${t.times} times the risk`).join(', ')}, or after {p.hold} sessions. Cost about {pct(p.cost, 2)}.{!buy && p.available && <> <b className="font-medium text-gray-900">Borrowing.</b> {BORROW[p.available]}; we count {pct(p.borrow ?? 0, 0)} a year, {pct(p.borrow_hard ?? 0, 0)} if it turns out hard. Check with your broker first.</>}</p>
       {p.past && <p className="mt-1 text-gray-600">Past trades of this setup: {pct(p.past.win, 0)} made money, {signedPct(p.past.gain, 1)} when right and {signedPct(p.past.loss, 1)} when wrong, {signedPct(p.past.net, 1)} on average after costs ({p.past.trades.toLocaleString()} trades). With an exit at twice the risk, {p.needed != null && pct(p.needed, 0)} must get there to break even.</p>}
     </div>
   )
 }
 
+export const BORROW: Record<string, string> = { easy: 'Probably easy', unknown: 'Not known', hard: 'Probably hard' }
 const RULES: Record<string, string> = { momentum: 'six-month return', calm: 'calm swings', reversal: 'five-day reversal', liquid: 'dollars traded' }
 
 function Depth({ r }: { r: Opportunity }) {
@@ -83,7 +85,7 @@ function Card1({ r }: { r: Opportunity }) {
         <div className="tnum text-sm text-gray-600">closed at {usd(r.close, 2)}, {mktcap(r.dollars)} a day</div>
       </div>
       <p className="mt-1 text-sm text-gray-700"><b className="font-medium text-gray-900">{KINDS[r.kind]}.</b> {WAVE[r.category]}. {PERSONA[r.persona]}. Number {r.place} of {r.of} with this setup, rank score {Math.round(r.rank)}.{r.stage && ` Its ${r.category} wave is ${r.stage.name}, for ${r.stage.sessions} ${r.stage.sessions === 1 ? 'session' : 'sessions'}.`}</p>
-      {r.money && <p className="mt-1 text-sm text-gray-700"><Badge tone={r.money.label === 'positive' ? 'green' : r.money.label === 'negative' ? 'red' : 'gray'}>{r.money.label === 'negative' ? 'Lost money in the past' : r.money.label === 'positive' ? 'Made money in both periods' : 'Not proven to make money'}</Badge> {r.money.net != null && <span className="tnum">{signedPct(r.money.net, 1)} a trade after costs (range {signed(r.money.low!)} to {signed(r.money.high!)}), {r.money.n.toLocaleString()} trades.</span>}</p>}
+      {r.money && <p className="mt-1 text-sm text-gray-700"><Badge tone={r.money.label === 'positive' ? 'green' : r.money.label === 'negative' ? 'red' : 'gray'}>{r.money.label === 'negative' ? 'Lost money in the past' : r.money.label === 'positive' ? 'Made money in both periods' : 'Not proven to make money'}</Badge> {r.money.net != null && <span className="tnum">{signedPct(r.money.net, 1)} a trade after costs (range {signed(r.money.low!)} to {signed(r.money.high!)}), {r.money.n.toLocaleString()} trades.</span>}{r.money.lead && ` Against the average stock: ${{ ahead: 'ahead in both periods', behind: 'behind', inconclusive: 'not proven', few: 'too few trades' }[r.money.lead]}.`}</p>}
       <Scores r={r} />
       <Plan r={r} />
       <Depth r={r} />
@@ -207,7 +209,7 @@ function Evidence({ d }: { d: IntelResponse }) {
 }
 
 const STATE: Record<string, string> = { pending: 'Waiting for the entry', running: 'Entered, still held', completed: 'Entered and finished', unfilled: 'Never entered: the price did not come', repeat: 'Same setup already held, no second trade', unresolved: 'No result: the price record cannot be trusted' }
-const TABS = [['ranked', 'Ranked'], ['forming', 'Forming now'], ['market', 'Market and industries'], ['strategies', 'Strategies together'], ['evidence', 'How well it works']] as const
+const TABS = [['ranked', 'Ranked'], ['predicted', 'Predicted'], ['forming', 'Forming now'], ['market', 'Market and industries'], ['strategies', 'Strategies together'], ['evidence', 'How well it works']] as const
 
 export function Opportunities() {
   const { data: d, loading, error } = useAsync(() => api.intel(), []), [tab, setTab] = useState<(typeof TABS)[number][0]>('ranked')
@@ -222,7 +224,7 @@ export function Opportunities() {
         <p className="mt-1 max-w-3xl">From {d.looked.toLocaleString()} setups after the close of {day(d.as_of)}. {d.rows.some((r) => r.grade === 'supported') ? 'Setups that beat the average stock in both test periods come first.' : 'None of these setups has beaten the average stock dependably after costs, so treat them as candidates to research, not as proven trades.'} All of them are followed from here on.</p>
       </Card>
       <div className="mb-4 flex flex-wrap gap-2">{TABS.map(([k, l]) => <button key={k} aria-pressed={k === tab} onClick={() => setTab(k)} className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${k === tab ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 shadow-sm hover:text-gray-900'}`}>{l}</button>)}</div>
-      {tab === 'ranked' ? <Ranked d={d} /> : tab === 'forming' ? <FormingNow d={d} /> : tab === 'market' ? <MarketView d={d} /> : tab === 'strategies' ? <StrategiesView d={d} /> : <Evidence d={d} />}
+      {tab === 'ranked' ? <Ranked d={d} /> : tab === 'predicted' ? <Predicted /> : tab === 'forming' ? <FormingNow d={d} /> : tab === 'market' ? <MarketView d={d} /> : tab === 'strategies' ? <StrategiesView d={d} /> : <Evidence d={d} />}
     </div>
   )
 }

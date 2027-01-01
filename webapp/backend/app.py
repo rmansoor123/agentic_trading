@@ -486,6 +486,20 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
             live = None
         return {**study("../book/account.json"), "live": live}
 
+    @app.get("/api/predictions")
+    def predictions():
+        """Phase 5 (scripts/precompute_quant.py): the evening's best of each horizon and side, and the forward test so far."""
+        try:
+            with open(os.path.join(data_dir, "opportunity", "quant.json")) as f:
+                return {"available": True, **json.load(f)}
+        except (OSError, ValueError):
+            return {"available": False}
+
+    @app.get("/api/lab/factors")
+    def lab_factors():
+        """Phase 5: what fifteen factors, their families and two learned models knew and made, the early-wave lists next to plain rules, and the accounts."""
+        return study("../quant/study.json")
+
     @app.get("/api/lab/opportunities")
     def lab_opportunities():
         """What the opportunity lab can do and the experiments run so far."""

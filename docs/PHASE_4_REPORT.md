@@ -1,5 +1,7 @@
 # Phase 4, first version (2027-01-01)
 
+> **Corrected on the same day by Phase 4.1** (`docs/PHASE_4_1_REPORT.md`). The conclusions stand, several numbers below do not, above all the Daily Book since 2022. Read the numbers there.
+
 Request: `docs/research/2027-01-01-user-phase-4-mvp.md`. Rules, written before any result: `docs/research/2027-01-01-phase-4-rules.md` (changes after a result are listed at its end).
 Learned on 2014 to 2020, checked on 2021 to 2026 (Daily Book: 2014 to 2021, 2022 to 2026). These later years were looked at in earlier phases, so they can contradict a finding but not prove one. Only the forward journal, since 2026-12-30, is independent.
 
