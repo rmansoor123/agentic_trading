@@ -133,7 +133,7 @@ def alike(z: pd.DataFrame) -> np.ndarray:
     return np.hstack([np.nan_to_num(a), b]).astype("float32")
 
 
-def nearest(X: np.ndarray, Q: np.ndarray, block: np.ndarray, k: int = NEIGHBOURS, chunk: int = 256) -> np.ndarray:
+def nearest(X: np.ndarray, Q: np.ndarray, block: np.ndarray, k: int = NEIGHBOURS, chunk: int = 128) -> np.ndarray:
     """For every row of Q the k closest rows of X, at most one for each value of `block` (a stock and month)."""
     size, out = (X * X).sum(1), np.empty((len(Q), k), "int64")
     for a in range(0, len(Q), chunk):

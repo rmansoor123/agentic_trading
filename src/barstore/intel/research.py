@@ -3,6 +3,7 @@ Learned on 2014 to 2020, read on 2021 to 2026. Those later years were looked at 
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -29,8 +30,10 @@ def rows(root, out, features=(), outcomes=(), life=(), targets=(), step: int = S
         for name, cols in ((f"{root}/lifecycle/{y}.parquet", life), (f"{out}/targets/{y}.parquet", targets)):
             if cols:
                 z = z.merge(pd.read_parquet(name, columns=["sid", "date", *cols]), on=["sid", "date"], how="left", validate="one_to_one")
-        parts.append(z[z["date"].isin(keep)] if step > 1 else z)
-    return pd.concat(parts, ignore_index=True)
+        z = z[z["date"].isin(keep)] if step > 1 else z
+        parts.append(z.astype({c: "float32" for c in z.columns if z[c].dtype == "float64"} | {"ticker": "category", "sector": "category", "industry": "category"}))
+    z = pd.concat(parts, ignore_index=True)
+    return z.drop(columns=["sector", "industry"])
 
 
 def one_horizon(root, out, h: int, say=print) -> dict:
@@ -145,7 +148,12 @@ def detection(src: str, h: int, say=print) -> list[dict]:
     b, name = W.base(D.c, D.spy), CAT[h]
     x = W.category(name, D.c, D.v, b)
     ok = F.eligible(D).to_numpy(bool) & D.o.notna().to_numpy() & (np.array(D.I) >= "2014-01-01")[:, None]
-    C, O, H, L, own, sd = D.c.to_numpy(), D.o.to_numpy(), D.h.to_numpy(), D.l.to_numpy(), b["own"].to_numpy(), b["sd"].to_numpy()
+    C, O, H, L, own, sd = (v.to_numpy("float32") for v in (D.c, D.o, D.h, D.l, b["own"], b["sd"]))
+    x = {k: {"stage": v["stage"]} for k, v in x.items()}                                          # the rest of the tables is not needed and large
+    T_, N_, I_ = D.T, D.N, D.I
+    high_of = {1: D.c.rolling(20).max().to_numpy("float32"), -1: D.c.rolling(20).min().to_numpy("float32")}
+    D = SimpleNamespace(T=T_, N=N_, I=I_)
+    del b
     fast, cut, out = W.CATEGORIES[name][1], int(np.searchsorted(D.I, SPLIT)), []
     say("prices", h)
     for s in (1, -1):
@@ -162,7 +170,7 @@ def detection(src: str, h: int, say=print) -> list[dict]:
         for i in range(0, len(t), step):
             f = A.follow({"open": O, "high": H, "low": L}, own, sd, t[i:i + step], j[i:i + step], horizons=(h,))
             near["hit"][t[i:i + step], j[i:i + step]], near["wrong"][t[i:i + step], j[i:i + step]] = (f[f"up_{h}"], f[f"dn_{h}"]) if s > 0 else (f[f"dn_{h}"], f[f"up_{h}"])
-        high = D.c.rolling(20).max().to_numpy() if s > 0 else D.c.rolling(20).min().to_numpy()
+        high = high_of[s]
         new = (C == high) & np.isfinite(high)
         on = {"formation": x[s]["stage"] == W.FORMATION, "ignition": x[s]["stage"] == W.IGNITION, "expansion": x[s]["stage"] == W.EXPANSION, "maturity": x[s]["stage"] == W.MATURITY, "first new 20-day close": new,
               "a random day": np.random.default_rng(3).random(C.shape) < .03}
@@ -170,7 +178,6 @@ def detection(src: str, h: int, say=print) -> list[dict]:
         for stage, g in on.items():
             g = g & ok
             begin = S.starts(np.where(g, 1, 0), 1) if stage != "a random day" else g
-            k = np.vstack([np.full((1, D.N), D.T, "int32"), np.zeros((D.T, D.N), "int32")])
             nxt = np.full((D.T + 1, D.N), D.T, "int32")
             for i in range(D.T - 1, -1, -1):
                 nxt[i] = np.where(g[i], i, nxt[i + 1])
@@ -203,7 +210,7 @@ def winners(root, out, say=print) -> dict:
     """What stocks looked like before a large move, against others of the same day, the same fifth of swings and the same third of dollars traded. In places (0 to 100): plus 5 means 5 places higher."""
     res = {}
     for h, cat in CAT.items():
-        z = rows(root, out, [*A.P.USED, "dollars"], [f"state_{h}"], [*A.EXTRA, f"{cat}_up_stage", f"{cat}_dn_stage"], [f"up_{h}", f"dn_{h}"])
+        z = rows(root, out, list(dict.fromkeys([*A.P.USED, "dollars"])), [f"state_{h}"], [*A.EXTRA, f"{cat}_up_stage", f"{cat}_dn_stage"], [f"up_{h}", f"dn_{h}"])
         ok = store.usable(z[f"state_{h}"]) & z[f"up_{h}"].notna() & z["vol_21"].notna()
         z = z[ok].reset_index(drop=True)
         up, dn = z[f"up_{h}"] > 0, z[f"dn_{h}"] > 0
