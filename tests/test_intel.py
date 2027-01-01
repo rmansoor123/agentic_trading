@@ -210,3 +210,83 @@ def test_the_shipped_results_are_whole():
         for u in ("up", "dn"):
             assert len(w["ignition"][c][u]["weights"]) == len(w["ignition"][c][u]["used"]) and len(w["ignition"][c][u]["tenths"]) == 10
     json.dumps(r, allow_nan=False)
+
+
+def world(px, lost=(), doubt=(), opens=None):
+    """Prices as the journal reads them. doubt: (session, stock) days that cannot be trusted."""
+    o = px if opens is None else opens
+    T, N = px.shape
+    bad = np.zeros((T + 1, N), int)
+    for t, j in doubt:
+        bad[t + 1, j] = 1
+    return types.SimpleNamespace(c=px.ffill(limit=3), o=o, h=px, l=px, raw=px, v=px * 0 + 1e6, dv=px * 0 + 1e9, I=np.array(px.index), cols=list(px), pos={c: i for i, c in enumerate(px)}, T=T, lost=np.array([c in lost for c in px]), doubted=bad.cumsum(0))
+
+
+def lead(ticker, as_of, kind="trend", **more):
+    return {"as_of": as_of, "ticker": ticker, "category": "micro", "kind": kind, "side": "buy", "stop_x": .9, "level_x": 1.05 if kind == "before" else 1.0, "shown": True, "why": "", "rank": 60.0, **{k: 50.0 for k in S.SCORES}, **more}
+
+
+@pytest.fixture
+def everyone(monkeypatch):
+    monkeypatch.setattr(forward.F, "eligible", lambda D: pd.DataFrame(True, D.c.index, D.c.columns))
+
+
+def test_every_row_of_the_journal_has_one_clear_status(everyone):
+    n = 40
+    idx = pd.bdate_range("2026-01-05", periods=n).strftime("%Y-%m-%d")
+    px = pd.DataFrame({k: np.full(n, 100.) for k in "ABCDEFGH"}, idx)
+    px.loc[idx[14]:, "C"] = np.nan                                                        # C's prices stop without proof, D's with it
+    px.loc[idx[14]:, "D"] = np.nan
+    px.loc[idx[11], "G"] = np.nan
+    D = world(px, lost=("C",), doubt=[(13, 4)])
+    b = pd.DataFrame([lead("A", idx[10]), lead("A", idx[12]), lead("B", idx[10], "before"), lead("B", idx[38], "before"), lead("B", idx[36]), lead("C", idx[10]), lead("D", idx[10]), lead("E", idx[10]), lead("F", idx[39]),
+                      lead("G", idx[10]), lead("X", idx[10]), lead("H", idx[10], close=50.0)])
+    r = forward.results(b, D)
+    assert r["status"].tolist() == ["completed", "repeat", "unfilled", "pending", "running", "unresolved", "completed", "unresolved", "pending", "unfilled", "unresolved", "unresolved"]
+    assert r.loc[6, "how"] == "stopped trading" and r.loc[r["status"].ne("completed") & r["status"].ne("running"), "net"].isna().all()
+    assert "symbol" in r.loc[10, "reason"] and "changed" in r.loc[11, "reason"] and "doubtful" in r.loc[7, "reason"]
+    j = forward.judge(r)
+    assert j["over"] == 2 and sum(x["shown"] + x["left"] for x in j["status"]) == len(b)
+
+
+def test_the_frozen_plan_decides_even_when_the_rules_change_later(everyone, monkeypatch):
+    idx = pd.bdate_range("2026-01-05", periods=30).strftime("%Y-%m-%d")
+    D = world(pd.DataFrame({"A": np.linspace(100, 130, 30)}, idx))
+    b = pd.DataFrame([lead("A", idx[4])])
+    plan = b[forward.KEY].assign(trigger="open", valid=1, use_stop=True, hold=5, cost=.01, borrow=.01, persona="momentum", swing=.01, points=2, facts="{}")
+    one = forward.results(b, D, plan)
+    monkeypatch.setitem(S.HOLD, "micro", 9)
+    monkeypatch.setattr(E, "LIQUID", ((0.0, .5, .5),))
+    two = forward.results(b, D, plan)
+    assert one["frozen"].all() and one["net"].iloc[0] == pytest.approx(two["net"].iloc[0]) and one["left"].iloc[0] == idx[10]
+    assert one["net"].iloc[0] == pytest.approx(D.c["A"].iloc[10] / D.c["A"].iloc[5] - 1 - .02)
+
+
+def test_a_result_is_settled_once():
+    r = pd.DataFrame([lead("A", "2026-12-30", status="completed", reason="", entered="a", left="b", how="time", net=.02, ex=.01, worst=-.01, full=True)])
+    book, same, n = forward.settle(None, r, "2027-01-08")
+    assert n == 0 and len(book) == 1
+    book2, kept, n = forward.settle(book, r.assign(net=.5), "2027-02-08")
+    assert n == 1 and kept["net"].iloc[0] == .02 and book2.equals(book)
+    _, kept, n = forward.settle(book, r.assign(net=np.nan, status="unresolved"), "2027-02-08")
+    assert n == 1 and kept["status"].iloc[0] == "completed"
+
+
+def test_an_evening_without_setups_is_written_down_and_lines_are_chained(tmp_path):
+    f = tmp_path / "evenings.jsonl"
+    assert forward.note(f, {"as_of": "2026-12-30", "looked": 0, "shown": 0}, "2026-12-31T02:00:00+00:00")
+    assert not forward.note(f, {"as_of": "2026-12-30", "looked": 5, "shown": 1}, "2026-12-31T03:00:00+00:00")
+    assert not forward.note(f, {"as_of": "2026-12-31", "looked": 5, "shown": 1}, "2027-01-04T15:00:00+00:00")       # after the open
+    assert forward.note(f, {"as_of": "2026-12-31", "looked": 5, "shown": 1}, "2027-01-01T03:00:00+00:00") and forward.whole(f)
+    f.write_text(f.read_text().replace('"looked": 0', '"looked": 9'))
+    assert not forward.whole(f)
+
+
+def test_no_candidates_and_missing_scores():
+    none = N.choose(pd.DataFrame(columns=N.EMPTY), {}, set())
+    assert none.empty and {"shown", "why", "place", "of"} <= set(none)
+    z = candidates()
+    z.loc[0, "risk"] = np.nan
+    z["rank"] = S.rank(z)
+    z = N.choose(z, {}, set())
+    assert np.isnan(z.loc[0, "rank"]) and z.loc[0, "why"] == "Its risk score is missing" and z["shown"].sum() == 5

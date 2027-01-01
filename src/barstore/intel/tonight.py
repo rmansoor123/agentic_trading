@@ -13,6 +13,7 @@ from barstore.lab import engine as E
 
 HERE = Path(__file__).parent
 SHOWN, LOWEST, FORMING, SOON, NEAR = 5, 50.0, 8, 2, 10          # opportunities shown for each setup; the lowest rank worth showing; forming stocks shown for each category and side; sessions before a report: too close to enter, close enough to say
+EMPTY = [*S.SCORES, "rank", "ticker", "category", "kind", "side", "wave", "close", "level", "swing", "points", "grade", "signs"]       # an evening without a single setup is a table without rows, not an error
 WORDS = {"supported": "Ahead of the average stock in both periods", "open": "Not proven", "against": "Behind the average stock in both periods", "few": "Too few past cases"}
 
 
@@ -73,10 +74,10 @@ def opportunities(D, day: pd.DataFrame, weights: dict, results: dict, base: dict
                     continue
                 lv, pts = a["level"][-1, j], a["points"][-1, j]
                 sc = S.scores(p, side, S.HOLD[name], S.readiness(kind, side, close, lv, sd, W.CATEGORIES[name][1], pts))[on]
-                sc = sc.assign(ticker=sc.index, category=name, kind=kind, side="buy" if side > 0 else "short", wave=wave, close=close[on], level=lv[on], swing=sd[on], grade=past.get((name, kind, side), {}).get("grade", "few"),
+                sc = sc.assign(ticker=sc.index, category=name, kind=kind, side="buy" if side > 0 else "short", wave=wave, close=close[on], level=lv[on], swing=sd[on], points=pts[on], grade=past.get((name, kind, side), {}).get("grade", "few"),
                                signs=[[g for g in ("compression", "relative", "pressure") if a[g][-1, k]] for k in j[on]])
                 rows.append(sc)
-    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(columns=EMPTY)
 
 
 def choose(z: pd.DataFrame, reports: dict[str, int], doubt: set[str]) -> pd.DataFrame:
@@ -89,6 +90,9 @@ def choose(z: pd.DataFrame, reports: dict[str, int], doubt: set[str]) -> pd.Data
     why = say(z["grade"].eq("few"), "Too few past cases to judge this setup")
     why = say(z["ticker"].isin(doubt), "A price day in the last three months is doubtful")
     why = say(z["report_in"].le(SOON), "Reports earnings within two sessions")
+    gone = z[list(S.SCORES)].isna()
+    for k in S.SCORES:
+        why = say(gone[k], f"Its {k} score is missing")
     why = say(z["rank"].isna(), "A score is missing")
     why = say(z["rank"].lt(LOWEST), "Its scores together are below the middle")
     group = [z["category"], z["kind"], z["side"]]

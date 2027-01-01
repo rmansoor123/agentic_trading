@@ -51,6 +51,8 @@ Each says why somebody would pay us.
 
 **Together.** Rankers within the evening's setups: chance, six-month return, calm, five-day reversal, dollars traded, the Phase 3 rank, each wave answer, analogues, number of agreeing strategies, and the plain average of all. Best fifth of a month against the rest. Each part's own contribution: the average without it.
 
+**Made exact on 2027-01-01, before part B was run.** "Trades" are the setups of Phase 3 with the exit their plan uses; the four holding times count equally. A hypothesis compares the trades inside its condition with the other trades of the same setup, side, holding time and month, after costs (hypothesis 6 also before costs). Buys and shorts are pooled, each measured on its own side. It is supported when the difference is above zero with a chance of luck under 5%, corrected for ten, in the learning **and** in the check years, and whether the trades inside then also make money is reported next to it. The answers and analogues are learned on 2014 to 2020, so as rankers they are judged on 2021 to 2026 only. Funds and stocks outside the database have no conditions and are left out of the matrix.
+
 ## C. Daily Book as an account
 Signals, orientation and sector-neutral construction stay as chosen in December 2026 (`v2_industry:sector_neutral`, 100 and 100 names). Nothing about the signal is fitted here.
 - **Account:** $200,000, whole shares, decided at the close, filled at the next open; no order over 1% of usual daily dollars; gross value with the hedge at most twice the equity; no interest on cash.

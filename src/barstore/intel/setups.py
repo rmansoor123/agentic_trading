@@ -88,5 +88,6 @@ def scores(p: pd.DataFrame, side: int, hold: int, ready: np.ndarray) -> pd.DataF
 
 
 def rank(s: pd.DataFrame, without: str | None = None) -> pd.Series:
+    """Unknown as soon as one score is unknown: an average of the others would be another rank."""
     x = s[list(SCORES)].assign(risk=100 - s["risk"])
-    return x.drop(columns=without).mean(axis=1) if without else x.mean(axis=1)
+    return (x.drop(columns=without) if without else x).mean(axis=1, skipna=False)
