@@ -1816,7 +1816,22 @@ and their headlines, but read each stock alone and called three of them "no stor
 open, out at that day's close, written to `news_trades_log.parquet` before the open and scored each evening. The price-only test
 (`scripts/run_news_trades_study.py`, 23,024 group moves since 2014): buys -0.00% and shorts +0.06% a day against SPY, t -0.1 and 1.2; over 5 sessions
 -0.03% and -0.28%. Moving together alone is worth nothing. Single gaps without a group fell back slightly the same day (buying the up ones -0.19%, t -9.4).
-Whether a story changes this is tested separately; until then the page says "not proven".
+Whether a story changes this was tested on 2027-01-01 (next paragraph).
+
+**The story test (2027-01-01): no edge.** 1,200 random group moves from 2021 to 2026, 600 a side, headlines of up to five stocks each; 377 (31%) had a story by
+the rules fixed beforehand. Average a day against SPY, in at the open:
+
+| | days | same day's close | t | 5th close | t |
+|---|---|---|---|---|---|
+| buy, story | 149 | +0.14% | 0.5 | -0.60% | -0.7 |
+| buy, no story | 310 | +0.13% | 0.8 | +0.09% | 0.1 |
+| short, story | 163 | -0.50% | -2.2 | -0.07% | -0.1 |
+| short, no story | 278 | +0.17% | 1.0 | +0.32% | 0.6 |
+
+None of the eight passed (t 3, 4 of 5 periods). Shorts with a story did worse than shorts without one (-0.67 points the same day, t -2.4); with eight results looked at,
+that may be luck, so it is not turned into a buy rule. Limits: the vendor had no headline at all for 20% of the stock days; some "stories" are general market headlines that several stocks
+carry; the test takes every moving stock of a group at the opening price, the page at most three stocks of the strongest groups, chosen before the open. Single stocks on news of their
+own were not part of it. The page now says "Tested, and no edge found"; the list stays and is scored every evening.
 
 **Which stocks drove it** (`MarketService.drivers`, a tab on /spy), third version the same day. A table of 12 windows (6938ff9) was "awkward and
 unreadable"; lists of what helped or hurt on 55% of days (c2a5fc9) hid the counts. What the user wants: pick an index and a period, then for every stock

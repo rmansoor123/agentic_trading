@@ -100,7 +100,7 @@ function NewsToday({ p }: { p: MorningPlan }) {
       <h2 className="text-lg font-semibold text-gray-900">News trades today</h2>
       <p className="mb-3 text-sm text-gray-600">Groups of stocks moving together on one story, then single stocks on solid news. Enter at the open, out by the same day's close.{n && ` Prices as of ${clock(n.generated_at)} PT.`}</p>
       {n ? <>{part('buy')}{part('short')}</> : <Card className="p-4 text-sm text-gray-700">The list for {day(p.trade_date)} is made before the open, from 5:45 AM PT.</Card>}
-      <p className="mt-3 text-xs text-gray-500">Not proven. Since 2014, trading with a group that moved together at the open came out even with the S&amp;P by the close, for buys and for shorts, before looking at the news behind it. Every trade here is written down before the open and scored.</p>
+      <p className="mt-3 text-xs text-gray-500">Tested, and no edge found. Since 2014, trading with a group that moved together at the open came out even with the S&amp;P by the close. A news story behind the move did not help: in 1,200 group moves since 2021, buys with a story beat the S&amp;P by 0.1% a day, which is within luck, and shorts with a story trailed it by 0.5%. Use this list to see what is moving and why, not as a reason to trade. Every trade here is written down before the open and scored.</p>
     </section>
   )
 }
