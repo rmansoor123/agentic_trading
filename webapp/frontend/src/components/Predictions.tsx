@@ -4,7 +4,6 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, X
 import { api, type AccountMeasure, type Est, type Half } from '../lib/api'
 import { mktcap, pct, signedPct, usd } from '../lib/format'
 import { useAsync } from '../lib/useAsync'
-import { BORROW } from './Opportunities'
 import { both, Box, Cap, Choose, Head, money, pts, span, td, tx, yr } from './Research'
 import { Badge, Card, Empty, ErrorBanner, Spinner } from './ui'
 
@@ -30,9 +29,9 @@ export function Predicted() {
           <Choose label="Ordered by" value={now} onChange={setScore} options={[['ridge', d.words.ridge], ['equal', d.words.equal], ...(h > 5 ? [['wave', d.words.wave] as [string, string]] : [])]} /></div>
       </Card>
       <div className="grid gap-4 xl:grid-cols-2">{mine.map((l) => (
-        <Box key={l.side} title={`${l.side === 'buy' ? 'Buys' : 'Shorts'}${l.supported ? '' : ', under observation'}`} text={now === 'wave' ? 'Just starting to move this way, with the largest chance of a large move this way over one the other way.' : l.side === 'buy' ? 'Expected to lead the average stock most.' : 'Expected to trail the average stock most.'}>
+        <Box key={l.side} title={`${l.side === 'buy' ? 'Buys' : 'Shorts'}${l.supported ? '' : ', under observation'}`} text={now === 'wave' ? 'Just starting to move this way, with the largest chance of a large move this way over one the other way.' : l.side === 'buy' ? 'Expected to lead the average stock most.' : 'Expected to trail the average stock most. We do not know if shares can be borrowed; check with the broker.'}>
           {l.rows.length ? <table className="w-full"><Head cols={[['Stock', true], ['Close'], ['A day'], ...(now === 'wave' ? [['Large move this way'], ['Other way'], ['Entry']] as [string][] : [['Chance to rise'], ['Large move'], ['Usual worst fall']] as [string][]), ['Cost']]} /><tbody>{l.rows.map((r) => (
-            <tr key={r.ticker} className="border-t border-gray-100" title={Object.entries(r.families).map(([k, v]) => `${Cap(k)} ${Math.round((v + 0.5) * 100)}`).join(', ')}><td className={tx}><Link to={`/research?ticker=${r.ticker}`} className="font-semibold text-gray-900 hover:text-indigo-700">{r.ticker}</Link> <span className="text-gray-600">{r.industry}{l.side === 'short' && r.available && r.available !== 'easy' && ` · borrowing: ${BORROW[r.available].toLowerCase()}`}</span></td><td className={td}>{usd(r.close, 2)}</td><td className={td}>{mktcap(r.dollars)}</td>
+            <tr key={r.ticker} className="border-t border-gray-100" title={Object.entries(r.families).map(([k, v]) => `${Cap(k)} ${Math.round((v + 0.5) * 100)}`).join(', ')}><td className={tx}><Link to={`/research?ticker=${r.ticker}`} className="font-semibold text-gray-900 hover:text-indigo-700">{r.ticker}</Link> <span className="text-gray-600">{r.industry}{l.side === 'short' && r.available === 'hard' && ' · probably hard to borrow'}</span></td><td className={td}>{usd(r.close, 2)}</td><td className={td}>{mktcap(r.dollars)}</td>
               {now === 'wave' ? <><td className={td}>{pct(l.side === 'buy' ? r.up! : r.dn!, 1)}</td><td className={td}>{pct(l.side === 'buy' ? r.dn! : r.up!, 1)}</td><td className={td}>{r.ready ? 'near' : 'stretched'}</td></> : <><td className={td}>{pct(r.rose, 0)}</td><td className={td}>{pct(r.move, 0)}</td><td className={td}>{signedPct(r.worst, 0)}</td></>}
               <td className={td}>{pct(r.cost, 1)}</td></tr>))}</tbody></table> : <Empty message="Nothing qualified tonight." />}
         </Box>))}</div>
