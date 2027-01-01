@@ -102,9 +102,10 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
     owner = np.zeros((v.parts, N)) if v.parts > 1 else None              # staggered: what each part holds
     queue: list[tuple[int, np.ndarray]] = []
     rows, value, size = [], float(equity), NAMES
+    close = np.nan_to_num(M.close)                                    # a stock that is not listed yet has no price and is worth nothing here
     for s in range(first, last + 1):
-        O, C = M.open[s], M.close[s]
-        before = M.close[s - 1] if s else C
+        O, C = M.open[s], close[s]
+        before = close[s - 1] if s else C
         fees = traded = borrowed = 0.0
         orders = waiting = 0
         gone = np.flatnonzero((units != 0) & (M.last < s) & (M.last < T - E.GONE))      # left the exchange: settled at the last price
@@ -129,7 +130,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
             waiting += int((part < 1).sum())
             q = want[k] * part
             worth = q * O[k]
-            usual = np.maximum(M.dollars[s - 1, k] if s else M.dollars[s, k], 1e5)
+            usual = np.maximum(np.nan_to_num(M.dollars[s - 1, k] if s else M.dollars[s, k]), 1e5)      # unknown trading: nothing can be ordered, see `most`
             fee = times * np.abs(worth) * (E.costs(usual) + IMPACT * np.nan_to_num(M.swing[max(s - 1, 0), k], nan=.03) * np.sqrt(np.abs(worth) / usual))
             units[k] += q
             cash -= float(worth.sum() + fee.sum())
@@ -151,7 +152,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
             continue
         # the decision at this close
         x = score[s].copy()
-        x[~np.isfinite(C[:S])] = np.nan
+        x[~(C[:S] > 0)] = np.nan
         if v.liquid:
             x[~(M.dollars[s, :S] >= v.liquid)] = np.nan
         if not np.isfinite(x).any():

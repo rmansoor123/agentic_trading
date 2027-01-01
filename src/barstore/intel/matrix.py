@@ -197,7 +197,12 @@ def rankers(z: pd.DataFrame, names: list[str], hold: int, parts: list[str]) -> d
 
 
 def together(t: pd.DataFrame, least: int = 200) -> list[dict]:
-    """Pairs of rules on the same side: how many stock-weeks they share, how alike their months are, and whether trades both name do better than the rest of the first. t: rule, side, ticker, d, ex, net, hold."""
+    """Pairs of rules on the same side: how many stock-weeks they share, how alike their months are, and whether the trades of the rarer rule that the other one had
+    also named, the same evening or in the four sessions before, do better than its other trades of that month. A name given later in the week does not count: it is not known at the entry, and a rule that names a stock because it
+    rose since would make the first one look good. t: rule, side, ticker, d, ex, net, hold."""
+    sessions = {d: i for i, d in enumerate(np.sort(t["d"].unique()))}
+    t = t.assign(at=t["d"].map(sessions))
+    known = {k: {(a, b + n) for a, b in zip(g["ticker"], g["at"]) for n in range(5)} for k, g in t.groupby("rule")}
     t = t.assign(week=t["ticker"] + pd.to_datetime(t["d"]).dt.strftime("_%G%V"), month=t["d"].str[:7])
     monthly = t.groupby(["rule", "month"])["ex"].mean().unstack(0)
     like = monthly.corr(min_periods=36)
@@ -212,13 +217,20 @@ def together(t: pd.DataFrame, least: int = 200) -> list[dict]:
             if side[a] == side[b] and both >= least:
                 small, other = (a, b) if size[a] <= size[b] else (b, a)
                 g = groups_[small].reset_index(drop=True)
-                m = g["week"].isin(weeks[other])
+                m = pd.Series([x in known[other] for x in zip(g["ticker"], g["at"])], g.index)
                 rest = g["ex"].where(~m).groupby(g["month"]).transform("mean")
                 gap = (g["ex"] - rest)[m].dropna()
                 k = g["d"][gap.index] < SPLIT
                 r["of"], r["learn"], r["check"] = small, sure(gap[k], g["d"][gap.index][k], int(g["hold"].iloc[0])), sure(gap[~k], g["d"][gap.index][~k], int(g["hold"].iloc[0]))
-            r["kind"] = "conflicting" if not r["same_side"] and share >= .05 else "redundant" if r["same_side"] and (share >= .25 or (r["alike"] or 0) >= .7) else "complementary" if r["same_side"] and r.get("learn") and r.get("check") and r["learn"]["low"] > 0 and r["check"]["low"] > 0 else ""
+            r["kind"] = "conflicting" if not r["same_side"] and share >= .05 else "redundant" if r["same_side"] and (share >= .25 or (r["alike"] or 0) >= .7) else ""
             out.append(r)
+    for k in ("learn", "check"):                                                     # many pairs are looked at: both periods have to stand after the correction for all of them
+        q = [r for r in out if r.get("learn") and r.get("check")]
+        for r, p in zip(q, V.holm([r[k]["p"] for r in q]) if q else []):
+            r["chance_" + k] = round(float(p), 4)
+    for r in out:
+        if not r["kind"] and r.get("chance_learn", 1) < .05 and r.get("chance_check", 1) < .05:
+            r["kind"] = "complementary"
     return out
 
 

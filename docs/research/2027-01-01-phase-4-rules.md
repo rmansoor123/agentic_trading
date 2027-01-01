@@ -63,4 +63,8 @@ Signals, orientation and sector-neutral construction stay as chosen in December 
 - **Rivals:** S&P 500, the average stock, and the same account with random scores (what trading alone costs).
 
 ## Changes after a result
-None yet.
+1. **Pairs of strategies (B, Together).** The first run called 161 pairs complementary. It counted two strategies as agreeing when both named the stock in the same week, also when the second did so *after* the entry of the first. That is look-ahead, and the numbers were thrown away. Now the other strategy must have named the stock the same evening or in the four sessions before, and both periods must stand after Holm for all pairs.
+2. **Daily Book account (C).** The first two runs gave empty accounts (stocks without a price or without known trading turned totals into unknowns). Repaired and covered by tests before any result was seen; no rule changed.
+3. **Strategies in the matrix (B).** The first run left out the 16 rule sides that trade at month end. They were added before any cell was read.
+4. **Analogues as a ranker inside the setups (B, Together)** were not run: finding the nearest cases for every past setup takes most of an hour of computing, and part A had already shown that they do not order returns (0.50 to 0.52). They are judged on their own sample there.
+5. **Added after the result, as description only:** the anatomy of the Daily Book account (by year, side, kind of short, without its best names) and what it makes when thinly traded stocks cost 10%, 25% or 50% a year to borrow. Neither is used to choose anything.

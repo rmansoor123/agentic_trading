@@ -85,3 +85,19 @@ def test_buys_only_never_borrows():
     M = market()
     d = A.run(M, A.Version("x", 5, both=False))
     assert (d["short"] == 0).all() and (d["hedge"] == 0).all() and d["borrowed"].sum() == 0 and d["cash"].min() > -0.02 * 200_000
+
+
+def test_a_stock_that_lists_later_does_not_spoil_the_account():
+    M = market()
+    M.open[:30, 3] = M.close[:30, 3] = M.raw[:30, 3] = np.nan
+    M.score[:31, 3] = np.nan
+    d = A.run(M, A.Version("x", 5))
+    assert np.isfinite(d["equity"]).all() and d["longs"].iloc[5:].min() > 0
+
+
+def test_a_stock_whose_trading_is_unknown_is_not_bought_and_breaks_nothing():
+    M = market()
+    M.dollars[:, :5] = np.nan
+    log = []
+    d = A.run(M, A.Version("x", 5), log=log)
+    assert np.isfinite(d["equity"]).all() and not any(j < 5 and q for _, j, q, _, _ in log)

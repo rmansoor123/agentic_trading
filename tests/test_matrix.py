@@ -58,3 +58,18 @@ def test_pairs():
     c = a.sample(1000, random_state=2).assign(rule="c", side=-1)
     out = {(x["a"], x["b"]): x for x in M.together(pd.concat([a, b, c]).assign(net=0.0))}
     assert out["a", "b"]["kind"] == "redundant" and out["a", "c"]["kind"] == "conflicting"
+
+
+def test_a_name_given_after_the_entry_is_no_agreement():
+    """Rule b names a stock two sessions after a did, but only when it rose. Knowing that later must not make a look good."""
+    r = np.random.default_rng(0)
+    d = pd.bdate_range("2014-01-02", "2025-12-31").strftime("%Y-%m-%d").to_numpy()
+    n = 6000
+    k = np.sort(r.integers(0, len(d) - 5, n))
+    a = pd.DataFrame({"rule": "a", "side": 1, "ticker": [f"T{i}" for i in r.integers(0, 400, n)], "d": d[k], "hold": 5, "ex": r.normal(0, .05, n), "net": 0.0})
+    fill = pd.DataFrame({"rule": "c", "side": -1, "ticker": "Z", "d": d, "hold": 5, "ex": 0.0, "net": 0.0})
+    later = a.assign(rule="b", d=d[k + 2])[a["ex"] > .02]
+    later = pd.concat([later, later.assign(ticker="Y")])                                  # b is the larger... the rarer rule is the one that is judged
+    later = pd.concat([later, later.assign(ticker="X"), later.assign(ticker="W")])
+    pair = next(x for x in M.together(pd.concat([a, later, fill])) if (x["a"], x["b"]) == ("a", "b"))
+    assert pair["of"] == "a" and pair["kind"] != "complementary" and (pair["learn"] is None or pair["learn"]["low"] < .005)

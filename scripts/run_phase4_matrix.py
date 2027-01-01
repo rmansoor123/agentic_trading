@@ -3,7 +3,8 @@
   run_phase4_matrix.py places DATABASE OUT               the six answers for every stock and day -> OUT/places/YEAR.parquet
   run_phase4_matrix.py trades LAB OUT                    every finished trade with its conditions -> OUT/trades.parquet
   run_phase4_matrix.py cells OUT PART OF                 the matrix and what luck would find, in parts -> OUT/cells_PART.json
-  run_phase4_matrix.py rest DATABASE OUT                 hypotheses, rankers, pairs -> OUT/rest.json
+  run_phase4_matrix.py rest DATABASE OUT                 hypotheses, rankers -> OUT/rest.json
+  run_phase4_matrix.py pairs OUT                         which rules repeat, fit or contradict each other -> OUT/pairs.json
   run_phase4_matrix.py report OUT                        -> OUT/matrix.json"""
 import json
 import sys
@@ -46,7 +47,7 @@ elif what == "places":
 elif what == "trades":
     lab, out = rest
     facts = pd.concat([pd.read_parquet(f) for f in sorted((Path(out) / "conditions").glob("*.parquet"))], ignore_index=True)
-    z = M.trades([f"{lab}/phase1/base_batch_{k}.parquet" for k in ("events", "price")], f"{lab}/phase3", facts)
+    z = M.trades([f"{lab}/phase1/base_batch_{k}.parquet" for k in ("events", "price", "monthly")], f"{lab}/phase3", facts)
     z.astype({"rule": "category", "ticker": "category"}).to_parquet(Path(out) / "trades.parquet", index=False)
     say(len(z), "trades of", z["rule"].nunique(), "rules")
 elif what == "cells":
@@ -84,15 +85,18 @@ elif what == "rest":
             parts = ["wave potential", "wave direction", "wave size", "wave speed", "good entry", "small fall", "strategies", "market"]
             res["rankers"][f"{name} {side}"] = M.rankers(x, ["chance", "momentum", "calm", "reversal", "liquid", "phase 3 rank", *parts], h, parts)
         say("rankers", name)
-    res["pairs"] = M.together(pd.concat([rules, q[["rule", "ticker", "d", "side", "ex", "net", "hold"]]], ignore_index=True))
     (Path(out) / "rest.json").write_text(json.dumps(res, allow_nan=False))
+elif what == "pairs":
+    out = Path(rest[0])
+    z = pd.read_parquet(out / "trades.parquet", columns=["rule", "ticker", "d", "side", "ex", "net", "hold"]).astype({"rule": str, "ticker": str})
+    (out / "pairs.json").write_text(json.dumps(M.together(z), allow_nan=False))
 else:
     out = Path(rest[0])
     parts = [json.loads(f.read_text()) for f in sorted(out.glob("cells_*.json"))]
     cells = [c for p in parts for c in p["cells"]]
     sums = M.confirm(cells)
     luck = np.sum([p["luck"] for p in parts], axis=0).tolist()
-    r = json.loads((out / "rest.json").read_text())
+    r = json.loads((out / "rest.json").read_text()) | {"pairs": json.loads((out / "pairs.json").read_text())}
     (out / "matrix.json").write_text(json.dumps({"summary": sums | {"cells": sum(c["axis"] != "all" for c in cells), "judged": sum(c["axis"] != "all" and c["label"] != "few" for c in cells), "by_luck": luck}, "cells": cells, **r}, allow_nan=False))
     print(json.dumps(sums), "by luck", luck)
 say("done")
