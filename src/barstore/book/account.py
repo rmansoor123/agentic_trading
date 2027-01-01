@@ -1,21 +1,26 @@
 """The Daily Book as a real account: cash, whole shares, orders, costs, borrowing, halts. Rules fixed on 2027-01-01 before any result (docs/research/2027-01-01-phase-4-rules.md, part C).
 
-Decided at the close of a session, filled at the open of the next one (`delay` later if asked). An order that cannot be filled (no open, or over 1% of the usual daily dollars) waits for the next session until it is done or a new
-decision replaces it. Long and short: each side is worth the equity, the S&P fund takes out the market's part, and everything together is at most twice the equity. Buys only: the long side alone.
-Nothing after the decision is read when the decision is made. Prices are adjusted for splits and dividends, so a dividend is earned by longs and paid by shorts; shares are whole at the price of their day."""
+Repaired on 2027-01-01 (docs/research/2027-01-01-phase-4-1-and-5-rules.md, 2 to 4).
+
+Decided at the close of a session, filled at the open of the next one (`delay` later if asked). An order that cannot be filled (no open, over 1% of the usual daily dollars, no cash or no room) waits for the next session until it is
+done or a new decision replaces it. Long and short: each side is worth the equity, the S&P fund takes out the market's part. Buys only: the long side alone.
+Limits hold at the fill, not at the decision: sales and covers come first; then purchases and new shorts are cut so that at the prices paid and after costs buys-only cash is never under zero and everything together is at most twice
+the equity. At a close with less equity than CALL of the gross value there is a margin call: everything is cut back at the next open.
+A stock without a price stays in the account at its last one, and its capital stays tied: until it trades again or, when its ending is proven, GONE sessions after its last price. An unproven ending is never settled.
+Nothing after a session is read on that session. Prices are adjusted for splits and dividends, so a dividend is earned by longs and paid by shorts; shares are whole at the price of their day."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from barstore.lab import engine as E
+from barstore.lab import engine as E, execution as X
 
-NAMES, KEEP, CLIP, SESSIONS = 100, 0.30, (0.5, 2.0), 252
-GROSS, SHARE_OF_DAY, IMPACT, DRIFT = 2.0, 0.01, 0.1, 2.0             # most gross value in equities; largest order as a share of a day's dollars; market impact; a kept name is cut back once it is twice its size
-BORROW = ((0.30, 0.15), (0.15, 0.05))                                 # from this share of the stock sold short, a year
-BORROW_SMALL, BORROW_USUAL = 0.03, 0.01
+NAMES, KEEP, SESSIONS, CALL = 100, 0.30, 252, 0.30
+WILD, REAL, BURST = (0.5, 2.0), 10.0, 3.0                             # a day's move that needs confirming; the largest rise believed; the trading that confirms it
+GROSS, SHARE_OF_DAY, DRIFT = 2.0, 0.01, 2.0                           # most gross value in equities; largest order as a share of a day's dollars; a kept name is cut back once it is twice its size
 
 
 @dataclass(frozen=True)
@@ -27,6 +32,9 @@ class Version:
     smooth: int = 0                                                   # half-life of the score's average, in sessions
     liquid: float = 0.0                                               # only names that trade this much a day
     both: bool = True                                                 # long and short with hedge, or buys only
+    names: int = NAMES                                                # a side
+    least: int = 5                                                    # names a part buys, whatever its share of `names`
+    distinct: bool = False                                            # a part takes only names that no other part holds; otherwise a score that hardly changes buys the same few stocks day after day
 
 
 VERSIONS = [Version("Every day"), Version("Every week", 5), Version("Every two weeks", 10), Version("Every month", 21), Version("Every day, names kept", 1, True), Version("Every week, names kept", 5, True),
@@ -44,7 +52,7 @@ class Market:
     dollars: np.ndarray                                               # usual dollars a day, known at the close
     swing: np.ndarray
     short: np.ndarray                                                 # share of the stock sold short, known at the close (NaN unknown)
-    last: np.ndarray                                                  # last session with a price
+    settle: np.ndarray                                                # the session on which a proven ending is paid out at the last price (T or more: never)
     score: np.ndarray
     sector: np.ndarray
     beta: np.ndarray
@@ -84,75 +92,107 @@ def smoothed(score: np.ndarray, half: int) -> np.ndarray:
     return pd.DataFrame(score).ewm(halflife=half, min_periods=1, ignore_na=True).mean().where(np.isfinite(score)).to_numpy("float32")
 
 
-def borrow_rate(short: np.ndarray, dollars: np.ndarray) -> np.ndarray:
-    """What borrowing a stock costs a year: assumptions, not quotes."""
-    r = np.where(np.nan_to_num(dollars) < 20e6, BORROW_SMALL, BORROW_USUAL)
-    for least, rate in reversed(BORROW):
-        r = np.where(np.nan_to_num(short) >= least, np.maximum(r, rate), r)
-    return r
-
-
-def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, delay: int = 0, first: int = 0, last: int | None = None, log: list | None = None) -> pd.DataFrame:
-    """One row a session: equity, cash, long, short, hedge, held, traded, orders, waiting (orders not filled), fees, borrowed (cost), largest (name, share of equity), sector (largest gross share), at the close.
-    `times`: costs and borrowing multiplied (0: none). `log` collects (session, name, shares in adjusted units, price, cost)."""
+def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, delay: int = 0, first: int = 0, last: int | None = None, log: list | None = None, hard: bool = False, lost_worth: float = 1.0,
+        thin: float | None = None) -> pd.DataFrame:
+    """One row a session: equity, cash, long, short, hedge, held, traded, orders, waiting (orders not or not fully filled), fees, borrowed (cost), largest (name, share of equity), sector (largest gross share), at the close;
+    filled_gross (gross value over equity right after new positions were opened, at the fill prices; none on a day without: a gap alone can carry old ones over the limit, but then nothing is added), call (margin call), stuck (share of equity in stocks without a price for GONE sessions).
+    `times`: costs and borrowing multiplied (0: none). `hard`: borrowing at the hard case. `thin`: this rate a year for stocks under $20M a day. `lost_worth`: what a long is worth once its prices stopped for GONE sessions without proof.
+    `log` collects (session, name, shares in adjusted units, price, cost)."""
     T, N = M.close.shape
     last, S = T - 1 if last is None else last, N - 1
     score = smoothed(M.score, v.smooth) if v.smooth else M.score
     units, goal, cash = np.zeros(N), np.zeros(N), float(equity)
     owner = np.zeros((v.parts, N)) if v.parts > 1 else None              # staggered: what each part holds
     queue: list[tuple[int, np.ndarray]] = []
-    rows, value, size = [], float(equity), NAMES
+    rows, call, seen = [], False, np.full(N, first)
+    worth_ = np.ones(N)
     close = np.nan_to_num(M.close)                                    # a stock that is not listed yet has no price and is worth nothing here
     for s in range(first, last + 1):
-        O, C = M.open[s], close[s]
-        before = close[s - 1] if s else C
+        O, C = M.open[s], close[s] * worth_
+        before = close[s - 1] * worth_ if s else C
         fees = traded = borrowed = 0.0
         orders = waiting = 0
-        gone = np.flatnonzero((units != 0) & (M.last < s) & (M.last < T - E.GONE))      # left the exchange: settled at the last price
-        if len(gone):
-            cash += float((units[gone] * before[gone]).sum())
-            units[gone] = goal[gone] = 0.0
+        paid = np.flatnonzero((units != 0) & (M.settle == s))             # a proven ending is paid out
+        if len(paid):
+            cash += float((units[paid] * before[paid]).sum())
+            units[paid] = goal[paid] = 0.0
             if owner is not None:
-                owner[:, gone] = 0.0
+                owner[:, paid] = 0.0
         while queue and queue[0][0] <= s:
             goal = queue.pop(0)[1].copy()
-            goal[M.last < s] = 0.0
-        want = goal - units
+        if call:                                                       # cut back to what the account may carry
+            g = float(np.abs(units * before).sum())
+            goal = units * min(1.0, max(cash + float((units * before).sum()), 0.0) * (GROSS if v.both else 1.0) / max(g, 1e-9))
+        want, filled = goal - units, np.nan
         k = np.flatnonzero(np.abs(want * before) > 1.0)                  # less than a dollar is rounding
         if len(k):
             can = np.isfinite(O[k]) & (O[k] > 0)
             waiting += int((~can).sum())
             k = k[can]
-            most = SHARE_OF_DAY * np.nan_to_num(M.dollars[s - 1, k] if s else M.dollars[s, k])
+            at, usual_ = O[k], np.nan_to_num(M.dollars[max(s - 1, 0), k])
+            most = SHARE_OF_DAY * usual_
             most[k == S] = np.inf
-            worth = want[k] * O[k]
-            part = np.minimum(1.0, most / np.maximum(np.abs(worth), 1e-9))
-            waiting += int((part < 1).sum())
-            q = want[k] * part
-            worth = q * O[k]
-            usual = np.maximum(np.nan_to_num(M.dollars[s - 1, k] if s else M.dollars[s, k]), 1e5)      # unknown trading: nothing can be ordered, see `most`
-            fee = times * np.abs(worth) * (E.costs(usual) + IMPACT * np.nan_to_num(M.swing[max(s - 1, 0), k], nan=.03) * np.sqrt(np.abs(worth) / usual))
-            units[k] += q
-            cash -= float(worth.sum() + fee.sum())
-            fees, traded, orders = float(fee.sum()), float(np.abs(worth).sum()), int((np.abs(worth) > 0).sum())
+            usual = np.maximum(usual_, 1e5)                                # unknown trading: nothing can be ordered, see `most`
+            share = M.raw[max(s - 1, 0), k] / np.maximum(close[max(s - 1, 0), k], 1e-9)      # one share in adjusted units
+            swing = M.swing[max(s - 1, 0), k]
+            fee_of = lambda x: times * np.abs(x) * X.one_way(usual, swing, x)
+            full = want[k]
+            q = np.sign(full) * np.minimum(np.abs(full), most / at)
+            have = units[k]
+            back = np.where(q * have < 0, np.sign(q) * np.minimum(np.abs(q), np.abs(have)), 0.0)      # sales and covers
+            some = np.abs(back) < np.abs(have) - 1e-9                          # the last of a position may leave a part of a share, from dividends
+            back = np.where(some, np.sign(back) * np.floor(np.abs(back) / share + 1e-6) * share, back)
+            new_ = np.where(some & (q * have < 0), 0.0, q - back)
+            x = back * at
+            f1 = fee_of(x)
+            cash -= float(x.sum() + f1.sum())
+            units[k] += back
+            px = np.where(np.isfinite(O) & (O > 0), O, before)
+            value, gross = cash + float((units * px).sum()), float(np.abs(units * px).sum())
+            y = new_ * at
+            need, f2 = float(np.abs(y).sum()), float(fee_of(y).sum())
+            if need > 0:
+                room = (GROSS * value - gross) / (need + GROSS * f2) if v.both else cash / (need + f2)
+                y_share = np.floor(np.abs(new_) * min(1.0, max(room, 0.0)) / share + 1e-6) * share
+                new_ = np.sign(new_) * y_share
+                y = new_ * at
+            f2 = fee_of(y)
+            cash -= float(y.sum() + f2.sum())
+            units[k] += new_
+            done, fee = back + new_, f1 + f2
+            waiting += int((np.abs(done) * at < np.abs(full) * at - np.maximum(share * at, 1.0)).sum())
+            worth = np.abs(back * at) + np.abs(y)
+            fees, traded, orders = float(fee.sum()), float(worth.sum()), int((worth > 0).sum())
+            value = cash + float((units * px).sum())
+            filled = float(np.abs(units * px).sum()) / value if value > 0 and np.abs(y).sum() > 0 else np.nan
             if log is not None:
-                log.extend(zip([s] * len(k), k.tolist(), q.tolist(), O[k].tolist(), fee.tolist()))
+                log.extend(z for z in zip([s] * len(k), k.tolist(), done.tolist(), at.tolist(), fee.tolist()) if z[2])
+        seen = np.where(np.isfinite(O), s, seen)
+        silent = (s - seen >= E.GONE) & (units != 0)
+        if lost_worth < 1 and silent.any():
+            worth_ = np.where(silent & (units > 0) & (M.settle >= T), lost_worth, worth_)
+            C = close[s] * worth_
         held = units * C
         down = held < 0
         if down.any() and times:
-            borrowed = times * float((-held[down] * borrow_rate(M.short[s, down], M.dollars[s, down])).sum()) / SESSIONS
+            rate = (X.borrow_hard if hard else X.borrow_rate)(M.short[s, down], M.dollars[s, down])
+            if thin is not None:
+                rate = np.where(np.nan_to_num(M.dollars[s, down]) < X.THIN, np.maximum(rate, thin), rate)
+            borrowed = times * float((-held[down] * rate).sum()) / SESSIONS
             cash -= borrowed
         value = cash + float(held.sum())
         g, st = np.abs(held[:S]), held[:S]
-        by = np.bincount(M.sector, g, minlength=int(M.sector.max()) + 1)
-        rows.append((s, value, cash, float(st[st > 0].sum()), float(st[st < 0].sum()), float(held[S]), int((st > 0).sum()), int((st < 0).sum()), traded, orders, waiting, fees, borrowed, float(g.max() / value), float(by.max() / value)))
+        by, all_ = np.bincount(M.sector, g, minlength=int(M.sector.max()) + 1), float(np.abs(held).sum())
+        call = bool(v.both and all_ > 0 and value < CALL * all_)
+        rows.append((s, value, cash, float(st[st > 0].sum()), float(st[st < 0].sum()), float(held[S]), int((st > 0).sum()), int((st < 0).sum()), traded, orders, waiting, fees, borrowed, float(g.max() / value), float(by.max() / value), filled, call,
+                     float(np.abs(held[silent]).sum() / value)))
         if value <= 0.05 * equity:
             break                                                       # wiped out
         if s >= last or (owner is None and (s - first) % v.every):
             continue
         # the decision at this close
         x = score[s].copy()
-        x[~(C[:S] > 0)] = np.nan
+        x[~(np.isfinite(O[:S]) & (C[:S] > 0))] = np.nan
         if v.liquid:
             x[~(M.dollars[s, :S] >= v.liquid)] = np.nan
         if not np.isfinite(x).any():
@@ -160,7 +200,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
         whole = lambda d, j: np.floor(d / M.raw[s, j] + 1e-9) * M.raw[s, j] / C[j]            # dollars -> whole shares at today's traded price, in adjusted units
         new = np.zeros(N)
         if owner is None:
-            a, b = choose(x, M.sector, size, *((units[:S] > 0, units[:S] < 0) if v.keep else (None, None)))
+            a, b = choose(x, M.sector, v.names, *((units[:S] > 0, units[:S] < 0) if v.keep else (None, None)))
             for side, j, n in ((1, a, len(a)), (-1, b if v.both else b[:0], len(b))):
                 each = value / max(n, 1)
                 now = side * units[j] * C[j]
@@ -168,7 +208,9 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
                 new[j] = side * np.where(stay, side * units[j], whole(each, j))
         else:
             p = (s - first) % v.parts
-            n = max(size // v.parts, 5)
+            n = max(v.names // v.parts, v.least)
+            if v.distinct:
+                x[(np.delete(owner, p, 0)[:, :S] != 0).any(0)] = np.nan
             a, b = choose(x, M.sector, n)
             mine = np.zeros(N)
             for side, j in ((1, a), (-1, b if v.both else b[:0])):
@@ -185,7 +227,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
             if owner is not None:
                 owner *= most / size_of
         queue.append((s + 1 + delay, new))
-    out = pd.DataFrame(rows, columns=["s", "equity", "cash", "long", "short", "hedge", "longs", "shorts", "traded", "orders", "waiting", "fees", "borrowed", "largest", "sector"])
+    out = pd.DataFrame(rows, columns=["s", "equity", "cash", "long", "short", "hedge", "longs", "shorts", "traded", "orders", "waiting", "fees", "borrowed", "largest", "sector", "filled_gross", "call", "stuck"])
     return out.assign(date=M.days[out["s"]]).set_index("date")
 
 
@@ -205,7 +247,8 @@ def measure(d: pd.DataFrame, spy: pd.Series, average: pd.Series | None = None) -
            "months_up": f((month > 0).mean()), "worst_month": f(month.min()), "beta": f(beta), "alpha": f((r.mean() - beta * m.mean()) * SESSIONS), "spy_a_year": f(grow(m)),
            "low": f(b["low"] * SESSIONS) if b else None, "high": f(b["high"] * SESSIONS) if b else None, "p": round(b["p"], 4) if b else None,
            "turnover": f((d["traded"] / d["equity"]).sum() / yrs), "fees": f((d["fees"] / d["equity"]).sum() / yrs), "borrowed": f((d["borrowed"] / d["equity"]).sum() / yrs), "names": f((d["longs"] + d["shorts"]).mean()),
-           "largest": f(d["largest"].quantile(.99)), "sector": f(d["sector"].mean()), "gross": f(((d["long"] - d["short"] + d["hedge"].abs()) / d["equity"]).mean()), "waiting": f(d["waiting"].sum() / max(d["orders"].sum(), 1))}
+           "largest": f(d["largest"].quantile(.99)), "sector": f(d["sector"].mean()), "gross": f(((d["long"] - d["short"] + d["hedge"].abs()) / d["equity"]).mean()), "waiting": f(d["waiting"].sum() / max(d["orders"].sum(), 1)),
+           "most_gross": f(np.nanmax(d["filled_gross"])), "least_cash": f((d["cash"] / d["equity"]).min()), "calls": int(d["call"].sum()), "stuck": f(d["stuck"].mean())}
     if average is not None:
         out["average_a_year"] = f(grow(average.reindex(r.index).fillna(0.0)))
     return out
@@ -215,6 +258,30 @@ def shuffled(M: Market, seed: int) -> Market:
     """The same market with scores that belong to other stocks: what the trading alone does."""
     k = np.random.default_rng(seed).permutation(M.score.shape[1])
     return replace(M, score=np.where(np.isfinite(M.score), M.score[:, k], np.nan).astype("float32"))
+
+
+def unbelievable(c: np.ndarray, dollars: np.ndarray) -> np.ndarray:
+    """dates x stocks: a move beyond halving or doubling that the trading does not confirm. lab/doubts.py looks only at stocks over $20M a day; an account can still hold one that fell far below that, where missing reverse splits and
+    prices after a delisting are common ($0.003 one day, $127 the next). Believed only if the stock also had a price the session before, no more than REAL times that, and BURST times its usual dollars changed hands. Known at the close."""
+    with np.errstate(all="ignore"):
+        last = pd.DataFrame(c).ffill().shift(1).to_numpy()
+        m = c / last
+        usual = pd.DataFrame(dollars).rolling(20, min_periods=5).median().ffill(limit=5).shift(1).to_numpy()
+        there = np.vstack([np.zeros((1, c.shape[1]), bool), np.isfinite(c[:-1])])
+        return ((m < WILD[0]) | (m > WILD[1])) & ~(there & (m <= REAL) & (dollars >= BURST * usual))
+
+
+def proven(src: str, names: list[str], last: list[str]) -> np.ndarray:
+    """For each name: does endings.parquet prove that the company left when its prices stop?"""
+    from barstore.lab import endings
+    f = next((p for p in (Path(src, "endings.parquet"), Path(src, "testset/endings.parquet")) if p.exists()), None)
+    if f is None:
+        return np.zeros(len(names), bool)
+    e = pd.read_parquet(f)
+    e = e[e["kind"].isin(endings.RESOLVED)]
+    same, loose = dict(zip(e["ticker"], e["last"].astype(str).str[:10])), dict(zip(endings.symbol(e["ticker"]), e["last"].astype(str).str[:10]))
+    when = [same.get(n) or loose.get(n) for n in names]
+    return np.array([w is not None and abs((pd.Timestamp(w) - pd.Timestamp(d)).days) <= 7 for w, d in zip(when, last)])
 
 
 def load(src: str, scores: pd.DataFrame, short: pd.DataFrame | None = None, start: str | None = None) -> Market:
@@ -230,13 +297,22 @@ def load(src: str, scores: pd.DataFrame, short: pd.DataFrame | None = None, star
     real = w["volume"][cols] > 0
     c, o, raw = w["close"][cols].where(real), w["open"][cols].where(real), w["raw_close"][cols].where(real)
     full = c.ffill()
-    step = (full / full.shift(1)).clip(*CLIP).where(full.shift(1).notna(), 1.0)                # a day's move beyond halving or doubling is a wrong price more often than a real one
+    from barstore.lab import doubts
+    bad = doubts.jumps(c.to_numpy(float), raw.to_numpy(float), w["volume"][cols].to_numpy(float))
+    bad |= unbelievable(c.to_numpy(float), (raw * w["volume"][cols]).to_numpy(float))
+    f = next((p for p in (Path(src, "doubts.parquet"), Path(src, "testset/doubts.parquet")) if p.exists()), None)
+    if f is not None:
+        z = pd.read_parquet(f)
+        z = z[z["doubt"] & z["kind"].isin(["split", "unexplained"]) & z["ticker"].isin(cols) & z["date"].isin(c.index)]
+        bad[c.index.get_indexer(z["date"]), c.columns.get_indexer(z["ticker"])] = True
+    step = (full / full.shift(1)).where(full.shift(1).notna(), 1.0).mask(bad, 1.0)               # a move counts as it was; only on a day whose price record is doubtful there is none
     chain = step.cumprod() * full.bfill().iloc[0]
     chain = chain.where(full.notna())
     o = o / c * chain                                                                          # the open keeps its place against its close
     dollars = (raw * w["volume"][cols]).rolling(20, min_periods=10).median().ffill(limit=5)
     swing = c.pct_change(fill_method=None).clip(-.5, 1).rolling(21, min_periods=10).std().ffill(limit=5)
-    last = np.where(c.notna().any(), c.shape[0] - 1 - c.notna().to_numpy()[::-1].argmax(0), -1) - len(early)
+    last = np.where(c.notna().any(), c.shape[0] - 1 - c.notna().to_numpy()[::-1].argmax(0), -1)
+    settle = np.where(proven(src, cols, [str(c.index[i]) for i in last]), last - len(early) + E.GONE, len(lead))
     cut = lambda x: x.iloc[len(early):].to_numpy("float64")
     at, idx = pd.Index(lead), pd.Index(cols[:-1])
     t, j = at.get_indexer(scores["date"].astype(str)), idx.get_indexer(scores["ticker"])
@@ -252,4 +328,4 @@ def load(src: str, scores: pd.DataFrame, short: pd.DataFrame | None = None, star
         q = short[short["ticker"].isin(idx)].pivot_table(index="date", columns="ticker", values="share", aggfunc="last").reindex(columns=idx)
         q = q.reindex(sorted({*q.index, *lead})).ffill(limit=45).reindex(lead)
         si[:, :-1] = q.to_numpy()
-    return Market(np.array(lead), np.array(cols, object), cut(o), cut(chain), cut(raw.ffill()), cut(dollars), cut(swing), si, last, wide(scores["score"]), pd.factorize(sec, sort=True)[0], wide(scores["beta"]))
+    return Market(np.array(lead), np.array(cols, object), cut(o), cut(chain), cut(raw.ffill()), cut(dollars), cut(swing), si, settle, wide(scores["score"]), pd.factorize(sec, sort=True)[0], wide(scores["beta"]))

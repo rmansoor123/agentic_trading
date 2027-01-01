@@ -78,9 +78,45 @@ def trades(name: str, D, b: dict, x: dict, ok: np.ndarray, exits=tuple(S.EXITS),
     return pd.concat(parts, ignore_index=True)
 
 
+STATES = ("traded", "unfilled", "repeat", "unresolved")
+
+
+def candidates(name: str, D, x: dict, sd: np.ndarray, ok: np.ndarray, kinds=tuple(S.TYPES)) -> pd.DataFrame:
+    """Everybody who had a setup on an evening, with the exit its plan uses, whatever became of it: traded, unfilled (the price did not come, or no open), repeat (an earlier signal of the same setup was still held), unresolved (the price
+    record proves nothing). Evenings whose holding time is not over are left out whole, so the crowd of an evening is never cut by what happened later."""
+    F, T = W.CATEGORIES[name][1], D.T
+    C = D.c.where(D.o.notna()).to_numpy()
+    w = {"open": D.o.to_numpy(), "high": D.h.to_numpy(), "low": D.l.to_numpy(), "close": C, "atr": np.full(C.shape, np.nan)}
+    cost, parts = E.costs(D.dv.to_numpy()), []
+    for kind in kinds:
+        code = S.TYPES[kind][1]
+        for wave in (1, -1):
+            a, side, use, entry = x[wave], S.side_of(kind, wave), S.MAIN.get(kind) != "time", "break" if kind == "before" else "open"
+            n = S.WAIT[name] if entry == "break" else 1
+            sig, stop = S.starts(a["stage"], code) & ok, S.stops(kind, wave, C, a["level"], sd, F)
+            sig[max(0, T - n - S.HOLD[name]):] = False
+            t, j = np.nonzero(sig)
+            z = E.simulate(w, sig, side, entry, out=E.Exit(days=S.HOLD[name], stop_at=stop if use else None), cost=cost, borrow=E.BORROW, wait=n, level=a["level"])
+            bad = z["how"].eq("stopped trading").to_numpy() & D.lost[z["j"]] | ~z["full"].to_numpy()
+            if D.doubted is not None:
+                bad |= D.doubted[z["leave"] + 1, z["j"]] > D.doubted[z["enter"] + 1, z["j"]]
+            z = z.assign(state=np.where(bad, "unresolved", "traded"), ex=z["net"] - E.against_average(z, w, ok, side, entry)).set_index(["t", "j"])
+            z = z.reindex(pd.MultiIndex.from_arrays([t, j])).reset_index(drop=True)
+            lv, came = a["level"][t, j], np.zeros(len(t), bool)
+            for k in range(1, n + 1):
+                there = np.isfinite(w["open"][t + k, j])
+                came |= there if entry == "open" else there & ((w["high"][t + k, j] >= lv) if side > 0 else (w["low"][t + k, j] <= lv))
+            fine = came & (np.isfinite(stop[t, j]) if use else True)
+            state = z["state"].where(z["state"].notna(), pd.Series(np.select([fine, came], ["repeat", "unresolved"], "unfilled"), z.index))
+            sold = z["leave"].fillna(0).astype(int).to_numpy()
+            parts.append(pd.DataFrame({"category": name, "kind": kind, "side": side, "ticker": np.array(D.cols, object)[j], "d": D.I[t], "state": state, "end": np.where(z["leave"].notna(), D.I[sold], ""), "days": z["leave"] - z["enter"], "net": z["net"].where(state == "traded"),
+                                       "ex": z["ex"].where(state == "traded"), "cost": z["cost"], "ready": S.readiness(kind, side, C[t, j], lv, sd[t, j], F, a["points"][t, j])}))
+    return pd.concat(parts, ignore_index=True)
+
+
 def setup(z: pd.DataFrame, hold: int) -> dict | None:
     """One setup and exit: both periods, and what the numbers allow to be said."""
-    a, b = z[z["d"] < SPLIT], z[z["d"] >= SPLIT]
+    a, b = z[(z["d"] < SPLIT) & (z["exit_day"] < SPLIT if "exit_day" in z else True)], z[z["d"] >= SPLIT]
     if min(len(a), len(b)) < 200:
         return None
     f = lambda q: {"trades": len(q), "net": round(float(q["net"].mean()), 5), "win": round(float((q["net"] > 0).mean()), 4), "ex": sure(q["ex"], q["d"], hold), "gain": round(float(q.loc[q["net"] > 0, "net"].mean()), 5), "loss": round(float(q.loc[q["net"] <= 0, "net"].mean()), 5)}
@@ -98,13 +134,16 @@ def grade(r: dict | None) -> str:
 
 
 def ranking(z: pd.DataFrame, hold: int) -> dict:
-    """The best fifth of a month by a score against the other four fifths of the same month, in points a trade."""
-    out, month = {}, z["d"].str[:7]
+    """The best fifth of an evening by a score against the other setups of the same evening, in points a trade. z: everybody with a setup (`candidates`), so that places do not depend on who was filled later."""
+    z = z[z.groupby("d")["d"].transform("size") >= 10].reset_index(drop=True)
+    out, month = {}, z["d"]
     cols = {**{k: (100 - z[k] if k == "risk" else z[k]) for k in S.SCORES}, "rank": z["rank"], **{f"without {k}": S.rank(z, k) for k in S.SCORES}}
     for k, s in cols.items():
         top = s.groupby(month).rank(pct=True) > .8
-        rest = z["ex"].where(~top).groupby(month).mean()
-        gap = (z["ex"] - month.map(rest))[top]
+        rest = z["ex"].where(~top & s.notna()).groupby(month).mean()
+        gap, top = (z["ex"] - month.map(rest)), top & z["ex"].notna()
+        top &= gap.notna()
+        gap = gap[top]
         out[k] = {p: sure(gap[w[top]], z.loc[top, "d"][w[top]], hold) for p, w in (("learn", z["d"] < SPLIT), ("check", z["d"] >= SPLIT))}
         out[k]["top_ex"] = {p: sure(z.loc[top & w, "ex"], z.loc[top & w, "d"], hold) for p, w in (("learn", z["d"] < SPLIT), ("check", z["d"] >= SPLIT))}
     return out

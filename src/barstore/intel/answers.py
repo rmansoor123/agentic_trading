@@ -16,6 +16,7 @@ from barstore.opportunity import waves as P
 
 SIZES = {5: .10, 10: .15, 21: .20, 42: .25, 63: .30, 126: .40, 252: .60}
 OWN = 2.0
+EDGE = 1e-6                                             # a fall of exactly 20% counts, whatever the last digit of the computer says
 EXTRA = ("micro_up_size", "short_up_size", "medium_up_size", "long_up_size")       # how far the stock already is in a wave, in its own swings
 USED = [*P.USED, *EXTRA]
 # name -> (the yes or no or number that is learned, the simple rival: a feature and its sign)
@@ -33,9 +34,11 @@ def first(h: int) -> int:
     return math.ceil(h / 5)
 
 
-def follow(w: dict, own: np.ndarray, sd: np.ndarray, t: np.ndarray, j: np.ndarray, horizons=tuple(SIZES)) -> dict[str, np.ndarray]:
+def follow(w: dict, own: np.ndarray, sd: np.ndarray, t: np.ndarray, j: np.ndarray, horizons=tuple(SIZES), doubted: np.ndarray | None = None, lost_at: np.ndarray | None = None) -> dict[str, np.ndarray]:
     """What the price did after each row. w: open, high, low, close (dates x stocks, NaN where not traded); own: running return beyond the market's part; sd: usual swing known that day.
-    Per horizon: up_h, dn_h large move that way; size_h largest move beyond the market in own swings (root of h taken out); when_h its session divided by h; dip_h, pop_h: half a swing below, above the entry within the first fifth."""
+    Per horizon: up_h, dn_h large move that way; size_h largest move beyond the market in own swings (root of h taken out); when_h its session divided by h; dip_h, pop_h: half a swing below, above the entry within the first fifth.
+    Yes, no, or unknown (NaN): a window that is not over, or has a doubtful price day after the entry, or runs past the end of a record that stops without proof, says neither. doubted[k]: doubtful days of each stock before session k;
+    lost_at: for each stock the last session of a record that stops without proof (T: none). After a proven ending nothing more can happen, which is known."""
     O, H, L = w["open"], w["high"], w["low"]
     T, n, deep = len(O), len(t), max(horizons)
     e = np.where(t + 1 < T, O[np.minimum(t + 1, T - 1), j], np.nan)
@@ -58,15 +61,25 @@ def follow(w: dict, own: np.ndarray, sd: np.ndarray, t: np.ndarray, j: np.ndarra
             continue
         unit = s * k ** .5
         over = t + k < T
+        if doubted is not None:
+            over &= doubted[np.minimum(t + k + 1, T), j] == doubted[np.minimum(t + 2, T), j]
+        if lost_at is not None:
+            over &= t + k <= lost_at[j]
         f = lambda v: np.where(over & np.isfinite(e) & np.isfinite(unit), v, np.nan).astype("float32")
-        out[f"up_{k}"] = f((top / e - 1 >= SIZES[k]) & (hi >= OWN * unit))
-        out[f"dn_{k}"] = f((bottom / e - 1 <= -SIZES[k]) & (lo <= -OWN * unit))
+        out[f"up_{k}"] = f((top / e - 1 >= SIZES[k] - EDGE) & (hi >= OWN * unit - EDGE))
+        out[f"dn_{k}"] = f((bottom / e - 1 <= -SIZES[k] + EDGE) & (lo <= -OWN * unit + EDGE))
         out[f"size_{k}"] = f(np.maximum(hi, -lo) / unit)
         out[f"when_{k}"] = f(np.where(hi >= -lo, hi_at, lo_at) / k)
         a, b = early[first(k)]
         near = .5 * s * first(k) ** .5
         out[f"dip_{k}"], out[f"pop_{k}"] = f(b <= e * (1 - near)), f(a >= e * (1 + near))
     return out
+
+
+def unproven(D) -> np.ndarray:
+    """For each stock of D the last session of its record when that stops without proof, else T."""
+    end = D.T - 1 - np.argmax(D.o.notna().to_numpy()[::-1], 0)
+    return np.where(D.lost, end, D.T)
 
 
 def target(z: pd.DataFrame, q: str, h: int) -> tuple[np.ndarray, np.ndarray]:

@@ -15,18 +15,18 @@ import numpy as np
 import pandas as pd
 
 from barstore.intel import setups as S
-from barstore.lab import engine as E, evidence as V
+from barstore.lab import engine as E, evidence as V, execution as X
 from barstore.lab.endings import RESOLVED as ENDED, symbol as ending_symbol
 from barstore.opportunity import features as F
 from barstore.opportunity.journal import opens_at
 
 KEY = ["as_of", "ticker", "category", "kind", "side"]
 COLUMNS = [*KEY, "sid", "industry", "market", "grade", *S.SCORES, "rank", "place", "of", "shown", "why", "close", "level_x", "stop_x", "agree", "differ", "recorded_at"]
-PLAN = [*KEY, "trigger", "valid", "use_stop", "hold", "cost", "borrow", "persona", "swing", "points", "facts", "answers"]
+PLAN = [*KEY, "trigger", "valid", "use_stop", "hold", "cost", "borrow", "borrow_hard", "available", "persona", "swing", "points", "facts", "answers"]
 STATUS = {"pending": "Waiting for its entry", "running": "Entered, holding time not over", "completed": "Entered and over", "unfilled": "Never entered: the price did not come, or there was no open",
           "repeat": "Not a new trade: an earlier signal of the same setup was still held", "unresolved": "No result: the price record cannot be trusted or stops without proof"}
 MOVED = 0.02                                           # the evening's close differs this much from the record of today: the past was rewritten
-CODE = ("intel/lifecycle.py", "intel/setups.py", "intel/tonight.py", "intel/market.py", "intel/answers.py", "intel/matrix.py", "intel/forward.py", "lab/engine.py", "opportunity/features.py")
+CODE = ("intel/lifecycle.py", "intel/setups.py", "intel/tonight.py", "intel/market.py", "intel/answers.py", "intel/matrix.py", "intel/forward.py", "lab/engine.py", "lab/execution.py", "opportunity/features.py")
 RULES = ("intel/weights.json", "intel/results.json", "intel/answers.json", "intel/matrix.json")
 
 
@@ -57,7 +57,7 @@ def versions(D, daily: Path | None) -> dict:
     read = lambda names: {n: sha((home / n).read_bytes()) for n in names if (home / n).exists()}
     px = np.nan_to_num(np.stack([D.c.to_numpy()[-260:], D.raw.to_numpy()[-260:], D.v.to_numpy()[-260:]])).astype("float32")
     return {"code": read(CODE), "rules": read(RULES), "prices": sha("|".join(D.cols), D.I[-1], px.tobytes()), "facts": sha(Path(daily).read_bytes()) if daily and Path(daily).exists() else None,
-            "execution": {"liquid": E.LIQUID, "borrow": E.BORROW, "gone": E.GONE, "wait": S.WAIT, "hold": S.HOLD}}
+            "execution": {**X.describe(), "wait": S.WAIT, "hold": S.HOLD}}
 
 
 def evenings(path: Path) -> list[dict]:
@@ -83,7 +83,7 @@ def whole(path: Path) -> bool:
 def results(book: pd.DataFrame, D, plans: pd.DataFrame | None = None) -> pd.DataFrame:
     """One row for every row of the journal: key, status, reason, how, net, ex, full, entered, left, and the decision. D ends today; D.doubted and D.lost say which price records prove nothing.
     plans: the frozen plan; a row without one (the evenings before plans were kept) is followed by the rule of its setup, and `frozen` says so."""
-    cols = [*KEY, "shown", "why", "status", "reason", "frozen", "entered", "left", "how", "net", "ex", "worst", "full", "rank", *S.SCORES]
+    cols = [*KEY, "shown", "why", "status", "reason", "frozen", "entered", "left", "how", "net", "ex", "net_hard", "worst", "full", "rank", *S.SCORES]
     if book.empty:
         return pd.DataFrame(columns=cols)
     C, day, T = D.c.where(D.o.notna()).to_numpy(), {d: i for i, d in enumerate(D.I)}, len(D.I)
@@ -93,9 +93,11 @@ def results(book: pd.DataFrame, D, plans: pd.DataFrame | None = None) -> pd.Data
     b = book.reset_index(drop=True)
     b = b.assign(**{c: None for c in ("why",) if c not in b})
     if plans is not None and len(plans):
-        b = b.merge(plans.drop(columns=["swing", "points", "facts", "persona", "answers"], errors="ignore"), on=KEY, how="left", validate="one_to_one")
+        b = b.merge(plans.drop(columns=["swing", "points", "facts", "persona", "answers", "available"], errors="ignore"), on=KEY, how="left", validate="one_to_one")
     else:
         b = b.assign(trigger=None, valid=np.nan, use_stop=None, hold=np.nan, cost=np.nan, borrow=np.nan)
+    if "borrow_hard" not in b:
+        b = b.assign(borrow_hard=np.nan)
     b["frozen"] = b["hold"].notna()
     b["hold"] = b["hold"].fillna(b["category"].map(S.HOLD)).astype(int)
     b["valid"] = b["valid"].fillna(pd.Series(np.where(b["kind"].eq("before"), b["category"].map(S.WAIT), 1), b.index)).astype(int)
@@ -104,7 +106,7 @@ def results(book: pd.DataFrame, D, plans: pd.DataFrame | None = None) -> pd.Data
     b["borrow"] = b["borrow"].fillna(E.BORROW)
     t, j = b["as_of"].map(day), b["ticker"].map(D.pos)
     b["t"], b["j"] = t.fillna(-1).astype(int), j.fillna(-1).astype(int)
-    out = b.assign(status="", reason="", entered=None, left=None, how=None, net=np.nan, ex=np.nan, worst=np.nan, full=False)
+    out = b.assign(status="", reason="", entered=None, left=None, how=None, net=np.nan, ex=np.nan, net_hard=np.nan, worst=np.nan, full=False)
     say = lambda i, status, reason="": _say(out, i, status, reason)
     say(b.index[t.isna()], "unresolved", "that evening is not in the price record")
     say(b.index[t.notna() & j.isna()], "unresolved", "no prices under this symbol any more")
@@ -135,7 +137,8 @@ def results(book: pd.DataFrame, D, plans: pd.DataFrame | None = None) -> pd.Data
             fine = status != "unresolved"
             out.loc[i, ["status", "reason", "entered", "left", "how"]] = [status, reason, D.I[int(r.enter)], D.I[leave] if done else None, r.how]
             out.loc[i, ["net", "ex", "worst"]] = [r.net if fine else np.nan, e if fine else np.nan, r.worst if fine else np.nan]
-            out.loc[i, "full"] = bool(r.full) and fine
+            more = (b.at[i, "borrow_hard"] - borrow) * (leave - int(r.enter)) / X.YEAR if s < 0 and np.isfinite(b.at[i, "borrow_hard"]) else 0.0
+            out.loc[i, "net_hard"] = r.net - more if fine else np.nan
         for (a, k), i in at.items():                                  # no trade of its own
             window = range(a + 1, a + 1 + (valid if trigger == "break" else 1))
             came = [n for n in window if n < T and np.isfinite(w["open"][n, k])]
@@ -152,6 +155,8 @@ def results(book: pd.DataFrame, D, plans: pd.DataFrame | None = None) -> pd.Data
                 say([i], "unresolved", "its prices stop and nothing proves that the company left")
             else:
                 say([i], "unfilled", "the price did not reach the entry" if came else "no open on the day")
+    # countable from the day the whole time it could have taken lies in the past: a matter of the calendar, never of how or when it ended
+    out["full"] = t.notna() & (b["t"] + b["valid"] + b["hold"] < T)
     return out.reindex(columns=cols)
 
 
@@ -177,8 +182,10 @@ def _say(out: pd.DataFrame, i, status: str, reason: str) -> None:
 
 
 def settle(old: pd.DataFrame | None, r: pd.DataFrame, today: str) -> tuple[pd.DataFrame, pd.DataFrame, int]:
-    """(the file of first results, r with those results, how many would be different today). A completed trade keeps the result of the day it was completed."""
-    done = r[r["status"].eq("completed")][[*KEY, "entered", "left", "how", "net", "ex", "worst", "full"]].assign(known_on=today)
+    """(the file of first results, r with those results, how many would be different today). A completed trade keeps the result of the day it was completed. `full` is not a result: whether the trade may be counted changes
+    when its time is over, so it is always today's answer (in the file it says what was true on the day the result became known)."""
+    r = r if "net_hard" in r else r.assign(net_hard=np.nan)
+    done = r[r["status"].eq("completed")][[*KEY, "entered", "left", "how", "net", "ex", "net_hard", "worst", "full"]].assign(known_on=today)
     if old is None or old.empty:
         return done.reset_index(drop=True), r, 0
     have = pd.MultiIndex.from_frame(old[KEY])
@@ -187,7 +194,7 @@ def settle(old: pd.DataFrame | None, r: pd.DataFrame, today: str) -> tuple[pd.Da
     at = k.isin(have)
     q, r = first.reindex(k[at]), r.copy()
     changed = int(((q["net"].to_numpy(float) - r.loc[at, "net"].to_numpy(float)).__abs__() > 1e-4).sum() + (r.loc[at, "status"] != "completed").sum())
-    for c in ("entered", "left", "how", "net", "ex", "worst", "full"):
+    for c in [c for c in ("entered", "left", "how", "net", "ex", "net_hard", "worst") if c in q]:
         r.loc[at, c] = q[c].to_numpy()
     r.loc[at, ["status", "reason"]] = ["completed", ""]
     return book, r, changed
@@ -222,9 +229,13 @@ def judge(r: pd.DataFrame, plans: pd.DataFrame | None = None) -> dict:
     """What the journal can say about itself. Averages use completed trades whose whole holding time has passed; near the end only stops have ended, so counting those alone would be a biased choice."""
     r = r if "status" in r else r.assign(status=np.where(r["full"].astype(bool), "completed", "running")) if len(r) else r.assign(status=[])
     over = r[r["status"].eq("completed") & r["full"].astype(bool)]
-    f = lambda q: None if q.empty else {"trades": len(q), "net": round(float(q["net"].mean()), 5), "ex": round(float(q["ex"].mean()), 5), "win": round(float((q["net"] > 0).mean()), 4), "fall": drawdown(q)}
+    hard = lambda q: round(float(q["net_hard"].mean()), 5) if "net_hard" in q and q["net_hard"].notna().all() else None
+    f = lambda q: None if q.empty else {"trades": len(q), "net_hard": hard(q), "net": round(float(q["net"].mean()), 5), "ex": round(float(q["ex"].mean()), 5), "win": round(float((q["net"] > 0).mean()), 4), "fall": drawdown(q)}
     out = {"named": len(r), "running": int(r["status"].eq("running").sum()), "over": len(over), "needed": V.LEAST, "groups": [],
            "status": [{"status": s, "shown": int((r["status"].eq(s) & r["shown"].astype(bool)).sum()), "left": int((r["status"].eq(s) & ~r["shown"].astype(bool)).sum())} for s in STATUS] if "shown" in r else []}
+    if "as_of" in r and len(r):                                       # what became of everybody whose time is over, and how many of those have no result
+        ripe = r[r["full"].astype(bool)]
+        out["ripe"] = {"rows": len(ripe), **{k: int(ripe["status"].eq(k).sum()) for k in STATUS}}
     for side in ("buy", "short"):
         q = over[over["side"].eq(side)]
         sh = q["shown"].astype(bool)

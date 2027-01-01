@@ -12,7 +12,7 @@ def market(T=60, N=40, seed=0, dollars=1e9, flat=False):
     c = 50 * np.cumprod(step, 0)
     o = np.vstack([c[:1], c[:-1]])
     days = pd.bdate_range("2024-01-01", periods=T).strftime("%Y-%m-%d").to_numpy()
-    return A.Market(days, np.array([f"N{i}" for i in range(N)] + ["SPY"], object), o, c, c.copy(), np.full((T, N + 1), dollars), np.full((T, N + 1), .01), np.full((T, N + 1), np.nan), np.full(N + 1, T - 1),
+    return A.Market(days, np.array([f"N{i}" for i in range(N)] + ["SPY"], object), o, c, c.copy(), np.full((T, N + 1), dollars), np.full((T, N + 1), .01), np.full((T, N + 1), np.nan), np.full(N + 1, T),
                     r.normal(size=(T, N)).astype("float32"), np.arange(N) % 4, np.ones((T, N), "float32"))
 
 
@@ -37,7 +37,7 @@ def test_cash_and_holdings_always_add_up_and_every_order_is_paid():
         cash -= (g["q"] * g["p"] + g["fee"]).sum() + row.borrowed
         assert row.cash == pytest.approx(cash) and row.equity == pytest.approx(cash + (units * M.close[s]).sum())
     gross = (d["long"] - d["short"] + d["hedge"].abs()) / d["equity"]
-    assert gross.max() < A.GROSS * 1.1 and (by["fee"] > 0).all()
+    assert gross.max() < A.GROSS * 1.1 and np.nanmax(d["filled_gross"]) <= A.GROSS + 1e-9 and (by["fee"] > 0).all()
 
 
 def test_nothing_is_traded_before_the_next_open_and_the_future_changes_nothing():
@@ -75,16 +75,17 @@ def test_a_large_order_is_spread_over_days_and_a_halted_stock_waits():
 
 def test_a_company_that_leaves_is_settled_at_its_last_price():
     M = market(flat=True)
-    M.last[:] = np.where(np.arange(41) < 20, 20, 59)
+    M.open[21:, :20] = np.nan
+    M.settle[:20] = 30
     M.score[21:, :20] = np.nan
     d = A.run(M, A.Version("x", 40), times=0)
-    assert d["equity"].iloc[-1] == pytest.approx(200_000) and d["longs"].iloc[30] < d["longs"].iloc[10]
+    assert d["equity"].iloc[-1] == pytest.approx(200_000) and d["longs"].iloc[29] == d["longs"].iloc[10] > d["longs"].iloc[30]
 
 
 def test_buys_only_never_borrows():
     M = market()
     d = A.run(M, A.Version("x", 5, both=False))
-    assert (d["short"] == 0).all() and (d["hedge"] == 0).all() and d["borrowed"].sum() == 0 and d["cash"].min() > -0.02 * 200_000
+    assert (d["short"] == 0).all() and (d["hedge"] == 0).all() and d["borrowed"].sum() == 0 and d["cash"].min() >= -1e-6
 
 
 def test_a_stock_that_lists_later_does_not_spoil_the_account():

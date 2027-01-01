@@ -43,13 +43,13 @@ def groups(D, ok: np.ndarray, label: np.ndarray) -> list[dict]:
     return [{"name": n, **{k: (float(v) if k != "state" else v) for k, v in r.items()}} for n, r in z.sort_values("ahead_21", ascending=False).iterrows()]
 
 
-def plan(side: int, kind: str, category: str, close: float, level: float, sd: float, cost: float, past: dict | None) -> dict:
+def plan(side: int, kind: str, category: str, close: float, level: float, sd: float, cost: float, past: dict | None, borrow: float = E.BORROW) -> dict:
     """What the trade would be, and what past ones of its kind paid. Prices are for the evening's close."""
     F, hold = W.CATEGORIES[category][1], S.HOLD[category]
     entry = level if kind == "before" else close
     stop = float(S.stops(kind, 1 if side == S.TYPES[kind][2] else -1, close, level, sd, F))
     risk = side * (entry - stop) / entry
-    fee = 2 * cost + (E.BORROW * hold / 252 if side < 0 else 0)
+    fee = 2 * cost + (borrow * hold / 252 if side < 0 else 0)
     out = {"trigger": "break" if kind == "before" else "open", "entry": entry, "valid": S.WAIT[category] if kind == "before" else 1, "stop": stop, "risk": risk, "cost": fee, "hold": hold,
            "targets": [{"times": k, "price": entry * (1 + side * k * risk)} for k in (2, 3)], "usual_move": sd * hold ** .5, "main": S.MAIN.get(kind, "stop")}
     if past:

@@ -47,13 +47,15 @@ elif what == "places":
 elif what == "trades":
     lab, out = rest
     facts = pd.concat([pd.read_parquet(f) for f in sorted((Path(out) / "conditions").glob("*.parquet"))], ignore_index=True)
-    z = M.trades([f"{lab}/phase1/base_batch_{k}.parquet" for k in ("events", "price", "monthly")], f"{lab}/phase3", facts)
+    files = [f"{lab}/phase1/base_batch_{k}.parquet" for k in ("events", "price", "monthly")]
+    M.trades(files, f"{lab}/phase3", facts, hard=True).query("side < 0")[["rule", "hold", "d", "end", "net", "ex"]].to_parquet(Path(out) / "trades_hard.parquet", index=False)
+    z = M.trades(files, f"{lab}/phase3", facts)
     z.astype({"rule": "category", "ticker": "category"}).to_parquet(Path(out) / "trades.parquet", index=False)
     say(len(z), "trades of", z["rule"].nunique(), "rules")
 elif what == "cells":
     out, part, of = rest[0], int(rest[1]), int(rest[2])
     names = sorted(pd.read_parquet(Path(out) / "trades.parquet", columns=["rule"])["rule"].astype(str).unique())[part::of]
-    z = pd.read_parquet(Path(out) / "trades.parquet", columns=["rule", "hold", "d", "net", "ex", *M.AXES], filters=[("rule", "in", names)]).astype({"rule": str})
+    z = pd.read_parquet(Path(out) / "trades.parquet", columns=["rule", "hold", "d", "end", "net", "ex", *M.AXES], filters=[("rule", "in", names)]).astype({"rule": str})
     cells = M.matrix(z, None)
     say(part, len(cells), "cells")
     luck = [M.by_luck(z, k) for k in range(SHUFFLES)]
@@ -76,7 +78,10 @@ elif what == "rest":
     p = pd.concat([pd.read_parquet(f) for f in sorted((Path(out) / "places").glob("*.parquet"))], ignore_index=True).rename(columns={"date": "d"})
     res["rankers"] = {}
     for name, h in S.HOLD.items():
-        w = q[q["category"] == name].merge(p[["ticker", "d", *[f"{k}_{h}" for k in A.QUESTIONS]]], on=["ticker", "d"], how="left", validate="many_to_one").reset_index(drop=True)
+        w = pd.read_parquet(Path(out) / f"candidates_{name}.parquet")
+        w = w.assign(t=w["d"].map(days)).merge(s, on=["side", "ticker", "t"], how="left", validate="many_to_one")
+        w["agree"] = w["agree"].fillna(0)
+        w = w.merge(p[["ticker", "d", *[f"{k}_{h}" for k in A.QUESTIONS]]], on=["ticker", "d"], how="left", validate="many_to_one").reset_index(drop=True)
         for side, u in (("buy", 1), ("short", -1)):
             x = w[w["side"] == u].reset_index(drop=True)
             hurt, wait = ("fall", "dip") if u > 0 else ("rise", "pop")

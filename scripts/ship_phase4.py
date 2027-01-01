@@ -33,17 +33,19 @@ put(HOME / "intel/research.json", {"sizes": {str(k): v for k, v in A.SIZES.items
                                    "replay": [read(f.name) for f in sorted(out.glob("reconcile_*.json"))]})
 m = read("matrix.json")
 both = lambda c, k: None if not c["all"][k] else c["all"][k]
-cells = [{"rule": c["rule"], "axis": c["axis"], "value": c["value"], "n": c["n"], "label": c["label"], "found": c["found"], "held": c["held"], "net": both(c, "net") and both(c, "net")["mean"], "low": both(c, "net") and both(c, "net")["low"], "high": both(c, "net") and both(c, "net")["high"],
+cells = [{"rule": c["rule"], "axis": c["axis"], "value": c["value"], "n": c["n"], **{k: c[k] for k in ("label", "lead", "risk", "confidence", "found", "held")}, "net": both(c, "net") and both(c, "net")["mean"], "low": both(c, "net") and both(c, "net")["low"], "high": both(c, "net") and both(c, "net")["high"],
           "ex": both(c, "ex") and both(c, "ex")["mean"], **{f"{p}_{k}": c[p][k] and c[p][k]["mean"] for p in ("learn", "check") for k in ("net", "ex")}} for c in m["cells"]]
 put(HOME / "intel/matrix.json", {"axes": {a: {"title": t, "values": list(v)} for a, (t, v) in M.AXES.items()}, "labels": M.LABEL, "summary": m["summary"], "cells": cells, "high_from": m["high_from"],
                                  "hypotheses": [{k: (e(v) if k in ("learn", "check", "learn_net", "check_net") else {a: e(b) for a, b in v.items()} if k == "before_costs" else v) for k, v in h.items()} for h in m["hypotheses"]],
-                                 "rankers": {k: {n: {p: {a: (e(b) if a != "won" else b) for a, b in x[p].items()} for p in x} for n, x in v.items()} for k, v in m["rankers"].items()},
+                                 "rankers": {k: {n: {p: {a: (e(b) if a in ("gap", "net", "ex") else b) for a, b in x[p].items()} for p in x} for n, x in v.items()} for k, v in m["rankers"].items()},
                                  "pairs": [{k: (e(v) if k in ("learn", "check") else v) for k, v in r.items() if k != "same_side"} for r in m["pairs"] if r["kind"]]})
 a = read("book_accounts.json")
 c = pd.read_parquet(out / "book_curves.parquet")
 rivals = pd.read_parquet(out / "book_rivals.parquet").set_index("date")
 month = lambda s: s.groupby(s.index.str[:7]).last()
 show = sorted({a["chosen"], "Every day", "Every month, names kept", "Every week, names kept, liquid only"})
+hold = [r for r in a["runs"] if r["version"] == a["chosen"] and r["side"] == "both"]
+print("account under", [(r["run"], r["check"].get("a_year")) for r in hold if not r["run"].startswith("random")])
 curves = {f"{v}|{side}|{run}": month(c[(c["version"] == v) & (c["side"] == side) & (c["run"] == run)].set_index("date")["equity"]).round(0).to_dict() for v in show for side in ("both", "buys") for run in ("net", "gross")}
 curves |= {k: (200_000 * month((1 + rivals[k]).cumprod())).round(0).to_dict() for k in ("spy", "average")}
 put(HOME / "book/account.json", {**{k: a[k] for k in ("chosen", "equity", "first", "last", "cut")}, "runs": a["runs"], "curves": curves, "shown": show, "anatomy": read("book_anatomy.json")})

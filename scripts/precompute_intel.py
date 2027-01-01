@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from barstore import market_calendar, news_reason, news_store, plan as P              # noqa: E402
 from barstore.intel import answers as A, forward, lifecycle as W, matrix as X, setups as S, tonight as N          # noqa: E402
-from barstore.lab import doubts, engine as E                                          # noqa: E402
+from barstore.lab import doubts, execution as EX                                          # noqa: E402
 from barstore.opportunity import features as F, store as DB                           # noqa: E402
 from precompute_journal import RECENT, clean, evening, read                           # noqa: E402
 
@@ -110,9 +110,11 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
             if t.startswith("stock:"):
                 by.setdefault(t[6:], []).append(i)
     past = {(r["category"], r["kind"], "buy" if r["side"] > 0 else "short"): r for r in res["setups"]}
-    cost, rows = dict(zip(day.index, day["cost"])), []
+    cost, rows = dict(zip(day.index, EX.one_way(day["dollars"], day["vol_21"]))), []
+    rate, rate_hard = (dict(zip(day.index, f(day["si"], day["dollars"]))) for f in (EX.borrow_rate, EX.borrow_hard))
+    had_ = {t: EX.WORDS[k] for t, k in zip(day.index, EX.availability(day["si"], day["dollars"]))}
     prices = {t: float(x) for t, x in zip(D.cols, D.raw.iloc[-1])}
-    plans = [N.plan(1 if r.side == "buy" else -1, r.kind, r.category, prices[r.ticker], prices[r.ticker] * r.level / r.close, r.swing, cost[r.ticker], (past.get((r.category, r.kind, r.side), {}).get("exits") or {}).get(S.MAIN.get(r.kind, "stop")))
+    plans = [N.plan(1 if r.side == "buy" else -1, r.kind, r.category, prices[r.ticker], prices[r.ticker] * r.level / r.close, r.swing, cost[r.ticker], (past.get((r.category, r.kind, r.side), {}).get("exits") or {}).get(S.MAIN.get(r.kind, "stop")), rate[r.ticker])
              for r in q.itertuples()]
     # six separate answers for every stock, as places of the day; for the shown ones also what followed in the past
     now_ = day.assign(**{f"{k}_up_size": waves[k][1]["size"][-1, [D.pos[t] for t in day.index]] for k in W.CATEGORIES})
@@ -125,7 +127,8 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
     like = A.similar(now_, sorted(set(q.loc[q["shown"], "ticker"])), pd.read_parquet(past_cases)) if os.path.exists(past_cases) else {}
     fact = [c for c in A.USED if c in day.columns]
     q["trigger"], q["valid"], q["hold"] = [p["trigger"] for p in plans], [p["valid"] for p in plans], [p["hold"] for p in plans]
-    q["use_stop"], q["borrow"], q["cost"], q["persona"] = [S.MAIN.get(k) != "time" for k in q["kind"]], E.BORROW, q["ticker"].map(cost).astype(float), q["category"].map(S.PERSONA)
+    q["use_stop"], q["borrow"], q["cost"], q["persona"] = [S.MAIN.get(k) != "time" for k in q["kind"]], q["ticker"].map(rate).astype(float), q["ticker"].map(cost).astype(float), q["category"].map(S.PERSONA)
+    q["borrow_hard"], q["available"] = q["ticker"].map(rate_hard).astype(float), np.where(q["side"].eq("short"), q["ticker"].map(had_), "")
     q["facts"] = [json.dumps({k: round(float(v), 6) for k, v in day.loc[t, fact].items() if pd.notna(v)}) for t in q["ticker"]]
     q["stop_x"], q["level_x"] = [p["stop"] / prices[t] for p, t in zip(plans, q["ticker"])], q["level"] / q["close"]
     for i, (r, p) in enumerate(zip(q.to_dict("records"), plans)):
@@ -139,7 +142,7 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
                 "money": X.money(rule, cells), "conditions": X.evidence(rule, state_now.loc[r["ticker"]], cells) if state_now is not None else [], "stage": N.stage(waves[r["category"]], 1 if r["wave"] > 0 else -1, D.pos[r["ticker"]])}
         yes, no = N.reasons(r, f, ind, r["agree"], r["differ"], gone)
         rows.append({k: r[k] for k in ("ticker", "category", "kind", "side", "grade", *S.SCORES, "rank", "place", "of", "signs", "agree", "differ")} | {"name": sec["name"].get(r["ticker"]), "industry": ind, "close": prices[r["ticker"]],
-                    "dollars": f["dollars"], "persona": S.PERSONA[r["category"]], "plan": p, "for": yes, "against": no, **more, "catalysts": catalysts(r["ticker"], sec["name"].get(r["ticker"]), f, list(D.I), upcoming, mine)})
+                    "dollars": f["dollars"], "persona": S.PERSONA[r["category"]], "plan": p | ({"borrow": rate[r["ticker"]], "borrow_hard": rate_hard[r["ticker"]], "available": had_[r["ticker"]]} if r["side"] == "short" else {}), "for": yes, "against": no, **more, "catalysts": catalysts(r["ticker"], sec["name"].get(r["ticker"]), f, list(D.I), upcoming, mine)})
     order = {"supported": 0, "open": 1}
     rows.sort(key=lambda r: (order[r["grade"]], bool(r["money"]) and r["money"]["label"] == "negative", -r["rank"]))
     form = N.forming(D, day, weights, waves)

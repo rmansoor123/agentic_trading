@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from barstore.intel import answers as A, market as K, setups as S
-from barstore.lab import engine as E, evidence as V
+from barstore.lab import evidence as V, execution as X
 from barstore.opportunity import store
 
 SPLIT, LEAST = "2021-01-01", 100
@@ -58,11 +58,20 @@ def sure(x, day, hold: int) -> dict | None:
     return None if b is None else {k: round(float(b[k]), 5) for k in ("mean", "low", "high", "p")}
 
 
+def reward(net, day, hold: int) -> dict | None:
+    """The result against its own spread: mean over spread of the monthly averages, a year, with long holds (which overlap) counted for less; and the worst month."""
+    m = pd.Series(np.asarray(net, float)).groupby(pd.Series(np.asarray(day, object)).str[:7]).mean()
+    if len(m) < 24 or not m.std() > 0:
+        return None
+    return {"sharpe": round(float(m.mean() / m.std() * (12 / max(1, hold / 21)) ** .5), 3), "worst_month": round(float(m.min()), 4)}
+
+
 def cell(z: pd.DataFrame, hold: int) -> dict:
-    out = {"n": len(z)}
-    for name, m in (("learn", z["d"] < SPLIT), ("check", z["d"] >= SPLIT), ("all", z["d"] > "")):
+    """net, ex, risk for the learning years, the check years and all. A trade that began in the learning years and ended after them belongs to neither: its result was not known then."""
+    out, over = {"n": len(z)}, z["end"] < SPLIT if "end" in z else True
+    for name, m in (("learn", (z["d"] < SPLIT) & over), ("check", z["d"] >= SPLIT), ("all", z["d"] > "")):
         q = z[m]
-        out[name] = {"n": len(q), "net": sure(q["net"], q["d"], hold), "ex": sure(q["ex"], q["d"], hold)} if len(q) >= LEAST / 2 else {"n": len(q), "net": None, "ex": None}
+        out[name] = {"n": len(q), "net": sure(q["net"], q["d"], hold), "ex": sure(q["ex"], q["d"], hold), "risk": reward(q["net"], q["d"], hold)} if len(q) >= LEAST / 2 else {"n": len(q), "net": None, "ex": None, "risk": None}
     return out
 
 
@@ -72,13 +81,32 @@ def found(c: dict) -> bool:
     return bool(a["net"] and a["net"]["mean"] > 0 and a["ex"]["p"] < .05)
 
 
-def label(c: dict) -> str:
-    """What may be said about the money a cell made. Positive needs both periods; `held` is set after the correction."""
-    if c["n"] < LEAST or not c["all"]["net"] or not c["learn"]["net"] or not c["check"]["net"]:
-        return "few"
-    if c["all"]["net"]["high"] < 0:
-        return "negative"
-    return "positive" if c.get("held") and c["learn"]["net"]["low"] > 0 and c["check"]["net"]["low"] > 0 else "inconclusive"
+GOOD = 0.5                                                             # a result against its own spread worth speaking of
+
+
+def grade(cells: list[dict]) -> None:
+    """Four separate answers for every member of one family of tries (all conditional cells, or all whole strategies), never mixed:
+      money       positive  the learning years say so (chance under 5%), the check years say so again after Holm for the number found, and both ranges lie above zero; negative  the whole range of all years lies under zero
+      lead        the same for the result against the average stock: ahead, behind
+      risk        good  at least GOOD of its own spread in both periods; poor  under zero in both
+      confidence  held, found only, or none, with the corrected chance; the better of money and lead"""
+    for k, good, bad in (("net", "positive", "negative"), ("ex", "ahead", "behind")):
+        full = lambda c: all(c[p][k] for p in ("learn", "check", "all")) and c["n"] >= LEAST
+        f = [c for c in cells if full(c) and c["learn"][k]["mean"] > 0 and c["learn"][k]["p"] < .05]
+        p = V.holm([c["check"][k]["p"] for c in f]) if f else []
+        name = {"net": "money", "ex": "lead"}[k]
+        for c in cells:
+            c[name] = "few" if not full(c) else bad if c["all"][k]["high"] < 0 else "inconclusive"
+            c[name + "_found"], c[name + "_chance"] = False, None
+        for c, q in zip(f, p):
+            c[name + "_found"], c[name + "_chance"] = True, round(float(q), 4)
+            if q < .05 and c["learn"][k]["low"] > 0 and c["check"][k]["low"] > 0:
+                c[name] = good
+    for c in cells:
+        a, b = (c[p].get("risk") for p in ("learn", "check"))
+        c["risk"] = "few" if not (a and b) or c["n"] < LEAST else "good" if min(a["sharpe"], b["sharpe"]) >= GOOD else "poor" if max(a["sharpe"], b["sharpe"]) < 0 else "inconclusive"
+        c["confidence"] = "held" if c["money"] == "positive" or c["lead"] == "ahead" else "found only" if c["money_found"] or c["lead_found"] else "none"
+        c["label"] = c["money"]                                        # the label on the page is about money and nothing else
 
 
 def matrix(z: pd.DataFrame, c: pd.DataFrame) -> list[dict]:
@@ -93,23 +121,27 @@ def matrix(z: pd.DataFrame, c: pd.DataFrame) -> list[dict]:
 
 
 def confirm(cells: list[dict]) -> dict:
-    """Marks the cells that were found and then held up in the check years after Holm for the number found."""
-    f = [x for x in cells if x["axis"] != "all" and found(x)]
-    p = V.holm([x["check"]["ex"]["p"] if x["check"]["ex"] else 1.0 for x in f]) if f else []
-    for x in cells:
-        x["found"], x["held"] = False, False
-    for x, q in zip(f, p):
-        x["found"], x["chance"] = True, round(float(q), 4)
-        x["held"] = bool(x["check"]["net"] and x["check"]["net"]["mean"] > 0 and x["check"]["ex"]["mean"] > 0 and q < .05)
-    for x in cells:
-        x["label"] = label(x)
-    return {"found": len(f), "held": sum(x["held"] for x in f), "ahead_again": sum(bool(x["check"]["ex"] and x["check"]["ex"]["mean"] > 0) for x in f), "labels": {k: sum(x["label"] == k and x["axis"] != "all" for x in cells) for k in LABEL}}
+    """Marks the cells that were found (money and lead together) and then held up in the check years after Holm for the number found, and grades both families: conditional cells, and whole strategies."""
+    out = {}
+    for family, mine in (("cells", [x for x in cells if x["axis"] != "all"]), ("whole", [x for x in cells if x["axis"] == "all"])):
+        f = [x for x in mine if found(x)]
+        p = V.holm([x["check"]["ex"]["p"] if x["check"]["ex"] else 1.0 for x in f]) if f else []
+        for x in mine:
+            x["found"], x["held"] = False, False
+        for x, q in zip(f, p):
+            x["found"], x["chance"] = True, round(float(q), 4)
+            x["held"] = bool(x["check"]["net"] and x["check"]["net"]["mean"] > 0 and x["check"]["ex"]["mean"] > 0 and q < .05)
+        grade(mine)
+        count = lambda k, names: {n: sum(x[k] == n for x in mine) for n in names}
+        out[family] = {"n": len(mine), "found": len(f), "held": sum(x["held"] for x in f), "ahead_again": sum(bool(x["check"]["ex"] and x["check"]["ex"]["mean"] > 0) for x in f), "labels": count("money", LABEL), "lead": count("lead", ("ahead", "behind", "inconclusive", "few")),
+                       "risk": count("risk", ("good", "poor", "inconclusive", "few")), "confidence": count("confidence", ("held", "found only", "none"))}
+    return {**{k: v for k, v in out["cells"].items() if k != "n"}, "whole": out["whole"]}
 
 
 def by_luck(z: pd.DataFrame, seed: int) -> int:
     """How many cells of these rules are found when the conditions are dealt out again at random within each rule and month."""
     r, n = np.random.default_rng(seed), 0
-    z = z[z["d"] < SPLIT]
+    z = z[(z["d"] < SPLIT) & (z["end"] < SPLIT if "end" in z else True)]
     for (_, hold), g in z.groupby(["rule", "hold"]):
         g = g.sort_values("d").reset_index(drop=True)
         month = g["d"].str[:7].to_numpy()
@@ -182,17 +214,24 @@ def hypotheses(z: pd.DataFrame, high: pd.Series) -> list[dict]:
     return out
 
 
+CROWD = 10                                                            # fewer setups than this in an evening cannot be ranked into fifths
+
+
 def rankers(z: pd.DataFrame, names: list[str], hold: int, parts: list[str]) -> dict:
-    """The best fifth of a month by each ranker against the rest of that month (ex), what the best fifth made (net), and the average of all parts with and without each. Higher is better in every column."""
-    month, out = z["d"].str[:7], {}
-    place = z[names].groupby([z["category"], month]).rank(pct=True)
+    """What an order would have done on the evening itself. z: everybody of one category and side with a setup, one row each: d, state, net, ex (NaN without a trade). Places are given among the setups of that evening, filled later or not,
+    because nobody knew then. The best fifth against the others of the same evening; `filled`: how many of the picks became a trade; `unresolved`: picks whose result cannot be known."""
+    z = z[z.groupby("d")["d"].transform("size") >= CROWD].reset_index(drop=True)
+    day, traded, out = z["d"], z["state"].eq("traded"), {}
+    place = z[names].groupby(day).rank(pct=True)
     cols = {n: place[n] for n in names} | {"all": place[parts].mean(axis=1, skipna=False)} | {f"all without {n}": place[[p for p in parts if p != n]].mean(axis=1, skipna=False) for n in parts}
+    ex, net = z["ex"].where(traded), z["net"].where(traded)
     for n, s in cols.items():
-        r = s.groupby([z["category"], month]).rank(pct=True)
+        r = s.groupby(day).rank(pct=True)
         top = (r > .8) & s.notna()
-        rest = z["ex"].where(~top & s.notna()).groupby([z["category"], month]).transform("mean")
-        gap = (z["ex"] - rest)[top]
-        out[n] = {p: {"gap": sure(gap[w[top]], z["d"][top & w], hold), "net": sure(z["net"][top & w], z["d"][top & w], hold), "ex": sure(z["ex"][top & w], z["d"][top & w], hold), "won": round(float((z["net"][top & w] > 0).mean()), 4)} for p, w in (("learn", z["d"] < SPLIT), ("check", z["d"] >= SPLIT))}
+        rest = ex.where(~top & s.notna()).groupby(day).transform("mean")
+        gap, m = ex - rest, top & traded
+        out[n] = {p: {"gap": sure(gap[m & w].dropna(), day[m & w][gap[m & w].notna()], hold), "net": sure(net[m & w], day[m & w], hold), "ex": sure(ex[m & w], day[m & w], hold), "won": round(float((net[m & w] > 0).mean()), 4), "picks": int((top & w).sum()),
+                      "filled": round(float(traded[top & w].mean()), 4), "unresolved": int(z["state"][top & w].eq("unresolved").sum())} for p, w in (("learn", day < SPLIT), ("check", day >= SPLIT))}
     return out
 
 
@@ -245,17 +284,25 @@ def places(root: str, out: str, y: int, book: dict, holds=(5, 21, 63, 126)) -> p
     return r
 
 
-def trades(events: list[str], phase3: str, facts: pd.DataFrame, agree: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Every finished trade of rules and setups on one scale: rule, hold, side, ticker, d, net, ex, cost, and its conditions."""
-    a = pd.concat([pd.read_parquet(f, columns=["n", "side", "ticker", "d", "hold", "r", "ex", "cost", "counted"]) for f in events], ignore_index=True)
-    a = a[a["counted"].astype(bool)].assign(rule=lambda x: x["n"].astype(str) + " " + x["side"], net=lambda x: x["r"], side=lambda x: np.where(x["side"] == "buy", 1, -1))
-    parts = [a[["rule", "hold", "side", "ticker", "d", "net", "ex", "cost"]]]
+def trades(events: list[str], phase3: str, facts: pd.DataFrame, hard: bool = False) -> pd.DataFrame:
+    """Every finished trade of rules and setups on one scale and with the costs of lab/execution.py: rule, hold, side, ticker, d, end, net, ex, cost, and its conditions. hard: borrowing at the hard case."""
+    a = pd.concat([pd.read_parquet(f, columns=["n", "side", "ticker", "d", "exit", "days", "hold", "r", "ex", "cost", "counted"]) for f in events], ignore_index=True)
+    a = a[a["counted"].astype(bool)].assign(rule=lambda x: x["n"].astype(str) + " " + x["side"], net=lambda x: x["r"], side=lambda x: np.where(x["side"] == "buy", 1, -1), end=lambda x: x["exit"])
+    parts = [a[["rule", "hold", "side", "ticker", "d", "end", "days", "net", "ex", "cost"]]]
     for name, h in S.HOLD.items():
-        b = pd.read_parquet(f"{phase3}/trades_{name}.parquet", columns=["category", "kind", "side", "exit", "ticker", "d", "net", "ex", "cost", *S.SCORES, "rank"])
+        b = pd.read_parquet(f"{phase3}/trades_{name}.parquet", columns=["category", "kind", "side", "exit", "ticker", "d", "exit_day", "days", "net", "ex", "cost", *S.SCORES, "rank"])
         b = b[b["exit"] == b["kind"].map(S.MAIN).fillna("stop")]
-        parts.append(b.assign(hold=h, rule=name + " " + b["kind"] + np.where(b["side"] > 0, " buy", " short")).drop(columns="exit"))
+        parts.append(b.assign(hold=h, end=b["exit_day"], rule=name + " " + b["kind"] + np.where(b["side"] > 0, " buy", " short")).drop(columns=["exit", "exit_day"]))
     z = pd.concat(parts, ignore_index=True)
-    return z.merge(facts.rename(columns={"date": "d"}), on=["ticker", "d"], how="inner", validate="many_to_one")
+    return recost(z.merge(facts.rename(columns={"date": "d"}), on=["ticker", "d"], how="inner", validate="many_to_one"), hard)
+
+
+def recost(z: pd.DataFrame, hard: bool = False) -> pd.DataFrame:
+    """Replaces the costs a trade was first given by those of lab/execution.py: needs f_dollars, f_vol_21, f_si, days, side. What the prices did stays as it was."""
+    borrow = (X.borrow_hard if hard else X.borrow_rate)(z["f_si"], z["f_dollars"]) * z["days"].to_numpy(float) / X.YEAR
+    cost = 2 * X.one_way(z["f_dollars"], z["f_vol_21"]) + np.where(z["side"] < 0, borrow, 0.0)
+    more = cost - z["cost"].to_numpy(float)
+    return z.assign(net=z["net"] - more, ex=z["ex"] - more, cost=cost)
 
 
 def tonight(day: pd.DataFrame, sectors: dict[str, str], market: str) -> pd.DataFrame:
@@ -273,14 +320,14 @@ def evidence(rule: str, now: pd.Series, cells: dict) -> list[dict]:
     for a, (title, _) in AXES.items():
         c = cells.get((rule, a, now[a]))
         if c:
-            out.append({"axis": title, "value": now[a], "label": c["label"], "n": c["n"], "net": c["net"], "low": c["low"], "high": c["high"]})
+            out.append({"axis": title, "value": now[a], "label": c["label"], "lead": c.get("lead"), "n": c["n"], "net": c["net"], "low": c["low"], "high": c["high"]})
     return out
 
 
 def money(rule: str, cells: dict) -> dict | None:
     """Did this setup make money after costs, whatever the average stock did?"""
     c = cells.get((rule, "all", "all"))
-    return c and {k: c[k] for k in ("label", "net", "low", "high", "n")}
+    return c and {k: c[k] for k in ("label", "lead", "risk", "confidence", "net", "ex", "low", "high", "n") if k in c}
 
 
 SIMPLE = {"momentum": "Six-month return", "calm": "Calm swings", "reversal": "Five-day reversal", "liquid": "Dollars traded"}

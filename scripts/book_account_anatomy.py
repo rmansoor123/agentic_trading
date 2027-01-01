@@ -27,7 +27,7 @@ for v in A.VERSIONS:
     paid = np.zeros(C.shape)
     np.add.at(paid, (L["s"].to_numpy(), L["j"].to_numpy()), (L["q"] * L["p"] + L["fee"]).to_numpy())
     u = q.cumsum(0)
-    gone = M.last[None, :] < np.arange(len(C))[:, None] - 0                          # settled at the last price: no further gain
+    gone = M.settle[None, :] <= np.arange(len(C))[:, None]                            # settled at the last price: no further gain
     gain = np.diff(u * C, axis=0, prepend=0) - paid
     gain = np.where(gone & (q == 0), 0, gain) / d["equity"].shift(1, fill_value=200_000).to_numpy()[:, None]      # as a share of the equity of the evening before
     side = np.sign(np.where(np.vstack([np.zeros((1, C.shape[1])), u[:-1]]) != 0, np.vstack([np.zeros((1, C.shape[1])), u[:-1]]), u))
@@ -52,8 +52,7 @@ spy, stress = pd.Series(M.close[:, -1], M.days).pct_change().fillna(0.0), []
 for v in A.VERSIONS:
     if v.name in ("Every month, names kept", "A 21st a day"):
         for rate in (.03, .10, .25, .50):                                          # what if thinly traded stocks cost this much a year to borrow
-            A.BORROW_SMALL = rate
-            d = A.run(M, v)
+            d = A.run(M, v, thin=rate)
             stress.append({"version": v.name, "thin_borrow": rate} | {k: A.measure(d[(d.index >= a) & (d.index <= b)], spy) for k, a, b in (("learn", "2014", "2021-12-31"), ("check", "2022", "2099"))})
             print(v.name, rate, {k: (stress[-1][k].get("a_year"), stress[-1][k].get("low"), stress[-1][k].get("high")) for k in ("learn", "check")})
 res["borrow"] = stress

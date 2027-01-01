@@ -37,7 +37,7 @@ if what == "targets":
         t, j = days.get_indexer(k["date"]), cols.get_indexer(k["ticker"])
         if (t < 0).any() or (j < 0).any():
             raise SystemExit("the database holds stocks or days that the test data does not")
-        x = pd.DataFrame(A.follow(w, own, sd, t, j))
+        x = pd.DataFrame(A.follow(w, own, sd, t, j, doubted=D.doubted, lost_at=A.unproven(D)))
         pd.concat([k[["sid", "date"]], x], axis=1).to_parquet(Path(out) / f"targets/{y}.parquet", index=False)
         say(y, len(k), {h: [round(float(x[f"{u}_{h}"].mean()), 4) for u in ("up", "dn")] for h in A.SIZES})
 elif what == "answers":

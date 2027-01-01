@@ -309,7 +309,7 @@ def steadiness(x: pd.Series, day: pd.Series, hold: float) -> tuple[float, float]
 def portfolio(z: pd.DataFrame, w: dict, side: int, slots: int = 20, start: int = 0) -> pd.DataFrame:
     """Daily value of an account that starts at 1 and holds at most `slots` trades, each 1/slots of its value when opened, best `rank` first when there are more signals than room.
     It never borrows: a purchase is cut to the cash there is, and shorts together are never opened beyond the account's own value. Sales at the open pay for purchases at that open; sales
-    later in the day do not. Each trade pays its own `cost` (both ways and borrowing), half when opened and half when closed. `short_of_cash`: purchases cut or skipped that day."""
+    later in the day do not. A stock that stopped trading ties up its money until GONE sessions after its last price: nobody knows on the last day that it is the last. Each trade pays its own `cost` (both ways and borrowing), half when opened and half when closed. `short_of_cash`: purchases cut or skipped that day."""
     C, O = pd.DataFrame(np.asarray(w["close"], float)).ffill().to_numpy(), np.asarray(w["open"], float) if "open" in w else None
     by_day = {d: g for d, g in z.groupby("enter")}
     cash, held, rows = 1.0, [], []
@@ -333,7 +333,7 @@ def portfolio(z: pd.DataFrame, w: dict, side: int, slots: int = 20, start: int =
                 cut += size < value / slots - 1e-12
                 if size <= 1e-9:
                     continue
-                stay.append({"j": x.j, "n": size / x.paid, "leave": x.leave if x.how != "open" else len(C), "got": x.got, "early": x.opened and x.leave > d, "fee": x.cost / 2 * size})
+                stay.append({"j": x.j, "n": size / x.paid, "leave": len(C) if x.how == "open" else x.leave + GONE if x.how == "stopped trading" else x.leave, "got": x.got, "early": x.opened and x.leave > d, "fee": x.cost / 2 * size})
                 cash -= side * size + x.cost / 2 * size
                 out_there += size
             opened_to = out_there / value

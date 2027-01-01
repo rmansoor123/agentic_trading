@@ -129,7 +129,7 @@ def waves_of(c: np.ndarray, own: np.ndarray, sd: np.ndarray, h: int) -> list[tup
     far = pd.Series(own[::-1]).rolling(h, min_periods=1).max().to_numpy()[::-1]
     top, far = np.r_[top[1:], np.nan], np.r_[far[1:], np.nan]
     with np.errstate(all="ignore"):
-        big = (top / c - 1 >= A.SIZES[h]) & (far - own >= A.OWN * sd * h ** .5)
+        big = (top / c - 1 >= A.SIZES[h] - A.EDGE) & (far - own >= A.OWN * sd * h ** .5 - A.EDGE)
     for k in np.flatnonzero(big):
         if k < t:
             continue
@@ -149,6 +149,7 @@ def detection(src: str, h: int, say=print) -> list[dict]:
     x = W.category(name, D.c, D.v, b)
     ok = F.eligible(D).to_numpy(bool) & D.o.notna().to_numpy() & (np.array(D.I) >= "2014-01-01")[:, None]
     C, O, H, L, own, sd = (v.to_numpy("float32") for v in (D.c, D.o, D.h, D.l, b["own"], b["sd"]))
+    doubted, lost_at = (D.doubted if D.doubted is not None else np.zeros((D.T + 1, D.N), "int32")), A.unproven(D)
     x = {k: {"stage": v["stage"]} for k, v in x.items()}                                          # the rest of the tables is not needed and large
     T_, N_, I_ = D.T, D.N, D.I
     high_of = {1: D.c.rolling(20).max().to_numpy("float32"), -1: D.c.rolling(20).min().to_numpy("float32")}
@@ -160,7 +161,11 @@ def detection(src: str, h: int, say=print) -> list[dict]:
         c, o = C ** s, own * s
         found = [(j, a, p) for j in range(D.N) if ok[:, j].any() for a, p in waves_of(c[:, j], o[:, j], sd[:, j], h) if ok[a, j]]
         found = pd.DataFrame(found, columns=["j", "a", "p"])
-        whole = found["a"] < D.T - h
+        a_, j_ = found["a"].to_numpy(), found["j"].to_numpy()
+        fit = a_ < D.T - h
+        sound = doubted[np.minimum(a_ + h + 1, D.T), j_] == doubted[a_ + 1, j_]                      # a wave across a doubtful price may be none
+        sound &= np.minimum(a_ + h, D.T - 1) <= lost_at[j_]
+        whole, unknown = fit & sound, int((fit & ~sound).sum())
         found = found[whole].reset_index(drop=True)
         t, j = np.nonzero(ok)
         fine = t < D.T - h - 1
@@ -168,7 +173,7 @@ def detection(src: str, h: int, say=print) -> list[dict]:
         near = {k: np.full(C.shape, np.nan, "float32") for k in ("hit", "wrong")}
         step = 400_000
         for i in range(0, len(t), step):
-            f = A.follow({"open": O, "high": H, "low": L}, own, sd, t[i:i + step], j[i:i + step], horizons=(h,))
+            f = A.follow({"open": O, "high": H, "low": L}, own, sd, t[i:i + step], j[i:i + step], horizons=(h,), doubted=doubted, lost_at=lost_at)
             near["hit"][t[i:i + step], j[i:i + step]], near["wrong"][t[i:i + step], j[i:i + step]] = (f[f"up_{h}"], f[f"dn_{h}"]) if s > 0 else (f[f"dn_{h}"], f[f"up_{h}"])
         high = high_of[s]
         new = (C == high) & np.isfinite(high)
@@ -198,7 +203,7 @@ def detection(src: str, h: int, say=print) -> list[dict]:
                 hit, wrong = near["hit"][bt[u], bj[u]], near["wrong"][bt[u], bj[u]]
                 f = lambda v, n=4: None if not len(v) or not np.isfinite(np.nanmedian(v)) else round(float(np.nanmedian(v)), n)
                 out.append({"h": h, "side": s, "stage": stage, "period": period, "waves": int(w_all.sum()), "found": round(float(seen[w_all].mean()), 4), "after": f((d - a)[m], 1), "late_share": f(((d - a) / (p - a))[m]), "left": f(share[m]), "worst": f(hurt[m]),
-                            "signals": int(np.isfinite(hit).sum()), "right": round(float(np.nanmean(hit)), 4), "wrong_way": round(float(np.nanmean(wrong)), 4), "any_day": round(float(np.nanmean(day[bt[u]])), 4), "size": f(full[m])})
+                            "signals": int(np.isfinite(hit).sum()), "right": round(float(np.nanmean(hit)), 4), "wrong_way": round(float(np.nanmean(wrong)), 4), "any_day": round(float(np.nanmean(day[bt[u]])), 4), "size": f(full[m]), "unknown_waves": unknown, "unknown_signals": int((~np.isfinite(hit)).sum())})
         say(h, s, len(found), "waves")
     return out
 
