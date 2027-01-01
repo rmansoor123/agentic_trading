@@ -16,6 +16,7 @@ import pandas as pd
 
 from barstore.intel import setups as S
 from barstore.lab import engine as E, evidence as V
+from barstore.lab.endings import RESOLVED as ENDED, symbol as ending_symbol
 from barstore.opportunity import features as F
 from barstore.opportunity.journal import opens_at
 
@@ -152,6 +153,23 @@ def results(book: pd.DataFrame, D, plans: pd.DataFrame | None = None) -> pd.Data
             else:
                 say([i], "unfilled", "the price did not reach the entry" if came else "no open on the day")
     return out.reindex(columns=cols)
+
+
+def trust(D, doubtful: pd.DataFrame, endings: pd.DataFrame | None = None) -> None:
+    """Tells results() which price records prove nothing, for the living data: D.doubted from lab/doubts.py find, and D.lost: a record that stops proves an ending only when the weekly test data, which asks FINRA, says so
+    for the same symbol and the same days."""
+    n = np.zeros((D.T + 1, D.N), "int32")
+    z = doubtful[doubtful["doubt"].astype(bool) & doubtful["ticker"].isin(D.pos)]
+    t = z["date"].map({d: i for i, d in enumerate(D.I)})
+    at = t[t.notna()].astype(int)
+    np.add.at(n, (at.to_numpy() + 1, z["ticker"][at.index].map(D.pos).to_numpy(int)), 1)
+    lost = np.ones(D.N, bool)
+    if endings is not None and len(endings):
+        e = endings[endings["kind"].isin(ENDED)]
+        ended = dict(zip(ending_symbol(e["ticker"]), e["last"].astype(str).str[:10]))
+        last = {c: str(D.I[i]) for c, i in zip(D.cols, D.T - 1 - np.argmax(D.o.notna().to_numpy()[::-1], 0))}
+        lost = np.array([not (c in ended and abs((pd.Timestamp(ended[c]) - pd.Timestamp(last[c])).days) <= 7) for c in D.cols])
+    D.__dict__["doubted"], D.__dict__["lost"] = np.cumsum(n, 0), lost
 
 
 def _say(out: pd.DataFrame, i, status: str, reason: str) -> None:

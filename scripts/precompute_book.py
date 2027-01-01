@@ -118,6 +118,10 @@ def run(data_dir: str, progress=print) -> dict:
     names = today.loc[(today["universe"] == L.DEFAULT[0]) & (today["variant"] == L.DEFAULT[1]) & (today["side"] != "hedge"), "ticker"]
     if len(names):                                   # the signals behind each pick, for the Trading system page
         _write_parquet(L.explain(panel, cands[L.DEFAULT[0]], names).assign(as_of=as_of), os.path.join(book_dir, "parts.parquet"))
+    spath = os.path.join(book_dir, "scores_live.parquet")
+    kept = L.add_scores(pd.read_parquet(spath) if os.path.exists(spath) else None, L.all_scores(panel, cands[L.DEFAULT[0]], as_of, pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds")))
+    if len(kept):
+        _write_parquet(kept, spath)
     jpath = os.path.join(book_dir, "journal.parquet")
     journal = pd.read_parquet(jpath) if os.path.exists(jpath) else None
     journal = L.append_journal(journal, today)

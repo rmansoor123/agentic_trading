@@ -78,6 +78,21 @@ def build_books(today: pd.DataFrame, cands: dict[str, list[Candidate]], as_of: s
     return out
 
 
+def all_scores(panel: pd.DataFrame, cands: list[Candidate], as_of: str, now: str) -> pd.DataFrame:
+    """Tonight's score of every stock in the default book, for the forward account (book/account.py)."""
+    frame = panel.reset_index(drop=True)
+    return frame[["ticker", "sector", "beta"]].assign(date=as_of, score=composite(frame, [*cands, IND])["score"].to_numpy(), recorded_at=now)[["date", "ticker", "sector", "beta", "score", "recorded_at"]]
+
+
+def add_scores(old: pd.DataFrame | None, new: pd.DataFrame) -> pd.DataFrame:
+    """Evenings are added once and only before the open they trade at; what is there stays."""
+    from barstore.opportunity.journal import opens_at
+    day = new["date"].iloc[0]
+    if new["recorded_at"].iloc[0] >= opens_at(day) or (old is not None and (old["date"] == day).any()):
+        return old if old is not None else new.iloc[:0]
+    return new if old is None else pd.concat([old, new], ignore_index=True)
+
+
 def append_journal(journal: pd.DataFrame | None, new: pd.DataFrame) -> pd.DataFrame:
     """Add today's book. Past days are never rewritten; re-running the latest day (the
     6 AM safety net) replaces that day only. A day older than the journal's latest is

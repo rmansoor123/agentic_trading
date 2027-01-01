@@ -290,3 +290,25 @@ def test_no_candidates_and_missing_scores():
     z["rank"] = S.rank(z)
     z = N.choose(z, {}, set())
     assert np.isnan(z.loc[0, "rank"]) and z.loc[0, "why"] == "Its risk score is missing" and z["shown"].sum() == 5
+
+
+def test_an_ending_counts_only_when_the_test_data_proves_it_and_doubts_are_counted():
+    from types import SimpleNamespace
+    from barstore.intel import forward
+    days = [f"2027-01-{d:02d}" for d in range(4, 9)]
+    o = pd.DataFrame(1.0, days, ["GONE", "LIVE", "SWAP"])
+    o.loc[days[2]:, ["GONE", "SWAP"]] = np.nan
+    D = SimpleNamespace(o=o, I=np.array(days), T=5, N=3, cols=list(o), pos={"GONE": 0, "LIVE": 1, "SWAP": 2})
+    z = pd.DataFrame({"ticker": ["LIVE", "LIVE", "OTHER"], "date": [days[1], days[3], days[0]], "kind": "gap", "doubt": [True, False, True]})
+    forward.trust(D, z, pd.DataFrame({"ticker": ["GONE~", "SWAP~"], "last": [days[1], "2020-01-02"], "kind": "delisted"}))
+    assert D.lost.tolist() == [False, True, True]                       # proven; still trading, so never asked; the same symbol of another time proves nothing
+    assert D.doubted[:, 1].tolist() == [0, 0, 1, 1, 1, 1] and D.doubted[:, 0].sum() == 0
+
+
+def test_scores_are_kept_once_and_only_before_the_open():
+    from barstore.book import live
+    new = lambda d, at: pd.DataFrame({"date": [d], "ticker": ["A"], "sector": ["S"], "beta": [1.0], "score": [.5], "recorded_at": [at]})
+    a = live.add_scores(None, new("2026-12-31", "2027-01-01T01:00:00+00:00"))
+    assert len(a) == 1 and len(live.add_scores(a, new("2026-12-31", "2027-01-01T02:00:00+00:00"))) == 1
+    assert len(live.add_scores(a, new("2027-01-04", "2027-01-05T20:00:00+00:00"))) == 1
+    assert len(live.add_scores(a, new("2027-01-04", "2027-01-05T02:00:00+00:00"))) == 2

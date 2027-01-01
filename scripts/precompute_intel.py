@@ -1,6 +1,9 @@
 """Phase 3, every evening after the lead journal. No API calls.
   data/opportunity/intel.json                the page: market, sectors, industries, stocks in formation, ranked opportunities with plan and evidence, the record so far
   data/opportunity/opportunities.parquet     the forward journal: every stock with a setup, shown or not and why; rows are only added
+  data/opportunity/plans.parquet             the trade each would be, frozen that evening
+  data/opportunity/evenings.jsonl            one line an evening, also without setups: what was looked at and the fingerprints of code, rules and prices
+  data/opportunity/outcomes.parquet          the first known result of each finished trade
 
     BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_intel.py
 """
@@ -13,6 +16,7 @@ import re
 import sys
 import time
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -21,7 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from barstore import market_calendar, news_reason, news_store, plan as P              # noqa: E402
-from barstore.intel import forward, lifecycle as W, setups as S, tonight as N          # noqa: E402
+from barstore.intel import answers as A, forward, lifecycle as W, setups as S, tonight as N          # noqa: E402
 from barstore.lab import doubts, engine as E                                          # noqa: E402
 from barstore.opportunity import features as F, store as DB                           # noqa: E402
 from precompute_journal import RECENT, clean, evening, read                           # noqa: E402
@@ -110,6 +114,10 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
     prices = {t: float(x) for t, x in zip(D.cols, D.raw.iloc[-1])}
     plans = [N.plan(1 if r.side == "buy" else -1, r.kind, r.category, prices[r.ticker], prices[r.ticker] * r.level / r.close, r.swing, cost[r.ticker], (past.get((r.category, r.kind, r.side), {}).get("exits") or {}).get(S.MAIN.get(r.kind, "stop")))
              for r in q.itertuples()]
+    fact = [c for c in A.USED if c in day.columns]
+    q["trigger"], q["valid"], q["hold"] = [p["trigger"] for p in plans], [p["valid"] for p in plans], [p["hold"] for p in plans]
+    q["use_stop"], q["borrow"], q["cost"], q["persona"] = [S.MAIN.get(k) != "time" for k in q["kind"]], E.BORROW, q["ticker"].map(cost).astype(float), q["category"].map(S.PERSONA)
+    q["facts"] = [json.dumps({k: round(float(v), 6) for k, v in day.loc[t, fact].items() if pd.notna(v)}) for t in q["ticker"]]
     q["stop_x"], q["level_x"] = [p["stop"] / prices[t] for p, t in zip(plans, q["ticker"])], q["level"] / q["close"]
     for r, p in zip(q.to_dict("records"), plans):
         if not r["shown"]:
@@ -131,11 +139,23 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
     late = not in_time(as_of, now, P.sessions_after(as_of, 1))
     first = sec["first_date"].astype(str).to_dict()
     new = q.assign(as_of=as_of, sid=[DB.sid(t, first[t]) for t in q["ticker"]], industry=q["ticker"].map(sec["industry"]), market=mk["state"], agree=q["agree"].map(len), differ=q["differ"].map(len))
-    book = forward.write(old, new.iloc[:0] if late else new, now.isoformat(timespec="seconds"))
-    if len(book):
-        book.to_parquet(book_path + ".tmp", index=False)
-        os.replace(book_path + ".tmp", book_path)
-    done = forward.results(book, D)
+    stamp, paths = now.isoformat(timespec="seconds"), {k: os.path.join(root, f"{k}.parquet") for k in ("plans", "outcomes")}
+    had = {k: read(p) if os.path.exists(p) else None for k, p in paths.items()}
+    book = forward.write(old, new.iloc[:0] if late else new, stamp)
+    again = old is not None and as_of in set(old["as_of"])                                       # an evening that is already written gets no plan afterwards
+    plan_book = forward.write(had["plans"], new.iloc[:0] if late or again else new, stamp, forward.PLAN)
+    lines = Path(root, "evenings.jsonl")
+    if not again:
+        forward.note(lines, {"as_of": as_of, "stocks": int(ok[-1].sum()), "setups": len(q), "shown": int(q["shown"].sum()), "buys": int((q["shown"] & q["side"].eq("buy")).sum()),
+                             "shorts": int((q["shown"] & q["side"].eq("short")).sum()),
+                             "left": {k: int(v) for k, v in q[~q["shown"]].groupby("why").size().items()}, "market": mk["state"], **forward.versions(D, Path(root, "daily", f"{as_of}.parquet"))}, stamp)
+    ends = os.path.join(data_dir, "testset", "endings.parquet")
+    forward.trust(D, z, pd.read_parquet(ends) if os.path.exists(ends) else None)
+    known_, done, changed = forward.settle(had["outcomes"], forward.results(book, D, plan_book), as_of)
+    for table, path in ((book, book_path), (plan_book, paths["plans"]), (known_, paths["outcomes"])):
+        if len(table):
+            table.to_parquet(path + ".tmp", index=False)
+            os.replace(path + ".tmp", path)
     names = {(r["n"], r["side"]): r["name"] for r in signals["rules"]}
     lap = {k: [{**r, "a_name": names.get(tuple(r["a"])), "b_name": names.get(tuple(r["b"]))} for r in v] for k, v in res["overlap"].items()}
     both = [{"ticker": t, "name": sec["name"].get(t), "buy": [x["name"] for x in v if x["side"] == "buy"], "short": [x["name"] for x in v if x["side"] == "short"]} for t, v in who.items()]
@@ -144,7 +164,8 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
     left = q[~q["shown"]].groupby("why").size().sort_values(ascending=False)
     out = clean({"as_of": as_of, "trade_date": P.sessions_after(as_of, 1), "updated": now.isoformat(timespec="seconds"), "market": mk, "sectors": sectors, "industries": industries, "forming": form, "rows": rows, "strategies": strategies,
                  "looked": len(q), "left": [{"why": k, "n": int(v)} for k, v in left.items()], "stages": {f"{k}_{u}": np.bincount(waves[k][s]["stage"][-1][ok[-1]], minlength=7).tolist() for k in W.CATEGORIES for u, s in (("up", 1), ("dn", -1))},
-                 "journal": forward.judge(done) | {"rows": len(book), "evenings": int(book["as_of"].nunique()) if len(book) else 0, "since": str(book["as_of"].min()) if len(book) else None}})
+                 "journal": forward.judge(done) | {"rows": len(book), "evenings": int(book["as_of"].nunique()) if len(book) else 0, "since": str(book["as_of"].min()) if len(book) else None, "frozen": int(done["frozen"].sum()) if len(done) else 0, "changed": changed,
+                                                     "whole": forward.whole(lines), "log": [{k: x.get(k) for k in ("as_of", "stocks", "setups", "shown", "buys", "shorts", "market", "recorded_at")} for x in forward.evenings(lines)[-30:]][::-1]}})
     with open(os.path.join(root, "intel.json.tmp"), "w") as f:
         json.dump(out, f, allow_nan=False, separators=(",", ":"))
     os.replace(os.path.join(root, "intel.json.tmp"), os.path.join(root, "intel.json"))

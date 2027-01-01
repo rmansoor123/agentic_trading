@@ -52,7 +52,7 @@ if __name__ == "__main__":
     jobs = [((v.name, "both" if v.both else "buys", "net"), v, {}) for v in [*both, *buys]] + [((v.name, "both" if v.both else "buys", "gross"), v, {"times": 0.0}) for v in [*both, *buys]]
     jobs += [((v.name, "both", k), v, o) for v in both for k, o in (("costs x2", {"times": 2.0}), ("costs x0.5", {"times": .5}), ("one day later", {"delay": 1}))]
     jobs += [((v.name, "both", f"random {n}"), v, {"seed": n}) for v in (both[0], both[5], both[7]) for n in range(1, 6)]
-    with mp.get_context("fork").Pool(8) as pool:
+    with mp.get_context("fork").Pool(5) as pool:
         done = []
         for x in pool.imap_unordered(job, jobs):
             done.append(x)

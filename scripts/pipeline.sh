@@ -65,6 +65,9 @@ fi
 # a failure never fails the pipeline.
 .venv/bin/python scripts/precompute_book.py       >> "$LOG" 2>&1 \
   || echo "WARNING: Daily Book build failed (probation tracker; next run retries)" >> "$LOG"
+# the same book as a paper account with costs, borrowing and order limits
+.venv/bin/python scripts/precompute_book_account.py >> "$LOG" 2>&1 \
+  || echo "WARNING: Daily Book account failed (page keeps the previous one)" >> "$LOG"
 # stocks already running (watchlist, not a signal) and headlines for them and the one list
 .venv/bin/python scripts/precompute_watchlist.py  >> "$LOG" 2>&1 \
   || echo "WARNING: running watchlist failed (page keeps the previous one)" >> "$LOG"
