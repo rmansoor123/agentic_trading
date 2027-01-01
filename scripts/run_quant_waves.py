@@ -51,8 +51,8 @@ if what == "rank":
     (Path(out) / f"wave_weights_{h}.json").write_text(json.dumps({"inputs": A.USED, "models": w}))
 else:
     src, root, targets, out, h = rest[0], rest[1], rest[2], rest[3], int(rest[4])
-    touch = [f"up_{Q.TARGET[h]}", f"dn_{Q.TARGET[h]}", f"up_{Q.AGAINST}", f"dn_{Q.AGAINST}"]
-    z = table(root, targets, h, ["d_20", "vol_21", "r_126", "hi_252", "lo_252", "own_63", "dollars", "si"], [*touch, f"ret_{h}", f"avg_{h}"], L.FIRST)
+    touch = [f"up_{Q.TARGET[h]}", f"dn_{Q.TARGET[h]}", f"up_{Q.AGAINST[h]}", f"dn_{Q.AGAINST[h]}"]
+    z = table(root, targets, h, ["d_20", "vol_21", "r_126", "hi_252", "lo_252", "own_63", "dollars", "si"], [*dict.fromkeys(touch), f"ret_{h}", f"avg_{h}"], L.FIRST)
     s = pd.read_parquet(Path(out) / f"wave_scores_{h}.parquet")
     if not (s["sid"].equals(z["sid"]) and s["date"].equals(z["date"])):
         raise SystemExit("tables are not in the same order")
@@ -66,7 +66,7 @@ else:
     D, sid = Y.Days(z["date"].to_numpy(str)), pd.factorize(z["sid"])[0]
     session = at
     every = np.ones(len(z), bool)
-    potential = (D.rank(s["move"].to_numpy(float), every) / np.bincount(D.code)[D.code] + .5)
+    potential = Q.place(s["move"].to_numpy(float), D.code)
     doubted, lost_at = (P.doubted if P.doubted is not None else np.zeros((P.T + 1, P.N), "int32")), A.unproven(P)
     own, sd, O, H_, L_ = b["own"].to_numpy("float32"), b["sd"].to_numpy("float32"), P.o.to_numpy("float32"), P.h.to_numpy("float32"), P.l.to_numpy("float32")
     res, chance = {"h": h, "sides": {}}, np.random.default_rng(h).random(len(z))

@@ -279,12 +279,12 @@ def test_outcomes_find_their_stock_in_any_order(tmp_path):
     a.to_parquet(tmp_path / "features/2024.parquet")
     save = lambda x: x.to_parquet(tmp_path / "outcomes/2024.parquet", index=False)
     save(b.sample(frac=1, random_state=3))
-    z = DB.read(tmp_path, features=["price"], outcomes=["ret_21"])
+    z = DB.read(tmp_path, features=["price"], outcomes=["ret_21"], raw=True)
     assert (z["ret_21"] == z["price"] / 100).all() and DB.one(tmp_path, "S7", "2024-01-02")["outcomes"]["ret_21"] == .07
     for wrong in (b.iloc[1:], pd.concat([b, b.iloc[:1]]), b.assign(sid=b["sid"].replace("S3.2020-01-02", "S3.2023-05-01"))):
         save(wrong)
         with pytest.raises(DB.Mismatch):
-            DB.read(tmp_path, features=["price"], outcomes=["ret_21"])
+            DB.read(tmp_path, features=["price"], outcomes=["ret_21"], raw=True)
     assert DB.sid("PARA_old9~", "1987-06-01") == "PARA.1987-06-01" and DB.sid("PARA", "2025-08-07T00") == "PARA.2025-08-07"
 
 

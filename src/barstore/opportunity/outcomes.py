@@ -17,6 +17,18 @@ STATES = {OK: "clean", PENDING: "not over yet", DOUBT: "crosses a doubtful price
           ENDED: "the company left the exchange before the end, last price used", NO_OPEN: "no open the next day: not tradable",
           LOST: "our prices stop and nothing proves that the company left: unresolved"}
 USABLE = (OK, HALT, ENDED)                             # the states an average may use
+FINAL = (*USABLE, NO_OPEN)                             # nothing that becomes known later changes these
+PER_HORIZON = ("ret", "mfe", "mae", "vol", "path", "above", "mkt", "avg", "sec", "ind")
+
+
+def believed(x, horizons, names=PER_HORIZON):
+    """x (a table or a dict of arrays) without the numbers of outcomes that cannot be trusted. The one place where that is decided: follow() gives a doubtful record a number, so that it can be looked at; no average may use it."""
+    for h in horizons:
+        bad = ~np.isin(np.asarray(x[f"state_{h}"]), USABLE)
+        for k in names:
+            if f"{k}_{h}" in x:
+                x[f"{k}_{h}"] = np.where(bad, np.nan, np.asarray(x[f"{k}_{h}"], float)).astype("float32")
+    return x
 
 
 def next_open(o: np.ndarray) -> np.ndarray:

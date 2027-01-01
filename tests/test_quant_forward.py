@@ -7,8 +7,8 @@ from barstore.opportunity import outcomes as O
 from barstore.quant import factors as Q, forward as F, model as L, waves as V
 from barstore.intel import answers as A
 
-BOOK = {"models": {str(h): {**{"ridge": [0.01] * (len(Q.INPUTS) + 1)}, **{k: [0.0] * (len(Q.INPUTS) + len(Q.TIDE)) + [-1.0] for k in ("rose", "move", "worst")}} for h in F.HOLDS},
-        "waves": {str(h): {k: [0.0] * len(A.USED) + [-2.0] for k in ("up", "dn", "move")} for h in (21, 63)}, "supported": {}}
+BOOK = {"models": {str(h): {**{"ridge": [0.01] * (len(Q.INPUTS) + 1), "logit": [0.01] * (len(Q.INPUTS) + 1)}, **{k: [0.0] * (len(Q.INPUTS) + len(Q.TIDE)) + [-1.0] for k in ("rose", "move", "worst")}} for h in F.HOLDS},
+        "waves": {str(h): {k: [0.0] * len(A.USED) + [-2.0] for k in ("up", "dn", "move")} for h in F.HOLDS}, "supported": {}}
 
 
 def evening(n=120, seed=0):

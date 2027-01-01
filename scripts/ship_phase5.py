@@ -17,14 +17,14 @@ put = lambda p, x: p.write_text(json.dumps(x, allow_nan=False, separators=(",", 
 e = lambda x: None if not x else [x["mean"], x["low"], x["high"], x["p"]]
 HOLDS, PAIR = (5, 10, 21, 42, 63), ("early", "late")
 J = {h: read(f"judge_{h}.json") for h in HOLDS}
-WV = {h: read(f"waves_{h}.json") for h in (21, 63)}
+WV = {h: read(f"waves_{h}.json") for h in HOLDS}
 acc, lap = read("accounts.json"), read("overlap.json")
 
 last = lambda h, k: read(f"weights_{h}.json")["models"][k]["next"]
-put(HOME / "quant/models.json", {"learned": "2014 to the last finished holding time before 2027", "inputs": list(Q.INPUTS), "tide": list(Q.TIDE), "models": {str(h): {k: last(h, k) for k in ("ridge", "rose", "move", "worst")} for h in (5, 21, 63)},
-                                 "waves": {str(h): {k: read(f"wave_weights_{h}.json")["models"][k]["next"] for k in ("up", "dn", "move")} for h in (21, 63)},
-                                 "supported": {**{f"{k} {h}": {s: J[h]["supported"][k][s] for s in ("buy", "short")} for h in (5, 21, 63) for k in ("ridge", "equal")},
-                                               **{f"wave {h}": {s: all((w["lists"]["found and qualified"]["20"][p]["net"] or {"low": -1})["low"] > 0 for p in PAIR) for s, w in WV[h]["sides"].items()} for h in (21, 63)}}})
+put(HOME / "quant/models.json", {"learned": "2014 to the last finished holding time before 2027", "inputs": list(Q.INPUTS), "tide": list(Q.TIDE), "models": {str(h): {k: last(h, k) for k in ("ridge", "logit", "rose", "move", "worst")} for h in HOLDS},
+                                 "waves": {str(h): {k: read(f"wave_weights_{h}.json")["models"][k]["next"] for k in ("up", "dn", "move")} for h in HOLDS},
+                                 "supported": {**{f"{k} {h}": {s: J[h]["supported"][k][s] for s in ("buy", "short")} for h in HOLDS for k in ("ridge", "logit", "equal")},
+                                               **{f"wave {h}": {s: all((w["lists"]["found and qualified"]["20"][p]["net"] or {"low": -1})["low"] > 0 for p in PAIR) for s, w in WV[h]["sides"].items()} for h in HOLDS}}})
 
 # the eight hypotheses, corrected together on the later period; both periods must agree in sign
 tests = [{"n": i + 1, "what": f"{v[0]} puts stocks in the right order over {v[2]} sessions", **{p: e(J[v[2]]["skill"][k][p]) for p in PAIR}} for i, (k, v) in enumerate(Q.FAMILIES.items())]

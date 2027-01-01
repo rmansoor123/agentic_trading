@@ -59,3 +59,10 @@ Holds: range above zero in both periods and corrected chance under 5%. Everythin
 
 ## Changes after a result
 None yet.
+
+## Settled while building, still before any result of Phase 6
+- Surprise is divided by the price adjusted for later splits, as the vendor's earnings are.
+- The evidence of a class is counted on past research candidates of the same category, side and holding time, not on everything in the category. "No report within two sessions" uses the report dates as they came.
+- Hypothesis 9: the early-wave order plus the plain engine average, each as a place of the day, equal weight, against the early-wave order alone, same qualified stocks.
+- Hypotheses 7 and 8: every stock-day that fits counts as a trade held to the end.
+- Category conditions and holding times: `src/barstore/alpha/board.py`, as committed with this line.

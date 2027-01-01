@@ -44,13 +44,18 @@ def years(root: str | Path) -> list[int]:
     return sorted(int(f.stem) for f in (Path(root) / "outcomes").glob("*.parquet"))
 
 
-def read(root: str | Path, features: list[str] = (), outcomes: list[str] = (), first: int = 0, last: int = 9999) -> pd.DataFrame:
-    """The rows of these years with the chosen columns of both tables."""
+def read(root: str | Path, features: list[str] = (), outcomes: list[str] = (), first: int = 0, last: int = 9999, raw: bool = False) -> pd.DataFrame:
+    """The rows of these years with the chosen columns of both tables. A return whose price record cannot be trusted comes as unknown, also when the caller did not ask for its state; `raw` is for looking at the records themselves."""
     out = []
+    need = sorted({int(m[2]) for c in outcomes if (m := re.fullmatch(r"([a-z]+)_(\d+)", c)) and m[1] in O.PER_HORIZON})
+    more = [f"state_{h}" for h in need if f"state_{h}" not in outcomes] if not raw else []
     for y in years(root):
         if first <= y <= last:
             a = pd.read_parquet(Path(root) / f"features/{y}.parquet", columns=[*KEYS, "ticker", "sector", "industry", *features])
-            out.append(join(a, pd.read_parquet(Path(root) / f"outcomes/{y}.parquet", columns=[*KEYS, *outcomes])) if len(outcomes) else a)
+            out.append(join(a, pd.read_parquet(Path(root) / f"outcomes/{y}.parquet", columns=[*KEYS, *outcomes, *more])) if len(outcomes) else a)
+            if need and not raw:
+                O.believed(out[-1], need)
+                out[-1] = out[-1].drop(columns=more)
     return pd.concat(out, ignore_index=True)
 
 

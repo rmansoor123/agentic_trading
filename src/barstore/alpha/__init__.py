@@ -1,0 +1,1 @@
+"""Phase 6: four engines that each ask one question about a stock, the ways to put their answers together, the plan of a trade, and the opportunity board. Rules: docs/research/2027-01-01-phase-5-1-and-6-rules.md."""

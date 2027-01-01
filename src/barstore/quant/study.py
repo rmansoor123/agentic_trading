@@ -32,6 +32,8 @@ class Days:
         """Places 1..n among the rows that count, averaged over ties, around the middle (0)."""
         out = np.full(len(x), np.nan)
         i = np.flatnonzero(ok)
+        if not len(i):
+            return out
         d = self.code[i]
         o = order(x[i], d)
         d, v, i = d[o], x[i][o], i[o]

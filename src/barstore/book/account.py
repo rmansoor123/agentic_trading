@@ -24,6 +24,18 @@ GROSS, SHARE_OF_DAY, DRIFT = 2.0, 0.01, 2.0                           # most gro
 
 
 @dataclass(frozen=True)
+class Limits:
+    """What an account may hold at most, as shares of its equity; checked at the decision and again at the prices paid."""
+    name: float = 0.04                                                # one stock bought
+    short: float = 0.02                                               # one stock sold short: its loss has no end
+    sector: float = 0.25                                              # both sides of one sector together
+    gross: float = GROSS
+    net: float = 0.30                                                 # bought minus sold short, without the hedge; not for a buys-only account
+    dollars: float = 20e6                                             # only stocks that trade this much a day
+    hard: bool = False                                                # may it short what is probably hard to borrow?
+
+
+@dataclass(frozen=True)
 class Version:
     name: str
     every: int = 1                                                    # sessions between decisions
@@ -34,6 +46,7 @@ class Version:
     both: bool = True                                                 # long and short with hedge, or buys only
     names: int = NAMES                                                # a side
     least: int = 5                                                    # names a part buys, whatever its share of `names`
+    limits: Limits | None = None
     distinct: bool = False                                            # a part takes only names that no other part holds; otherwise a score that hardly changes buys the same few stocks day after day
 
 
@@ -56,6 +69,31 @@ class Market:
     score: np.ndarray
     sector: np.ndarray
     beta: np.ndarray
+    down: np.ndarray | None = None                                    # its own order for shorts, NaN for a stock that may not be shorted; then `score` is for buys alone, and a place nobody qualifies for stays cash
+    group: np.ndarray | None = None                                   # the sector the limits count, where `sector` does not hold it
+
+
+def two_sides(up: np.ndarray, dn: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """(buys, shorts) as indices: the best n of each among those that qualified for that side. A stock that qualified for both says nothing and is in neither. Fewer than n when fewer qualify."""
+    both = np.isfinite(up) & np.isfinite(dn)
+    best = lambda x: (i := np.flatnonzero(np.isfinite(x) & ~both))[np.lexsort((i, -x[i]))][:n]
+    return best(up), best(dn)
+
+
+def within(money: np.ndarray, group: np.ndarray, value: float, L: Limits, both: bool) -> np.ndarray:
+    """Shares (0 to 1) by which positions worth `money` are cut so that they fit: one stock, its sector, bought against sold."""
+    m, cap = money.copy(), np.where(money > 0, L.name, L.short) * value
+    with np.errstate(all="ignore"):
+        m *= np.minimum(1.0, np.where(m != 0, cap / np.abs(m), 1.0))
+        by = np.bincount(group, np.abs(m), minlength=int(group.max()) + 1)
+        m *= np.minimum(1.0, np.where(by > 0, L.sector * value / by, 1.0))[group]
+        if both:
+            a, b = m[m > 0].sum(), -m[m < 0].sum()
+            if a - b > L.net * value:
+                m[m > 0] *= (b + L.net * value) / a
+            elif b - a > L.net * value:
+                m[m < 0] *= (a + L.net * value) / b
+        return np.where(money != 0, m / money, 1.0)
 
 
 def slots(counts: np.ndarray, n: int) -> np.ndarray:
@@ -106,6 +144,8 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
     queue: list[tuple[int, np.ndarray]] = []
     rows, call, seen = [], False, np.full(N, first)
     worth_ = np.ones(N)
+    limits, group = v.limits, M.sector if M.group is None else M.group
+    top = limits.gross if limits else GROSS
     close = np.nan_to_num(M.close)                                    # a stock that is not listed yet has no price and is worth nothing here
     for s in range(first, last + 1):
         O, C = M.open[s], close[s] * worth_
@@ -122,7 +162,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
             goal = queue.pop(0)[1].copy()
         if call:                                                       # cut back to what the account may carry
             g = float(np.abs(units * before).sum())
-            goal = units * min(1.0, max(cash + float((units * before).sum()), 0.0) * (GROSS if v.both else 1.0) / max(g, 1e-9))
+            goal = units * min(1.0, max(cash + float((units * before).sum()), 0.0) * (top if v.both else 1.0) / max(g, 1e-9))
         want, filled = goal - units, np.nan
         k = np.flatnonzero(np.abs(want * before) > 1.0)                  # less than a dollar is rounding
         if len(k):
@@ -149,10 +189,18 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
             units[k] += back
             px = np.where(np.isfinite(O) & (O > 0), O, before)
             value, gross = cash + float((units * px).sum()), float(np.abs(units * px).sum())
+            if limits is not None and np.abs(new_).sum() > 0:                  # a gap may have made the order larger than it was meant to be
+                i = k < S
+                j, now = k[i], units * px
+                room = np.where(new_[i] > 0, limits.name, limits.short) * value - np.abs(now[j])
+                new_[i] = np.sign(new_[i]) * np.minimum(np.abs(new_[i]), np.maximum(room, 0.0) / at[i])
+                by = np.bincount(group, np.abs(now[:S]), minlength=int(group.max()) + 1)
+                add = np.bincount(group[j], np.abs(new_[i] * at[i]), minlength=len(by))
+                new_[i] *= np.minimum(1.0, np.maximum(limits.sector * value - by, 0.0) / np.maximum(add, 1e-9))[group[j]]
             y = new_ * at
             need, f2 = float(np.abs(y).sum()), float(fee_of(y).sum())
             if need > 0:
-                room = (GROSS * value - gross) / (need + GROSS * f2) if v.both else cash / (need + f2)
+                room = (top * value - gross) / (need + top * f2) if v.both else cash / (need + f2)
                 y_share = np.floor(np.abs(new_) * min(1.0, max(room, 0.0)) / share + 1e-6) * share
                 new_ = np.sign(new_) * y_share
                 y = new_ * at
@@ -182,7 +230,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
             cash -= borrowed
         value = cash + float(held.sum())
         g, st = np.abs(held[:S]), held[:S]
-        by, all_ = np.bincount(M.sector, g, minlength=int(M.sector.max()) + 1), float(np.abs(held).sum())
+        by, all_ = np.bincount(group, g, minlength=int(group.max()) + 1), float(np.abs(held).sum())
         call = bool(v.both and all_ > 0 and value < CALL * all_)
         rows.append((s, value, cash, float(st[st > 0].sum()), float(st[st < 0].sum()), float(held[S]), int((st > 0).sum()), int((st < 0).sum()), traded, orders, waiting, fees, borrowed, float(g.max() / value), float(by.max() / value), filled, call,
                      float(np.abs(held[silent]).sum() / value)))
@@ -195,13 +243,26 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
         x[~(np.isfinite(O[:S]) & (C[:S] > 0))] = np.nan
         if v.liquid:
             x[~(M.dollars[s, :S] >= v.liquid)] = np.nan
-        if not np.isfinite(x).any():
+        low = None
+        if M.down is not None:
+            low = np.where(np.isfinite(O[:S]) & (C[:S] > 0), M.down[s], np.nan)
+            if v.liquid:
+                low[~(M.dollars[s, :S] >= v.liquid)] = np.nan
+        barred = np.zeros(S, bool)
+        if limits is not None:
+            thin_ = ~(M.dollars[s, :S] >= limits.dollars)
+            x[thin_] = np.nan
+            barred = np.zeros(S, bool) if limits.hard else X.availability(M.short[s, :S], M.dollars[s, :S]) == X.HARD
+            if low is not None:
+                low[thin_ | barred] = np.nan
+        if not np.isfinite(x).any() and (low is None or (not np.isfinite(low).any() and owner is None and not units.any())):
             continue
         whole = lambda d, j: np.floor(d / M.raw[s, j] + 1e-9) * M.raw[s, j] / C[j]            # dollars -> whole shares at today's traded price, in adjusted units
         new = np.zeros(N)
         if owner is None:
-            a, b = choose(x, M.sector, v.names, *((units[:S] > 0, units[:S] < 0) if v.keep else (None, None)))
-            for side, j, n in ((1, a, len(a)), (-1, b if v.both else b[:0], len(b))):
+            a, b = two_sides(x, low, v.names) if low is not None else choose(x, M.sector, v.names, *((units[:S] > 0, units[:S] < 0) if v.keep else (None, None)))
+            b = b[~barred[b]]
+            for side, j, n in ((1, a, len(a) if low is None else v.names), (-1, b if v.both else b[:0], len(b) if low is None else v.names)):
                 each = value / max(n, 1)
                 now = side * units[j] * C[j]
                 stay = (now > 0) & (now <= DRIFT * each) if v.keep else np.zeros(len(j), bool)
@@ -210,18 +271,24 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
             p = (s - first) % v.parts
             n = max(v.names // v.parts, v.least)
             if v.distinct:
-                x[(np.delete(owner, p, 0)[:, :S] != 0).any(0)] = np.nan
-            a, b = choose(x, M.sector, n)
+                there = (np.delete(owner, p, 0)[:, :S] != 0).any(0)
+                x[there] = np.nan
+                if low is not None:
+                    low[there] = np.nan
+            a, b = two_sides(x, low, n) if low is not None else choose(x, M.sector, n)
+            b = b[~barred[b]]
             mine = np.zeros(N)
             for side, j in ((1, a), (-1, b if v.both else b[:0])):
-                mine[j] = side * whole(value / v.parts / max(len(j), 1), j)
+                mine[j] = side * whole(value / v.parts / max(len(j) if low is None else n, 1), j)
             owner[p] = mine
             new = owner.sum(0)
+        if limits is not None:
+            new[:S] *= within(new[:S] * C[:S], group, value, limits, v.both)
         if v.both:
             beta = np.clip(np.where(np.isfinite(M.beta[s]), M.beta[s], 1.0), -1, 3)
             new[S] = -float((new[:S] * C[:S] * beta).sum()) / C[S]
         size_of = float(np.abs(new * C).sum())
-        most = (GROSS if v.both else 1.0) * value
+        most = (top if v.both else 1.0) * value
         if size_of > most:                                             # never more than the account may carry
             new *= most / size_of
             if owner is not None:
@@ -285,7 +352,7 @@ def proven(src: str, names: list[str], last: list[str]) -> np.ndarray:
 
 
 def load(src: str, scores: pd.DataFrame, short: pd.DataFrame | None = None, start: str | None = None) -> Market:
-    """scores: date, ticker, sector, beta, score. short: date (known from), ticker, share of the stock sold short."""
+    """scores: date, ticker, sector, beta, score, and `group`: the sector the limits count, if `sector` is not that. short: date (known from), ticker, share of the stock sold short."""
     from barstore.lab import fast_bars
     days = np.sort(scores["date"].astype(str).unique())
     spy = pd.read_parquet(f"{src}/bars.parquet", columns=["ticker", "date"], filters=[("ticker", "==", "SPY")])["date"].astype(str)
@@ -328,4 +395,6 @@ def load(src: str, scores: pd.DataFrame, short: pd.DataFrame | None = None, star
         q = short[short["ticker"].isin(idx)].pivot_table(index="date", columns="ticker", values="share", aggfunc="last").reindex(columns=idx)
         q = q.reindex(sorted({*q.index, *lead})).ffill(limit=45).reindex(lead)
         si[:, :-1] = q.to_numpy()
-    return Market(np.array(lead), np.array(cols, object), cut(o), cut(chain), cut(raw.ffill()), cut(dollars), cut(swing), si, settle, wide(scores["score"]), pd.factorize(sec, sort=True)[0], wide(scores["beta"]))
+    own = scores.drop_duplicates("ticker", keep="last").set_index("ticker")["group"].reindex(idx).fillna("Unknown") if "group" in scores else None
+    return Market(np.array(lead), np.array(cols, object), cut(o), cut(chain), cut(raw.ffill()), cut(dollars), cut(swing), si, settle, wide(scores["score"]), pd.factorize(sec, sort=True)[0], wide(scores["beta"]),
+                  group=None if own is None else pd.factorize(own, sort=True)[0])

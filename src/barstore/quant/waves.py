@@ -12,7 +12,7 @@ from barstore.intel import lifecycle as W
 from barstore.quant import study as Y
 
 RECENT, FAR, POTENTIAL, NEAR, LISTS = 5, 2.0, 0.60, 1.5, (5, 10, 20, 50, 100)
-TARGET, AGAINST = {21: 20, 63: 30}, 10                                  # percent: did the price get that far before going this much against it?
+TARGET, AGAINST = {5: 10, 10: 10, 21: 20, 42: 20, 63: 30}, {5: 5, 10: 5, 21: 10, 42: 10, 63: 10}      # percent: did the price get that far before going this much against it?
 LIFE = [f"{c}_{u}_{k}" for c in ("short", "medium") for u in ("up", "dn") for k in ("stage", "size")]
 
 
@@ -23,6 +23,13 @@ def recent(flag: np.ndarray, sid: np.ndarray, session: np.ndarray, n: int = RECE
     out = np.zeros(len(flag), bool)
     out[o] = session[o] - at < n                                         # NaN compares as False
     return out
+
+
+def place(move: np.ndarray, day: np.ndarray | None = None) -> np.ndarray:
+    """Places of the day for the potential of a large move, 0 to 1. One rule for the study and for every evening."""
+    s = pd.Series(np.asarray(move, float))
+    g = s.groupby(np.zeros(len(s), int) if day is None else day)
+    return ((g.rank() - .5) / g.transform("count")).to_numpy()
 
 
 def steps(z: pd.DataFrame, side: int, sid: np.ndarray, session: np.ndarray, potential: np.ndarray) -> dict[str, np.ndarray]:
@@ -38,7 +45,7 @@ def steps(z: pd.DataFrame, side: int, sid: np.ndarray, session: np.ndarray, pote
 
 def first_to(z: pd.DataFrame, side: int, h: int) -> np.ndarray:
     """1 if the price got TARGET percent that way within h sessions before going AGAINST percent the other way, else 0. Both on one day counts as against it. z: up_k and dn_k, the session of the first touch (0: never)."""
-    good, bad = (z[f"up_{TARGET[h]}"], z[f"dn_{AGAINST}"]) if side > 0 else (z[f"dn_{TARGET[h]}"], z[f"up_{AGAINST}"])
+    good, bad = (z[f"up_{TARGET[h]}"], z[f"dn_{AGAINST[h]}"]) if side > 0 else (z[f"dn_{TARGET[h]}"], z[f"up_{AGAINST[h]}"])
     a, b = good.to_numpy(float), bad.to_numpy(float)
     return ((a > 0) & (a <= h) & ((b == 0) | (b > a))).astype(float)
 
