@@ -455,6 +455,37 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         r["setups"] = [{k: v for k, v in x.items() if k != "ranking"} for x in r.get("setups", [])]
         return {"available": True, **d, "study": r}
 
+    def study(name: str) -> dict:
+        from barstore.intel import tonight
+        r = tonight.shipped(name)
+        return {"available": bool(r), **r}
+
+    @app.get("/api/lab/waves")
+    def lab_waves():
+        """Phase 4, wave research: six answers, detection, what followed each stage and catalyst, winners against others, similar cases, and the replay of past evenings."""
+        from barstore.opportunity import features
+        return {**study("research.json"), "features": {k: f"{v[0]}: {v[1][0].lower() + v[1][1:]}" for k, v in features.WHAT.items()}}
+
+    @app.get("/api/lab/conditions")
+    def lab_conditions():
+        """Phase 4: every strategy and setup under 24 conditions, the ten hypotheses, what ranks an evening's setups, and strategies that repeat or contradict each other."""
+        try:
+            with open(os.path.join(data_dir, "strategy_signals.json")) as f:
+                names = {f"{r['n']} {r['side']}": r["name"] for r in json.load(f)["rules"]}
+        except (OSError, ValueError, KeyError):
+            names = {}
+        return {**study("matrix.json"), "names": names}
+
+    @app.get("/api/lab/book")
+    def lab_book():
+        """Phase 4: the Daily Book as an account with costs, borrowing and order limits, in the past and from the first kept evening on."""
+        try:
+            with open(os.path.join(data_dir, "book", "account_live.json")) as f:
+                live = json.load(f)
+        except (OSError, ValueError):
+            live = None
+        return {**study("../book/account.json"), "live": live}
+
     @app.get("/api/lab/opportunities")
     def lab_opportunities():
         """What the opportunity lab can do and the experiments run so far."""

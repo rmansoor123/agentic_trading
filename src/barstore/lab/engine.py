@@ -273,6 +273,11 @@ def one_at_a_time(z: pd.DataFrame) -> pd.DataFrame:
     return z[keep].sort_values(["enter", "j"], kind="stable").reset_index(drop=True)
 
 
+def reached(w: dict, t: int, j: int, side: int, level: float) -> bool:
+    """Did stock j trade at an entry level on session t: through it from below for a buy, from above for a short?"""
+    return bool(w["high"][t, j] >= level if side > 0 else w["low"][t, j] <= level)
+
+
 def against_average(z: pd.DataFrame, w: dict, eligible: np.ndarray, side: int, entry: str = "open") -> pd.Series:
     """What the average eligible stock made over exactly the same time, held not rebalanced. Bought when the trade was: at the open, or the close for entry "close". Sold when the trade was: at the open
     if the trade left there, at the close if it left there. For anything filled during a day the hour is unknown, so the middle between that day's open and close is used. Eligible as known at the signal's close."""

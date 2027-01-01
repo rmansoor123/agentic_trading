@@ -1954,3 +1954,11 @@ Report: `docs/PHASE_2_REPORT.md`.
 - **Everybody considered is written down**, taken or not (`considered.parquet`, rows only added).
 - **Potential and direction are two questions** (`opportunity/waves.py`). We can answer the first, not yet the second.
 - The frozen short rule and the Sector leaders market filter stay as they are, although the stop and the filter cost points.
+
+## 2027-01-01 — Phase 4: no reliable edge; the Daily Book does not survive as an account
+
+**Evidence.** `docs/PHASE_4_REPORT.md`, rules in `docs/research/2027-01-01-phase-4-rules.md`. 1,951 strategy and condition combinations: 34 found, 0 confirmed, 21 to 35 found by luck. Ten hypotheses: none supported. Daily Book after costs: at most +2.4% a year to 2021; its later gains are shorts of stocks under $20M a day at an assumed 3% to borrow.
+**Verdict.** Potential, size, a better price first and depth of the fall can be ranked. Direction cannot. No order of the leads is proven.
+**Change.** Nothing in the lead rules. Ranked opportunities show the six answers, similar cases, conditions and simple rankings, and say when a setup lost money in the past (those come last). Plans and facts are frozen each evening (`plans.parquet`, `evenings.jsonl`), first results are kept (`outcomes.parquet`). The Daily Book runs as a paper account (`book/scores_live.parquet`).
+**Do not.** Choose "a 21st a day" because 2022 to 2026 looks good: it was the best of 13 to 2021 with a range from -13% to +21% a year, and it fails at realistic borrowing costs.
+**Mistake to remember.** Two strategies "agreeing in the same week" counted signals after the entry and made 161 pairs look good. Agreement counts only when it was known at the entry (tested).

@@ -256,3 +256,39 @@ def trades(events: list[str], phase3: str, facts: pd.DataFrame, agree: pd.DataFr
         parts.append(b.assign(hold=h, rule=name + " " + b["kind"] + np.where(b["side"] > 0, " buy", " short")).drop(columns="exit"))
     z = pd.concat(parts, ignore_index=True)
     return z.merge(facts.rename(columns={"date": "d"}), on=["ticker", "d"], how="inner", validate="many_to_one")
+
+
+def tonight(day: pd.DataFrame, sectors: dict[str, str], market: str) -> pd.DataFrame:
+    """The condition of every stock of one evening on each axis, in words ("" unknown). day: the evening's facts by ticker, with sector."""
+    f = day.reset_index().assign(date="x")
+    g = pd.DataFrame([{"date": "x", "kind": "sector", "name": k, "state": v} for k, v in sectors.items()], columns=["date", "kind", "name", "state"])
+    c = conditions(f.assign(industry=f.get("industry", "")), g).set_index("ticker")
+    c["market"] = AXES["market"][1].index(market)
+    return pd.DataFrame({a: [names[i] if i >= 0 else "" for i in c[a]] for a, (_, names) in AXES.items()}, c.index)
+
+
+def evidence(rule: str, now: pd.Series, cells: dict) -> list[dict]:
+    """The record of one setup under each of tonight's conditions. cells: {(rule, axis, value): cell}."""
+    out = []
+    for a, (title, _) in AXES.items():
+        c = cells.get((rule, a, now[a]))
+        if c:
+            out.append({"axis": title, "value": now[a], "label": c["label"], "n": c["n"], "net": c["net"], "low": c["low"], "high": c["high"]})
+    return out
+
+
+def money(rule: str, cells: dict) -> dict | None:
+    """Did this setup make money after costs, whatever the average stock did?"""
+    c = cells.get((rule, "all", "all"))
+    return c and {k: c[k] for k in ("label", "net", "low", "high", "n")}
+
+
+SIMPLE = {"momentum": "Six-month return", "calm": "Calm swings", "reversal": "Five-day reversal", "liquid": "Dollars traded"}
+
+
+def simple(q: pd.DataFrame, f: pd.DataFrame) -> pd.DataFrame:
+    """Where four plain rules would put each row within its setup (1 is first), so that the system's own order can be held against them. q: ticker, category, kind, side; f: facts by ticker."""
+    s = np.where(q["side"].eq("buy"), 1, -1)
+    get = lambda c: q["ticker"].map(f[c]).astype(float)
+    x = pd.DataFrame({"momentum": s * get("r_126"), "calm": -get("vol_21"), "reversal": -s * get("r_5"), "liquid": get("dollars")}, q.index)
+    return x.groupby([q["category"], q["kind"], q["side"]]).rank(ascending=False, method="first")

@@ -114,15 +114,31 @@ def tonight(day: pd.DataFrame, book: dict) -> pd.DataFrame:
 
 
 def expect(places: pd.Series, side: int, h: int, book: dict) -> dict:
-    """What followed stocks with places like these in the learning years, in numbers. Chances come from past cases; they are not promises."""
+    """What followed stocks with places like these in 2021 to 2026, years the weights had not seen, in numbers. Chances come from past cases; they are not promises."""
     x = book["horizons"][str(h)]
     at = lambda q, n=10: min(n - 1, max(0, math.ceil(places[f"{q}_{h}"] / 100 * n) - 1))
     a, b = at("potential"), at("direction", 5)
-    up, dn = x["grid_up"][a][b], x["grid_dn"][a][b]
+    up, dn = x["grid_up_check"][a][b], x["grid_dn_check"][a][b]
     wait, hurt = ("dip", "fall") if side > 0 else ("pop", "rise")
-    return {"h": h, "with": up if side > 0 else dn, "against": dn if side > 0 else up, "base_up": x["base_up"], "base_dn": x["base_dn"], "size": x["magnitude"][at("magnitude")], "when": x["duration"][at("duration")], "better_price": x[wait][at(wait)],
-            "hurt": x[hurt][at(hurt)], "places": {"potential": round(float(places[f"potential_{h}"]), 1), "direction": round(float(places[f"direction_{h}"] if side > 0 else 100 - places[f"direction_{h}"]), 1),
-                                                     "risk": round(float(places[f"{hurt}_{h}"]), 1), "wait": round(float(places[f"{wait}_{h}"]), 1)}}
+    place = lambda q, flip=False: round(float(100 - places[f"{q}_{h}"] if flip else places[f"{q}_{h}"]), 1)
+    return {"h": h, "size_needed": SIZES[h], "with": up if side > 0 else dn, "against": dn if side > 0 else up, "base_with": x["base_up_check" if side > 0 else "base_dn_check"], "base_against": x["base_dn_check" if side > 0 else "base_up_check"],
+            "size": x["magnitude_check"][at("magnitude")], "when": x["duration_check"][at("duration")], "better_price": x[f"{wait}_check"][at(wait)], "better_usual": round(float(np.mean(x[f"{wait}_check"])), 4),
+            "hurt": x[f"{hurt}_check"][at(hurt)], "places": {"potential": place("potential"), "direction": place("direction", side < 0), "magnitude": place("magnitude"), "duration": place("duration"), "wait": place(wait), "risk": place(hurt)},
+            "beats": {k: x["beats"][q] for k, q in (("potential", "potential"), ("direction", "direction"), ("magnitude", "magnitude"), ("duration", "duration"), ("wait", wait), ("risk", hurt))}}
+
+
+def similar(today: pd.DataFrame, names: list[str], library: pd.DataFrame, holds=(21, 63, 126)) -> dict[str, dict]:
+    """For some stocks of one evening: what followed the 200 most similar moments of 2014 to 2020. today: the facts of ALIKE for every stock of the evening, by ticker."""
+    if not len(names) or library.empty:
+        return {}
+    Q = alike(today.assign(date="x"))[[today.index.get_loc(t) for t in names]]
+    X = library[[f"x{i}" for i in range(Q.shape[1])]].to_numpy("float32")
+    near, out = nearest(X, Q, pd.factorize(library["ticker"].astype(str) + library["date"].str[:7])[0]), {}
+    for t, i in zip(names, near):
+        q = library.iloc[i[i >= 0]]
+        out[t] = {"cases": len(q), "holds": {str(h): {"range": [round(float(v), 4) for v in q[f"ret_{h}"].quantile([.1, .5, .9])], "ahead": round(float(q[f"avg_{h}"].mean()), 4), "rose": round(float((q[f"ret_{h}"] > 0).mean()), 3), "up": round(float(q[f"up_{h}"].mean()), 3), "down": round(float(q[f"dn_{h}"].mean()), 3)} for h in holds},
+                  "closest": [{"t": r["ticker"], "d": r["date"], **{f"r{h}": round(float(r[f"ret_{h}"]), 4) for h in holds}} for r in q.head(5).to_dict("records")]}
+    return out
 
 
 def alike(z: pd.DataFrame) -> np.ndarray:

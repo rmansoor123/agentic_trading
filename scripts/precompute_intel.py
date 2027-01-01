@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from barstore import market_calendar, news_reason, news_store, plan as P              # noqa: E402
-from barstore.intel import answers as A, forward, lifecycle as W, setups as S, tonight as N          # noqa: E402
+from barstore.intel import answers as A, forward, lifecycle as W, matrix as X, setups as S, tonight as N          # noqa: E402
 from barstore.lab import doubts, engine as E                                          # noqa: E402
 from barstore.opportunity import features as F, store as DB                           # noqa: E402
 from precompute_journal import RECENT, clean, evening, read                           # noqa: E402
@@ -114,22 +114,34 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
     prices = {t: float(x) for t, x in zip(D.cols, D.raw.iloc[-1])}
     plans = [N.plan(1 if r.side == "buy" else -1, r.kind, r.category, prices[r.ticker], prices[r.ticker] * r.level / r.close, r.swing, cost[r.ticker], (past.get((r.category, r.kind, r.side), {}).get("exits") or {}).get(S.MAIN.get(r.kind, "stop")))
              for r in q.itertuples()]
+    # six separate answers for every stock, as places of the day; for the shown ones also what followed in the past
+    now_ = day.assign(**{f"{k}_up_size": waves[k][1]["size"][-1, [D.pos[t] for t in day.index]] for k in W.CATEGORIES})
+    learned, cells = A.shipped(), {(c["rule"], c["axis"], c["value"]): c for c in N.shipped("matrix.json").get("cells", [])}
+    places = A.tonight(now_, learned) if learned else None
+    q["answers"] = [json.dumps({k: round(float(places.at[t, f"{k}_{S.HOLD[c]}"]), 2) for k in A.QUESTIONS}) if places is not None else "" for t, c in zip(q["ticker"], q["category"])]
+    state_now = X.tonight(day.assign(ticker=day.index).drop(columns="ticker"), {g["name"]: g["state"] for g in sectors}, mk["state"]) if cells else None
+    simple = X.simple(q, day)
+    past_cases = os.path.join(root, "alike.parquet")
+    like = A.similar(now_, sorted(set(q.loc[q["shown"], "ticker"])), pd.read_parquet(past_cases)) if os.path.exists(past_cases) else {}
     fact = [c for c in A.USED if c in day.columns]
     q["trigger"], q["valid"], q["hold"] = [p["trigger"] for p in plans], [p["valid"] for p in plans], [p["hold"] for p in plans]
     q["use_stop"], q["borrow"], q["cost"], q["persona"] = [S.MAIN.get(k) != "time" for k in q["kind"]], E.BORROW, q["ticker"].map(cost).astype(float), q["category"].map(S.PERSONA)
     q["facts"] = [json.dumps({k: round(float(v), 6) for k, v in day.loc[t, fact].items() if pd.notna(v)}) for t in q["ticker"]]
     q["stop_x"], q["level_x"] = [p["stop"] / prices[t] for p, t in zip(plans, q["ticker"])], q["level"] / q["close"]
-    for r, p in zip(q.to_dict("records"), plans):
+    for i, (r, p) in enumerate(zip(q.to_dict("records"), plans)):
         if not r["shown"]:
             continue
         f = day.loc[r["ticker"]].to_dict()
         ind = sec["industry"].get(r["ticker"])
         mine = news.iloc[by.get(r["ticker"], [])].sort_values("at", ascending=False)
+        side, rule = 1 if r["side"] == "buy" else -1, f"{r['category']} {r['kind']} {r['side']}"
+        more = {"answers": A.expect(places.loc[r["ticker"]], side, S.HOLD[r["category"]], learned) if places is not None else None, "alike": like.get(r["ticker"]), "simple": {k: int(v) for k, v in simple.iloc[i].items() if pd.notna(v)},
+                "money": X.money(rule, cells), "conditions": X.evidence(rule, state_now.loc[r["ticker"]], cells) if state_now is not None else [], "stage": N.stage(waves[r["category"]], 1 if r["wave"] > 0 else -1, D.pos[r["ticker"]])}
         yes, no = N.reasons(r, f, ind, r["agree"], r["differ"], gone)
         rows.append({k: r[k] for k in ("ticker", "category", "kind", "side", "grade", *S.SCORES, "rank", "place", "of", "signs", "agree", "differ")} | {"name": sec["name"].get(r["ticker"]), "industry": ind, "close": prices[r["ticker"]],
-                    "dollars": f["dollars"], "persona": S.PERSONA[r["category"]], "plan": p, "for": yes, "against": no, "catalysts": catalysts(r["ticker"], sec["name"].get(r["ticker"]), f, list(D.I), upcoming, mine)})
+                    "dollars": f["dollars"], "persona": S.PERSONA[r["category"]], "plan": p, "for": yes, "against": no, **more, "catalysts": catalysts(r["ticker"], sec["name"].get(r["ticker"]), f, list(D.I), upcoming, mine)})
     order = {"supported": 0, "open": 1}
-    rows.sort(key=lambda r: (order[r["grade"]], -r["rank"]))
+    rows.sort(key=lambda r: (order[r["grade"]], bool(r["money"]) and r["money"]["label"] == "negative", -r["rank"]))
     form = N.forming(D, day, weights, waves)
     for r in form:
         x = prices[r["ticker"]] / r["close"]
@@ -164,7 +176,7 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
     left = q[~q["shown"]].groupby("why").size().sort_values(ascending=False)
     out = clean({"as_of": as_of, "trade_date": P.sessions_after(as_of, 1), "updated": now.isoformat(timespec="seconds"), "market": mk, "sectors": sectors, "industries": industries, "forming": form, "rows": rows, "strategies": strategies,
                  "looked": len(q), "left": [{"why": k, "n": int(v)} for k, v in left.items()], "stages": {f"{k}_{u}": np.bincount(waves[k][s]["stage"][-1][ok[-1]], minlength=7).tolist() for k in W.CATEGORIES for u, s in (("up", 1), ("dn", -1))},
-                 "journal": forward.judge(done) | {"rows": len(book), "evenings": int(book["as_of"].nunique()) if len(book) else 0, "since": str(book["as_of"].min()) if len(book) else None, "frozen": int(done["frozen"].sum()) if len(done) else 0, "changed": changed,
+                 "journal": forward.judge(done, plan_book) | {"rows": len(book), "evenings": int(book["as_of"].nunique()) if len(book) else 0, "since": str(book["as_of"].min()) if len(book) else None, "frozen": int(done["frozen"].sum()) if len(done) else 0, "changed": changed,
                                                      "whole": forward.whole(lines), "log": [{k: x.get(k) for k in ("as_of", "stocks", "setups", "shown", "buys", "shorts", "market", "recorded_at")} for x in forward.evenings(lines)[-30:]][::-1]}})
     with open(os.path.join(root, "intel.json.tmp"), "w") as f:
         json.dump(out, f, allow_nan=False, separators=(",", ":"))

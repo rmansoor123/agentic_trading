@@ -312,3 +312,25 @@ def test_scores_are_kept_once_and_only_before_the_open():
     assert len(a) == 1 and len(live.add_scores(a, new("2026-12-31", "2027-01-01T02:00:00+00:00"))) == 1
     assert len(live.add_scores(a, new("2027-01-04", "2027-01-05T20:00:00+00:00"))) == 1
     assert len(live.add_scores(a, new("2027-01-04", "2027-01-05T02:00:00+00:00"))) == 2
+
+
+def test_orders_are_compared_within_an_evening_and_side():
+    import json
+    from barstore.intel import forward, setups as S
+    r = np.random.default_rng(0)
+    n = 400
+    x = pd.DataFrame({"as_of": np.repeat([f"2027-01-{d:02d}" for d in range(4, 8)], 100), "ticker": [f"T{i}" for i in range(n)], "category": "short", "kind": "trend", "side": ["buy", "short"] * 200, "net": 0.0, "rank": r.random(n) * 100, **{k: r.random(n) * 100 for k in S.SCORES}})
+    good = r.normal(size=n)
+    x["ex"] = good + np.repeat([5, 0, -5, 0], 100)                                        # good and bad weeks for everybody
+    s = np.where(x["side"] == "buy", 1, -1)
+    plans = x[forward.KEY].assign(facts=[json.dumps({"r_126": v}) for v in s * good], answers="")
+    o = {z["by"]: z for z in forward.order(x, plans)}
+    assert o["six-month return"]["like"] > .99 and o["six-month return"]["gap"] > 1 and abs(o["rank"]["like"]) < .2
+    assert "calm swings" not in o and set(f"rank without {k}" for k in S.SCORES) <= set(o)
+
+
+def test_plain_rules_order_a_setup_by_side():
+    from barstore.intel import matrix as M
+    q = pd.DataFrame({"ticker": list("ABAB"), "category": "short", "kind": "trend", "side": ["buy", "buy", "short", "short"]})
+    f = pd.DataFrame({"r_126": [.5, -.1], "vol_21": [.01, .03], "r_5": [.1, 0], "dollars": [1, 2]}, index=["A", "B"])
+    assert M.simple(q, f)["momentum"].tolist() == [1, 2, 2, 1] and M.simple(q, f)["calm"].tolist() == [1, 2, 1, 2] and M.simple(q, f)["reversal"].tolist() == [2, 1, 1, 2]

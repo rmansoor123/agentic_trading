@@ -103,6 +103,13 @@ def choose(z: pd.DataFrame, reports: dict[str, int], doubt: set[str]) -> pd.Data
     return z
 
 
+def stage(x: dict, wave: int, j: int) -> dict:
+    """The stage a stock is in tonight in its wave, and for how many sessions."""
+    g = x[wave]["stage"][:, j]
+    same = (g == g[-1])[::-1]
+    return {"name": W.NAMES[int(g[-1])], "sessions": int(len(g) if same.all() else same.argmin()), "travelled": round(float(x[wave]["size"][-1, j]), 2)}
+
+
 def forming(D, day: pd.DataFrame, weights: dict, waves: dict) -> list[dict]:
     """Stocks in formation tonight with the chance, from past cases, that they break out soon and then travel two usual swings."""
     j, out = np.array([D.pos[t] for t in day.index]), []

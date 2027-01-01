@@ -24,6 +24,7 @@ CATEGORIES = {"micro": (10, 3, 5), "short": (20, 5, 21), "medium": (63, 21, 63),
 WORDS = {"micro": ("Micro", "1 to 5 days"), "short": ("Short-term", "5 to 20 days"), "medium": ("Medium-term", "21 to 63 days"), "long": ("Long-term", "63 to 252 days")}
 STAGES = ("none", "formation", "ignition", "expansion", "maturity", "decay", "failed")
 NONE, FORMATION, IGNITION, EXPANSION, MATURITY, DECAY, FAILED = range(7)
+NAMES = ("no wave", "forming", "igniting", "expanding", "mature", "fading", "failed")
 TIGHT, HEAVY, QUIET, BIG, FAR = 0.75, 1.5, 1.5, 2.0, 2.5
 
 

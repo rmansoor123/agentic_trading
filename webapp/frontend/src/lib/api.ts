@@ -983,7 +983,7 @@ export interface NamedBy { n: number; side: 'buy' | 'short'; name: string; grade
 export interface IntelPlan { trigger: 'break' | 'open'; entry: number; valid: number; stop: number; risk: number; cost: number; hold: number; targets: { times: number; price: number }[]; usual_move: number; main: 'stop' | 'time'; needed: number | null
   past?: { win: number; gain: number; loss: number; net: number; trades: number; ratio: number | null } }
 export interface Opportunity { ticker: string; name: string | null; industry: string | null; category: WaveCategory; kind: SetupKind; side: 'buy' | 'short'; grade: string; potential: number; direction: number; readiness: number; alignment: number; risk: number; rank: number
-  place: number; of: number; signs: string[]; agree: NamedBy[]; differ: NamedBy[]; close: number; dollars: number; persona: string; plan: IntelPlan; for: string[]; against: string[]; catalysts: { kind: string; at: string | null; seen?: string; text: string; link?: string; source?: string }[] }
+  place: number; of: number; signs: string[]; agree: NamedBy[]; differ: NamedBy[]; close: number; dollars: number; persona: string; plan: IntelPlan; answers?: LeadAnswers | null; alike?: LeadAlike | null; simple?: Record<string, number>; conditions?: LeadCondition[]; money?: { label: string; net: number | null; low: number | null; high: number | null; n: number } | null; stage?: { name: string; sessions: number; travelled: number }; for: string[]; against: string[]; catalysts: { kind: string; at: string | null; seen?: string; text: string; link?: string; source?: string }[] }
 export interface Forming { ticker: string; name: string | null; industry: string | null; category: WaveCategory; side: 'buy' | 'short'; tenth: number; chance: number; usual: number; days: number; level: number; close: number; signs: string[]; report?: string | null }
 export interface GroupState { name: string; state: string; ahead_21: number; ahead_63: number; above: number; was: number; n: number }
 interface SetupPeriod { trades: number; net: number; win: number; gain: number; loss: number; ex: Sure | null }
@@ -993,8 +993,34 @@ interface JournalSide { trades: number; net: number; ex: number; win: number; fa
 export interface IntelResponse { available: boolean; as_of: string; trade_date: string; updated: string; looked: number; rows: Opportunity[]; forming: Forming[]; sectors: GroupState[]; industries: GroupState[]; left: { why: string; n: number }[]
   market: { state: string; since: string; sessions: number; figures: Record<string, number>; month_ago: Record<string, number>; past: { state: string; days: number; mkt_21: Sure | null; mkt_63: Sure | null; ret_21: Sure | null; ret_63: Sure | null; usual: Record<string, number> } | null }
   strategies: { agree: { ticker: string; name: string | null; buy: string[]; short: string[] }[]; differ: { ticker: string; name: string | null; buy: string[]; short: string[] }[]; redundant: Overlap[]; conflicts: Overlap[] }
-  journal: { rows: number; evenings: number; since: string | null; named: number; running: number; over: number; needed: number; groups: { side: string; shown: JournalSide | null; left: JournalSide | null }[]; order?: Record<string, number> }
+  journal: { rows: number; evenings: number; since: string | null; named: number; running: number; over: number; needed: number; groups: { side: string; shown: JournalSide | null; left: JournalSide | null }[]; order?: { by: string; trades: number; like: number | null; gap: number; net: number; won: number }[]
+    status?: { status: string; shown: number; left: number }[]; frozen?: number; changed?: number; whole?: boolean; log?: { as_of: string; stocks: number; setups: number; shown: number; buys: number; shorts: number; market: string; recorded_at: string }[] }
   study: { setups: SetupRecord[]; ranking: Record<'buy' | 'short', Record<string, { learn: Sure | null; check: Sure | null }>>; ignition: Record<WaveCategory, { up: IgnitionRecord; dn: IgnitionRecord }>; groups: { kind: string; h: number; state: string; rows: number; learn: Sure | null; check: Sure | null }[] } }
+type AnswerKey = 'potential' | 'direction' | 'magnitude' | 'duration' | 'wait' | 'risk'
+export interface LeadAnswers { h: number; size_needed: number; with: number; against: number; base_with: number; base_against: number; size: number[]; when: number[]; better_price: number; better_usual: number; hurt: number[]; places: Record<AnswerKey, number>; beats: Record<AnswerKey, boolean> }
+export interface LeadAlike { cases: number; holds: Record<string, { range: number[]; ahead: number; rose: number; up: number; down: number }>; closest: { t: string; d: string; r21: number; r63: number; r126: number }[] }
+export interface LeadCondition { axis: string; value: string; label: string; n: number; net: number | null; low: number | null; high: number | null }
+/** mean, low, high, chance of luck */
+export type Est = [number, number, number, number] | null
+export interface WaveLab { available: boolean; sizes: Record<string, number>; own: number; features: Record<string, string>
+  answers: { h: number; question: string; words: string; rival: string; learn: Est; check: Est; simple: Est; gain: Est; beats: boolean; why: string[] }[]
+  lists: { h: number; side: string; period: string; net: Est; ex: Est; rows: number }[]
+  detect: { h: number; side: number; stage: string; period: string; waves: number; found: number; after: number | null; left: number | null; worst: number | null; signals: number; right: number; wrong_way: number; any_day: number }[]
+  stages: WaveStage[]; catalysts: (WaveStage & { catalyst: string })[]
+  others: Record<string, { rows: Record<string, number>; facts: ({ feature: string; rise_holds: boolean; fall_holds: boolean; sets_apart: boolean } & Record<string, number | string | boolean>)[] }>
+  alike: { library: number; asked: number; horizons: Record<string, { order: Sure; up: Sure; down: Sure; held: { said: number; was: number; below: number; above: number }; fifths: number[] }> }
+  replay: { evening: string; setups: number; study: number; both: number; same_net: number; compared: number; extra: number; largest: number | null }[] }
+export interface WaveStage { category: WaveCategory; wave: number; stage: string; h: number; rows: number; with?: number; against?: number; with_any?: number; against_any?: number; learn_net: Est; learn_ex: Est; check_net: Est; check_ex: Est }
+export interface MatrixCell { rule: string; axis: string; value: string; n: number; label: string; found: boolean; held: boolean; net: number | null; low: number | null; high: number | null; ex: number | null; learn_net: number | null; learn_ex: number | null; check_net: number | null; check_ex: number | null }
+export interface ConditionLab { available: boolean; names: Record<string, string>; axes: Record<string, { title: string; values: string[] }>; labels: Record<string, string>; cells: MatrixCell[]
+  summary: { found: number; held: number; ahead_again: number; cells: number; judged: number; by_luck: number[]; labels: Record<string, number> }
+  hypotheses: { n: number; what: string; why: string; learn: Est; check: Est; learn_net: Est; check_net: Est; supported: boolean; chance_learn: number; chance_check: number }[]
+  rankers: Record<string, Record<string, Record<'learn' | 'check', { gap: Est; net: Est; ex: Est; won: number }>>>
+  pairs: { a: string; b: string; share: number; both: number; alike: number | null; kind: string }[] }
+export interface AccountMeasure { sessions: number; a_year?: number; swing?: number; sharpe?: number; worst_fall?: number; low?: number | null; high?: number | null; turnover?: number; fees?: number; borrowed?: number; spy_a_year?: number; average_a_year?: number; beta?: number; largest?: number; sector?: number; names?: number }
+export interface BookLab { available: boolean; chosen: string; equity: number; first: string; last: string; shown: string[]; curves: Record<string, Record<string, number>>; runs: { version: string; side: 'both' | 'buys'; run: string; learn: AccountMeasure; check: AccountMeasure; all: AccountMeasure }[]
+  anatomy: Record<string, { years: Record<string, number>; legs: Record<'learn' | 'check', Record<string, number>>; best: Record<'learn' | 'check', { 'without the best 10 names': number }> }> & { borrow: { version: string; thin_borrow: number; learn: AccountMeasure; check: AccountMeasure }[] }
+  live: { version: string; start: string; as_of: string; evenings: number; equity: number; begin: number; fees: number; borrowed: number; curve: { d: string; net: number; gross: number; buys: number; spy: number; average: number }[]; held: { ticker: string; side: string; shares: number; value: number }[] } | null }
 export interface Overlap { a: [number, string]; b: [number, string]; share: number; both: number; a_name?: string | null; b_name?: string | null }
 export interface LabSpec { category: WaveCategory; kinds: SetupKind[]; side: 'buy' | 'short' | 'both'; exit: 'time' | 'stop' | 'two' | 'three'; weights: Record<ScoreName, number>; least: number; most_risk: number; markets: string[]; agree: number; clean: boolean; top: number }
 export interface LabMeasure { trades: number; net?: number; win?: number; gain?: number; loss?: number; ex?: Sure | null; luck?: number | null; fall?: number; sorting?: Sure | null; years?: { y: string; ex: number; net: number; n: number }[] }
@@ -1038,6 +1064,9 @@ export const api = {
   system: () => get<SystemResponse>('/system'),
   journal: () => get<JournalResponse>('/journal'),
   intel: () => get<IntelResponse>('/intel'),
+  labWaves: () => get<WaveLab>('/lab/waves'),
+  labConditions: () => get<ConditionLab>('/lab/conditions'),
+  labBook: () => get<BookLab>('/lab/book'),
   labOptions: () => get<LabOptions>('/lab/opportunities'),
   labRun: (spec: LabSpec, check: boolean) => post<LabResult>('/lab/opportunities', { spec, check }),
   bigMoves: (year?: number) => get<BigMovesResponse>(`/big-moves${year ? `?year=${year}` : ''}`),

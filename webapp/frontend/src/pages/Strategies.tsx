@@ -1,6 +1,7 @@
 import { api } from '../lib/api'
 import { useState } from 'react'
 import { OpportunityLab } from '../components/OpportunityLab'
+import { BookAccount, ConditionsLab, WavesLab } from '../components/Research'
 import { useAsync } from '../lib/useAsync'
 import { Card, PageHeader, Spinner, ErrorBanner, Badge } from '../components/ui'
 
@@ -37,17 +38,17 @@ function CriteriaPanel() {
 
 export default function Strategies() {
   const strategies = useAsync(() => api.strategies(), [])
-  const [view, setView] = useState<'lab' | 'baseline'>('lab')
+  const [view, setView] = useState<'lab' | 'waves' | 'conditions' | 'book' | 'baseline'>('lab')
 
   return (
     <div>
-      <PageHeader title="Strategies and lab" subtitle="Try mixes of setups, filters, scores and exits on past trades, or look up the baseline strategies" />
-      <div className="mb-4 flex gap-1 border-b border-gray-200">
-        {([['lab', 'Lab'], ['baseline', 'Baseline strategies']] as const).map(([v, label]) => (
+      <PageHeader title="Strategies and lab" subtitle="Try mixes on past trades, and see what the research found about waves, conditions and the Daily Book as an account" />
+      <div className="mb-4 flex flex-wrap gap-1 border-b border-gray-200">
+        {([['lab', 'Try a mix'], ['waves', 'Waves'], ['conditions', 'Conditions'], ['book', 'Daily Book account'], ['baseline', 'Baseline strategies']] as const).map(([v, label]) => (
           <button key={v} onClick={() => setView(v)} aria-pressed={v === view} className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition ${v === view ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{label}</button>
         ))}
       </div>
-      {view === 'lab' ? <OpportunityLab /> : <>
+      {view === 'lab' ? <OpportunityLab /> : view === 'waves' ? <WavesLab /> : view === 'conditions' ? <ConditionsLab /> : view === 'book' ? <BookAccount /> : <>
       <CriteriaPanel />
 
       {strategies.loading && <Spinner />}

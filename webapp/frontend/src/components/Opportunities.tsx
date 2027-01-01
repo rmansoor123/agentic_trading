@@ -47,6 +47,34 @@ function Plan({ r }: { r: Opportunity }) {
   )
 }
 
+const RULES: Record<string, string> = { momentum: 'six-month return', calm: 'calm swings', reversal: 'five-day reversal', liquid: 'dollars traded' }
+
+function Depth({ r }: { r: Opportunity }) {
+  const a = r.answers, k = r.alike, buy = r.side === 'buy', hold = a ? String(a.h) : '', s = k?.holds[hold], bad = r.conditions?.filter((c) => c.label === 'negative') ?? [], good = r.conditions?.filter((c) => c.label === 'positive') ?? []
+  const row = (q: string, text: string, useful: boolean) => <li key={q} className="py-1"><b className="font-medium text-gray-900">{q}</b> {text}{!useful && <span className="text-gray-600"> Weak evidence: no better than a simple rule.</span>}</li>
+  return (
+    <details className="mt-3 text-sm text-gray-700"><summary className="cursor-pointer font-medium text-indigo-700 hover:text-indigo-900">Likely size, timing, similar cases and conditions</summary>
+      <div className="mt-2 grid gap-4 md:grid-cols-2">
+        {a && <div><h4 className="font-medium text-gray-900">What stocks like this did in 2021 to 2026, within {a.h} sessions</h4><ul className="mt-1 divide-y divide-gray-100">
+          {row('Large move?', `${pct(a.with, 1)} made ${pct(a.size_needed, 0)} or more ${buy ? 'up' : 'down'}, ${pct(a.against, 1)} the other way; usual is ${pct(a.base_with, 1)} and ${pct(a.base_against, 1)}.`, a.beats.potential)}
+          {row('Which way?', `Its profile leans this way more than ${Math.round(a.places.direction)}% of stocks.`, a.beats.direction)}
+          {row('How far?', `Half of them went ${a.size[0].toFixed(1)} to ${a.size[2].toFixed(1)} times their usual distance, either way.`, a.beats.magnitude)}
+          {row('When?', `Half made their largest move between sessions ${Math.max(1, Math.round(a.when[0] * a.h))} and ${Math.round(a.when[2] * a.h)}.`, a.beats.duration)}
+          {row('Wait for a better price?', `${pct(a.better_price, 0)} offered a clearly better one in the first ${Math.ceil(a.h / 5)} ${Math.ceil(a.h / 5) === 1 ? 'session' : 'sessions'}; usual is ${pct(a.better_usual, 0)}.`, a.beats.wait)}
+          {row('How far against it?', `Half of them went ${pct(Math.min(Math.abs(a.hurt[0]), Math.abs(a.hurt[2])), 0)} to ${pct(Math.max(Math.abs(a.hurt[0]), Math.abs(a.hurt[2])), 0)} against a ${buy ? 'buyer' : 'short'} on the way.`, a.beats.risk)}</ul></div>}
+        <div>
+          {k && <><h4 className="font-medium text-gray-900">The {k.cases} most similar cases of 2014 to 2020</h4>
+            {s ? <p className="mt-1">After {hold} sessions the middle one was {signedPct(s.range[1], 1)}; eight in ten lay between {signedPct(s.range[0], 0)} and {signedPct(s.range[2], 0)}. {pct(s.rose, 0)} rose. Such ranges were too narrow in our check: they held 7 in 10.</p> : <p className="mt-1">Similar cases are followed for 21 sessions or longer, this trade is shorter. After 21 sessions the middle one was {signedPct(k.holds['21'].range[1], 1)}.</p>}
+            <p className="mt-1 text-gray-600">Closest: {k.closest.map((c) => `${c.t.replace('~', '')} ${new Date(`${c.d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })} (${signedPct(hold === '63' ? c.r63 : hold === '126' ? c.r126 : c.r21, 0)})`).join(', ')}</p></>}
+          {r.conditions && r.conditions.length > 0 && <><h4 className="mt-3 font-medium text-gray-900">This setup under tonight's conditions</h4>
+            <p className="mt-1">{good.length ? `Makes money: ${good.map((c) => `${c.axis.toLowerCase()} ${c.value}`).join(', ')}. ` : ''}{bad.length ? `Lost money in the past with: ${bad.map((c) => `${c.axis.toLowerCase()} ${c.value} (${signedPct(c.net ?? 0, 1)})`).join(', ')}.` : 'None of tonight\u2019s conditions is a proven loser for it.'}{!good.length && ' None is a proven winner.'}</p></>}
+          {r.simple && <><h4 className="mt-3 font-medium text-gray-900">Where simple rules would put it, of {r.of}</h4><p className="mt-1">{Object.entries(r.simple).map(([n, v]) => `${RULES[n]}: number ${v}`).join(', ')}. Ours: number {r.place}.</p></>}
+        </div>
+      </div>
+    </details>
+  )
+}
+
 function Card1({ r }: { r: Opportunity }) {
   return (
     <li className="border-t border-gray-100 py-4 first:border-t-0">
@@ -54,9 +82,11 @@ function Card1({ r }: { r: Opportunity }) {
         <div className="flex flex-wrap items-center gap-2"><Side s={r.side} /><Ticker t={r.ticker} /><span className="text-sm text-gray-600">{r.name}</span></div>
         <div className="tnum text-sm text-gray-600">closed at {usd(r.close, 2)}, {mktcap(r.dollars)} a day</div>
       </div>
-      <p className="mt-1 text-sm text-gray-700"><b className="font-medium text-gray-900">{KINDS[r.kind]}.</b> {WAVE[r.category]}. {PERSONA[r.persona]}. Number {r.place} of {r.of} with this setup, rank score {Math.round(r.rank)}.</p>
+      <p className="mt-1 text-sm text-gray-700"><b className="font-medium text-gray-900">{KINDS[r.kind]}.</b> {WAVE[r.category]}. {PERSONA[r.persona]}. Number {r.place} of {r.of} with this setup, rank score {Math.round(r.rank)}.{r.stage && ` Its ${r.category} wave is ${r.stage.name}, for ${r.stage.sessions} ${r.stage.sessions === 1 ? 'session' : 'sessions'}.`}</p>
+      {r.money && <p className="mt-1 text-sm text-gray-700"><Badge tone={r.money.label === 'positive' ? 'green' : r.money.label === 'negative' ? 'red' : 'gray'}>{r.money.label === 'negative' ? 'Lost money in the past' : r.money.label === 'positive' ? 'Made money in both periods' : 'Not proven to make money'}</Badge> {r.money.net != null && <span className="tnum">{signedPct(r.money.net, 1)} a trade after costs (range {signed(r.money.low!)} to {signed(r.money.high!)}), {r.money.n.toLocaleString()} trades.</span>}</p>}
       <Scores r={r} />
       <Plan r={r} />
+      <Depth r={r} />
       <div className="mt-3 grid gap-4 text-sm md:grid-cols-2">
         <div><h4 className="font-medium text-gray-900">Speaks for it</h4>{r.for.length ? <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">{r.for.map((x) => <li key={x}>{x}</li>)}</ul> : <p className="mt-1 text-gray-600">Nothing beyond the setup itself.</p>}</div>
         <div><h4 className="font-medium text-gray-900">Speaks against it</h4>{r.against.length ? <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">{r.against.map((x) => <li key={x}>{x}</li>)}</ul> : <p className="mt-1 text-gray-600">Nothing found.</p>}</div>
@@ -165,7 +195,10 @@ function Evidence({ d }: { d: IntelResponse }) {
         <div className="mt-3 overflow-x-auto"><table className="w-full"><thead><tr className="text-xs text-gray-600"><th className="px-2 pb-2 text-left font-medium">Score</th>{['Buys, 2014 to 2020', 'Buys, 2021 to 2026', 'Shorts, 2014 to 2020', 'Shorts, 2021 to 2026'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
           <tbody>{['rank', ...SCORE.map((s) => s[0])].map((k) => <tr key={k} className="border-t border-gray-100"><td className="px-2 py-1.5">{name[k]}</td>{(['buy', 'short'] as const).flatMap((s) => (['learn', 'check'] as const).map((p) => <td key={s + p} className={td}>{points(rk[s][k][p])} <span className="text-gray-500">({range(rk[s][k][p])})</span></td>))}</tr>)}</tbody></table></div></Card>
       <Card className="p-5"><h3 className="text-base font-semibold text-gray-900">The journal so far</h3>
-        <p className="mt-1">{j.rows.toLocaleString()} candidates over {j.evenings} {j.evenings === 1 ? 'evening' : 'evenings'}{j.since && ` since ${day(j.since)}`}, written before the next open and never changed. {j.over} trades have run their full time; results appear here from {j.needed}.</p>
+        <p className="mt-1">{j.rows.toLocaleString()} candidates over {j.evenings} {j.evenings === 1 ? 'evening' : 'evenings'}{j.since && ` since ${day(j.since)}`}, written before the next open and never changed. {j.over} trades have run their full time; results appear here from {j.needed}.{j.changed ? ` ${j.changed} first results would differ with today's prices; the first ones are kept.` : ''}{j.whole === false && ' Warning: a line of the evening log was changed after it was written.'}</p>
+        {j.status && <div className="mt-3 overflow-x-auto"><table className="w-full max-w-3xl"><thead><tr className="text-xs text-gray-600"><th className="px-2 pb-2 text-left font-medium">What became of them</th><th className={th}>Shown</th><th className={th}>Left out</th></tr></thead><tbody>{j.status.map((x) => <tr key={x.status} className="border-t border-gray-100"><td className="px-2 py-1.5">{STATE[x.status]}</td><td className={td}>{x.shown.toLocaleString()}</td><td className={td}>{x.left.toLocaleString()}</td></tr>)}</tbody></table></div>}
+        {j.log && j.log.length > 0 && <div className="mt-4 overflow-x-auto"><h4 className="font-medium text-gray-900">Every evening, also those with nothing to show</h4><table className="mt-2 w-full max-w-3xl"><thead><tr className="text-xs text-gray-600"><th className="px-2 pb-2 text-left font-medium">After the close of</th><th className={th}>Stocks looked at</th><th className={th}>Setups</th><th className={th}>Buys shown</th><th className={th}>Shorts shown</th></tr></thead><tbody>{j.log.map((x) => <tr key={x.as_of} className="border-t border-gray-100"><td className="px-2 py-1.5">{day(x.as_of)}</td><td className={td}>{x.stocks.toLocaleString()}</td><td className={td}>{x.setups.toLocaleString()}</td><td className={td}>{x.buys}</td><td className={td}>{x.shorts}</td></tr>)}</tbody></table></div>}
+        {j.order && j.order.length > 0 && <div className="mt-4 overflow-x-auto"><h4 className="font-medium text-gray-900">Which order worked best so far</h4><table className="mt-2 w-full max-w-3xl"><thead><tr className="text-xs text-gray-600"><th className="px-2 pb-2 text-left font-medium">Ordered by</th><th className={th}>Trades</th><th className={th}>Best fifth against the rest</th><th className={th}>Best fifth made</th><th className={th}>Made money</th></tr></thead><tbody>{j.order.map((x) => <tr key={x.by} className="border-t border-gray-100"><td className="px-2 py-1.5">{Cap(x.by === 'rank' ? 'our rank' : x.by)}</td><td className={td}>{x.trades}</td><td className={td}>{signedPct(x.gap, 1)}</td><td className={td}>{signedPct(x.net, 1)}</td><td className={td}>{pct(x.won, 0)}</td></tr>)}</tbody></table></div>}
         {j.over >= j.needed && <div className="mt-3 overflow-x-auto"><table className="w-full max-w-3xl"><thead><tr className="text-xs text-gray-600"><th className="px-2 pb-2 text-left font-medium">Group</th><th className={th}>Trades</th><th className={th}>Average, after costs</th><th className={th}>Against the average stock</th><th className={th}>Made money</th><th className={th}>Deepest fall</th></tr></thead>
           <tbody>{j.groups.flatMap((g) => ([['shown', 'shown'], ['left', 'left out']] as const).map(([k, l]) => { const x = g[k]; return x && <tr key={g.side + k} className="border-t border-gray-100"><td className="px-2 py-1.5">{g.side === 'buy' ? 'Buys' : 'Shorts'}, {l}</td><td className={td}>{x.trades}</td><td className={td}>{signedPct(x.net, 1)}</td><td className={td}>{signedPct(x.ex, 1)}</td><td className={td}>{pct(x.win, 0)}</td><td className={td}>{signedPct(x.fall, 1)}</td></tr> }))}</tbody></table></div>}
       </Card>
@@ -173,6 +206,7 @@ function Evidence({ d }: { d: IntelResponse }) {
   )
 }
 
+const STATE: Record<string, string> = { pending: 'Waiting for the entry', running: 'Entered, still held', completed: 'Entered and finished', unfilled: 'Never entered: the price did not come', repeat: 'Same setup already held, no second trade', unresolved: 'No result: the price record cannot be trusted' }
 const TABS = [['ranked', 'Ranked'], ['forming', 'Forming now'], ['market', 'Market and industries'], ['strategies', 'Strategies together'], ['evidence', 'How well it works']] as const
 
 export function Opportunities() {

@@ -22,11 +22,11 @@ from barstore.opportunity.journal import opens_at
 
 KEY = ["as_of", "ticker", "category", "kind", "side"]
 COLUMNS = [*KEY, "sid", "industry", "market", "grade", *S.SCORES, "rank", "place", "of", "shown", "why", "close", "level_x", "stop_x", "agree", "differ", "recorded_at"]
-PLAN = [*KEY, "trigger", "valid", "use_stop", "hold", "cost", "borrow", "persona", "swing", "points", "facts"]
+PLAN = [*KEY, "trigger", "valid", "use_stop", "hold", "cost", "borrow", "persona", "swing", "points", "facts", "answers"]
 STATUS = {"pending": "Waiting for its entry", "running": "Entered, holding time not over", "completed": "Entered and over", "unfilled": "Never entered: the price did not come, or there was no open",
           "repeat": "Not a new trade: an earlier signal of the same setup was still held", "unresolved": "No result: the price record cannot be trusted or stops without proof"}
 MOVED = 0.02                                           # the evening's close differs this much from the record of today: the past was rewritten
-CODE = ("intel/lifecycle.py", "intel/setups.py", "intel/tonight.py", "intel/market.py", "intel/answers.py", "intel/forward.py", "lab/engine.py", "opportunity/features.py")
+CODE = ("intel/lifecycle.py", "intel/setups.py", "intel/tonight.py", "intel/market.py", "intel/answers.py", "intel/matrix.py", "intel/forward.py", "lab/engine.py", "opportunity/features.py")
 RULES = ("intel/weights.json", "intel/results.json", "intel/answers.json", "intel/matrix.json")
 
 
@@ -93,7 +93,7 @@ def results(book: pd.DataFrame, D, plans: pd.DataFrame | None = None) -> pd.Data
     b = book.reset_index(drop=True)
     b = b.assign(**{c: None for c in ("why",) if c not in b})
     if plans is not None and len(plans):
-        b = b.merge(plans.drop(columns=["swing", "points", "facts", "persona"], errors="ignore"), on=KEY, how="left", validate="one_to_one")
+        b = b.merge(plans.drop(columns=["swing", "points", "facts", "persona", "answers"], errors="ignore"), on=KEY, how="left", validate="one_to_one")
     else:
         b = b.assign(trigger=None, valid=np.nan, use_stop=None, hold=np.nan, cost=np.nan, borrow=np.nan)
     b["frozen"] = b["hold"].notna()
@@ -139,7 +139,7 @@ def results(book: pd.DataFrame, D, plans: pd.DataFrame | None = None) -> pd.Data
         for (a, k), i in at.items():                                  # no trade of its own
             window = range(a + 1, a + 1 + (valid if trigger == "break" else 1))
             came = [n for n in window if n < T and np.isfinite(w["open"][n, k])]
-            hit = [n for n in came if trigger == "open" or (w["high"][n, k] >= level[a, k] if s > 0 else w["low"][n, k] <= level[a, k])]
+            hit = [n for n in came if trigger == "open" or E.reached(w, n, k, s, level[a, k])]
             if hit and (not use or np.isfinite(stop[a, k])):
                 say([i], "repeat", "")
             elif hit:
@@ -193,7 +193,32 @@ def settle(old: pd.DataFrame | None, r: pd.DataFrame, today: str) -> tuple[pd.Da
     return book, r, changed
 
 
-def judge(r: pd.DataFrame) -> dict:
+def order(over: pd.DataFrame, plans: pd.DataFrame | None) -> list[dict]:
+    """Which order would have been best? Every ranker on the finished trades of the journal, all candidates, shown or not: the system's rank, its scores, the wave answers, and four plain rules. Within evening and side, so a good
+    week does not pass for good ranking. `like`: how alike the order and the result are (-1 to 1); `gap`: the best fifth against the rest; `net`: what the best fifth made; `won`: how many of it made money."""
+    x = over.copy()
+    s = np.where(x["side"].eq("buy"), 1, -1)
+    col = {"rank": x["rank"], **{k: (-x[k] if k == "risk" else x[k]) for k in S.SCORES}}
+    col |= {f"rank without {k}": S.rank(x, k) for k in S.SCORES}
+    if plans is not None and len(plans):
+        p = x[KEY].merge(plans[[*KEY, "facts", "answers"]], on=KEY, how="left")
+        get = lambda c, k: pd.Series([json.loads(v).get(k, np.nan) if isinstance(v, str) and v else np.nan for v in p[c]], x.index, dtype=float)
+        col |= {"six-month return": s * get("facts", "r_126"), "calm swings": -get("facts", "vol_21"), "five-day reversal": -s * get("facts", "r_5"), "dollars traded": get("facts", "dollars")}
+        col |= {"wave potential": get("answers", "potential"), "wave direction": s * get("answers", "direction"), "wave size": get("answers", "magnitude"), "small move against it": -get("answers", "fall").where(s > 0, get("answers", "rise"))}
+    out, group = [], [x["as_of"], x["side"]]
+    place, seen = x["ex"].groupby(group).rank(pct=True), lambda v: v.notna() & x["ex"].notna()
+    for name, v in col.items():
+        k = seen(v)
+        if k.sum() < V.LEAST:
+            continue
+        r = v[k].groupby([g[k] for g in group]).rank(pct=True)
+        top = r > .8
+        rest = x["ex"][k].where(~top).groupby([g[k] for g in group]).transform("mean")
+        out.append({"by": name, "trades": int(k.sum()), "like": round(float(np.corrcoef(r, place[k])[0, 1]), 3) if r.std() > 0 else None, "gap": round(float((x["ex"][k] - rest)[top].mean()), 5), "net": round(float(x["net"][k][top].mean()), 5), "won": round(float((x["net"][k][top] > 0).mean()), 4)})
+    return out
+
+
+def judge(r: pd.DataFrame, plans: pd.DataFrame | None = None) -> dict:
     """What the journal can say about itself. Averages use completed trades whose whole holding time has passed; near the end only stops have ended, so counting those alone would be a biased choice."""
     r = r if "status" in r else r.assign(status=np.where(r["full"].astype(bool), "completed", "running")) if len(r) else r.assign(status=[])
     over = r[r["status"].eq("completed") & r["full"].astype(bool)]
@@ -205,7 +230,7 @@ def judge(r: pd.DataFrame) -> dict:
         sh = q["shown"].astype(bool)
         out["groups"].append({"side": side, "shown": f(q[sh]), "left": f(q[~sh])})
     if len(over) >= V.LEAST:
-        out["order"] = {k: round(float(np.corrcoef(over[k].rank(), over["ex"].rank())[0, 1]), 3) for k in ("rank", *S.SCORES)}
+        out["order"] = [{k: (v if not isinstance(v, float) or np.isfinite(v) else None) for k, v in x.items()} for x in order(over.reset_index(drop=True), plans)]
     return out
 
 
