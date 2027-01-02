@@ -93,3 +93,5 @@ What the parts above left open:
 - **Matched stocks** (1): at least five others of the same day, sector and thirds of swings and beta.
 - **Form of a stock**, the first that fits: breakout (short or micro wave igniting), pullback (top fifth over 126 sessions, above its 50-day average, lowest fifth over 5), reversal (lowest fifth over 63, top 40% over 21), consolidation (top third for quiet, within one daily swing times the root of 5 of its 20-day average), trending (on the same side of its 50-day average as that average moves, upper or lower 40% over 63), none clear.
 - **16**: states chosen each year need 200 or more finished cases that made money on average; with fewer, everything is traded. Strategies: the seven buying ones with holding times up to 63.
+- **The seven buying strategies** of 16: momentum 63, sector leader 42, pullback 5, breakout 10, emerging wave 21 and 63, reversal 10, catalyst 10.
+- **Wave lists**: the 10 and 20 best among the formations that began that day (70 to 150 on a usual day). A wave counts as missed when a move of 1.5 units begins and no formation began in the ten sessions before.
