@@ -73,9 +73,9 @@ def test_evidence_of_another_strategy_is_none():
     a = np.zeros(40)
     a[:5] = .45
     z, e = evening(leader_dir=a, turn_dir=a), past("leader", "buy", 42, proven=True)
-    won = {strategy("leader", "buy", 42): {"strategy": strategy("leader", "buy", 42), "over": 25, "low": .001}}
+    won = {strategy("leader", "buy", 42): {"strategy": strategy("leader", "buy", 42), "passed": True}}
     assert set(find(z, e, won)["class"]) == {B.VALID}
-    other = {strategy("leader", "buy", 42): {"strategy": R.strategy("leader", "buy", 42, R.HELD), "over": 25, "low": .001}}
+    other = {strategy("leader", "buy", 42): {"strategy": R.strategy("leader", "buy", 42, R.HELD), "passed": True}}
     assert set(find(z, e, other)["class"]) == {B.PAPER}
     e["leader|buy|42"]["strategy"] = R.strategy("leader", "buy", 42, R.HELD)
     assert set(find(z, e, won)["class"]) == {B.RESEARCH}

@@ -197,7 +197,7 @@ def frame(q, z, side, size="equal"):
     """Trades for the account from a table of study.table()."""
     on = (z["entry"] == F.OPENED).to_numpy() & ~np.isin(z["how"], (F.NEVER,))
     a, b = q[on].reset_index(drop=True), z[on].reset_index(drop=True)
-    return pd.DataFrame({"j": a["j"], "side": side, "at": b["at"], "px": b["px"].astype(float), "out": b["out"], "px_out": b["px_out"].astype(float), "at_open": b["at_open"], "half_at": b["half_at"], "half_px": b["half_px"].astype(float), "away": (b["stop0"].astype(float) / b["px"] - 1).abs(), "sd": a["sd"], "vol_21": a["vol_21"],
+    return pd.DataFrame({"j": a["j"], "side": side, "at": b["at"], "px": b["px"].astype(float), "out": b["out"], "px_out": b["px_out"].astype(float), "at_open": b["at_open"], "half_at": b["half_at"], "half_px": b["half_px"].astype(float), "how": b["how"], "stale": b["stale"], "away": (b["stop0"].astype(float) / b["px"] - 1).abs(), "sd": a["sd"], "vol_21": a["vol_21"],
                          "dollars": a["dollars"], "sector": pd.factorize(a["sector"].fillna("Unknown"), sort=True)[0], "order": a["order"], "fee": X.one_way(a["dollars"], a["vol_21"]), "rate": X.borrow_rate(a["si"], a["dollars"]) if side < 0 else 0.0})
 
 

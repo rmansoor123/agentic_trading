@@ -30,7 +30,7 @@ def table(W, q: pd.DataFrame, h: int, side: int, p: R.Plan) -> pd.DataFrame:
         after = np.where(over & (y["out"] < t + h) & (t + h < W.T), side * (end / y["px_out"] - 1), np.nan)
     f = lambda v: np.asarray(v, "float32")
     return pd.DataFrame({"net": f(np.where(over, y["ret"] - c, np.where(never, 0.0, np.nan))), "ret": f(np.where(over, y["ret"], np.nan)), "avg": f(b["avg"]), "spy": f(b["spy"]), "how": y["how"], "entry": x["how"], "days": y["days"].astype("int16"),
-                         "mae": f(y["mae"]), "mfe": f(y["mfe"]), "gap": f(y["gap"]), "cost": f(np.where(on, c, 0.0)), "after": f(after), "at": x["at"], "out": y["out"], "px": f(x["px"]), "px_out": f(y["px_out"]), "at_open": y["at_open"], "half_at": y["half_at"], "half_px": f(y["half_px"]), "stop0": f(y["stop0"])})
+                         "mae": f(y["mae"]), "mfe": f(y["mfe"]), "gap": f(y["gap"]), "cost": f(np.where(on, c, 0.0)), "after": f(after), "at": x["at"], "out": y["out"], "px": f(x["px"]), "px_out": f(y["px_out"]), "at_open": y["at_open"], "half_at": y["half_at"], "half_px": f(y["half_px"]), "stop0": f(y["stop0"]), "stale": y["stale"]})
 
 
 def cut(r: dict | None) -> list | None:

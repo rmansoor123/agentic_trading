@@ -55,7 +55,7 @@ def standing(W, q: pd.DataFrame, p: R.Plan) -> pd.DataFrame:
         c = F.cost(g["dollars"].to_numpy(float), g["vol_21"].to_numpy(float), g["si"].to_numpy(float), int(s), y["days"])
         b = F.average(W, x, y, int(s))
         out.append(pd.DataFrame({"id": g["id"].to_numpy(), "ticker": g["ticker"].to_numpy(), "side": s, "h": h, "j": j, "t": t, "entry": x["how"], "at": x["at"], "px": x["px"], "decided": x["decided"], "how": y["how"], "out": y["out"], "px_out": y["px_out"], "ret": y["ret"], "days": y["days"], "cost": c, "stop0": y["stop0"], "lvl": y["lvl"], "goal": y["goal"],
-                                 "half_at": y["half_at"], "half_px": y["half_px"], "at_open": y["at_open"], "pend": y["pend"], "mae": y["mae"], "mfe": y["mfe"], "avg": b["avg"]}))
+                                 "half_at": y["half_at"], "half_px": y["half_px"], "at_open": y["at_open"], "stale": y["stale"], "pend": y["pend"], "mae": y["mae"], "mfe": y["mfe"], "avg": b["avg"]}))
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame()
 
 
@@ -167,7 +167,7 @@ def account(W, q: pd.DataFrame, x: pd.DataFrame, size: str = "equal"):
     a = x[(x["entry"] == F.OPENED)].merge(q[["id", "order", "sector", "dollars", "vol_21", "si", "sd"]], on="id")
     if a.empty:
         return None
-    f = pd.DataFrame({"j": a["j"], "side": a["side"], "at": a["at"], "px": a["px"], "out": a["out"], "px_out": a["px_out"], "at_open": a["at_open"], "half_at": a["half_at"], "half_px": a["half_px"], "away": (a["stop0"] / a["px"] - 1).abs(), "sd": a["sd"], "vol_21": a["vol_21"], "dollars": a["dollars"],
+    f = pd.DataFrame({"j": a["j"], "side": a["side"], "at": a["at"], "px": a["px"], "out": a["out"], "px_out": a["px_out"], "at_open": a["at_open"], "half_at": a["half_at"], "half_px": a["half_px"], "how": a["how"], "stale": a["stale"], "away": (a["stop0"] / a["px"] - 1).abs(), "sd": a["sd"], "vol_21": a["vol_21"], "dollars": a["dollars"],
                       "sector": pd.factorize(a["sector"].fillna("Unknown"))[0], "order": a["order"], "fee": X.one_way(a["dollars"], a["vol_21"]), "rate": np.where(a["side"] < 0, X.borrow_rate(a["si"], a["dollars"]), 0.0)}).reset_index(drop=True)
     return P.run(W, f, size, equity=EQUITY, first=int(q["t"].min()))
 

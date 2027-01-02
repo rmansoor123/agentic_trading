@@ -137,7 +137,7 @@ def levels(W, t, j, side: int, h: int, e: np.ndarray, decided: np.ndarray, stop:
 
 def hold(W, t: np.ndarray, j: np.ndarray, side: int, h: int, x: dict, stop: str = "usual", exit: str = "target", target: float | None = None, until: np.ndarray | None = None) -> dict[str, np.ndarray]:
     """What became of the trades opened in x (enter()). how, out (session), px_out, ret (before costs, of the whole position), days (sessions held, first and last included), mae, mfe (furthest against and for it until the exit), stop0, gap (loss beyond the
-    stop because the day opened there), half_at, half_px (a part sold before), late (sold after its time because nothing traded), at_open (sold at an open), lvl (the stop now). target: in units, instead of the rule's."""
+    stop because the day opened there), half_at, half_px (a part sold before), late (sold after its time because nothing traded), at_open (sold at an open), lvl (the stop now), stale (the first session without a price that can be trusted; -1: none). A trade without a result has no exit: no session, no price. target: in units, instead of the rule's."""
     O, H, L, C = (W[k] for k in ("open", "high", "low", "close"))
     T, n, s = W.T, len(t), side
     sd = _at(W["sd"], t, j)
@@ -226,9 +226,18 @@ def hold(W, t: np.ndarray, j: np.ndarray, side: int, h: int, x: dict, stop: str 
         last_ = np.where(closed, out["out"], T - 1)
         cross = on & (W["doubted"][np.minimum(last_ + 1, T), j] != W["doubted"][np.minimum(x["at"] + 1, T), j])
         out["how"][cross] = DOUBT
+        # no price to sell at, so nothing was sold: from the first doubtful session on its value stands still and its money stays tied
+        out["stale"] = np.where(out["how"] == UNRESOLVED, W["ends"][j] + 1, -1).astype("int32")
+        for i in np.flatnonzero(cross):
+            out["stale"][i] = x["at"][i] + 1 + np.argmax(W["doubted"][x["at"][i] + 2:last_[i] + 2, j[i]] != W["doubted"][x["at"][i] + 1, j[i]])
+        none = np.isin(out["how"], (UNRESOLVED, DOUBT))
+        out["out"][none], out["px_out"][none], out["at_open"][none], out["late"][none], out["gap"][none] = -1, np.nan, False, False, 0.0
+        undone = none & (out["half_at"] >= np.where(out["stale"] < 0, T, out["stale"]))
+        out["half_at"][undone], out["half_px"][undone] = -1, np.nan
+        closed, last_ = out["out"] >= 0, np.where(none, np.maximum(out["stale"] - 1, x["at"]), last_)
         out["ret"] = np.where(np.isin(out["how"], (UNRESOLVED, DOUBT, NEVER)), np.nan, ret)
         out["days"] = np.where(on, last_ - x["at"] + 1, 0).astype("int32")
-        out["mfe"], out["mae"] = np.where(on, s * (far / e - 1), np.nan), np.where(on, s * (near / e - 1), np.nan)
+        out["mfe"], out["mae"] = np.where(on & ~cross, s * (far / e - 1), np.nan), np.where(on & ~cross, s * (near / e - 1), np.nan)
         out["lvl"], out["goal"] = np.where(closed, np.nan, lvl), goal
         out["pend"] = pend & ~closed
     return out

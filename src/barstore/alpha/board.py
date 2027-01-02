@@ -9,7 +9,7 @@ from barstore.alpha import fusion as U
 from barstore.alpha.engines import NAMES, STRONG
 from barstore.intel import lifecycle as W
 
-COVER, SOON, CASES, EVENINGS = 0.60, 2, 100, 20
+COVER, SOON, CASES = 0.60, 2, 100
 WAVE = {5: "micro", 10: "micro", 21: "short", 42: "short", 63: "medium"}                       # the wave a holding time lives in
 TYPES = {5: "short", 10: "short", 21: "medium", 42: "medium", 63: "extended"}
 # key -> (name, holding times, why it might pay)
@@ -86,14 +86,14 @@ def paid(e: dict | None) -> bool:
 
 
 def classify(fits: bool, near: bool, hard: bool, strategy: str, past: dict | None, forward: dict | None = None) -> str:
-    """fits: candidate() without a doubtful price. strategy: the full name of what would be traded, category, side, time, plan and size. past: {strategy, early, late, proven}; forward: {strategy, over, low}, its finished paper trades. Evidence of
+    """fits: candidate() without a doubtful price. strategy: the full name of what would be traded, category, side, time, plan and size. past: {strategy, early, late, proven}; forward: {strategy, passed}, whether its paper trades meet every line of trade/promote.py. Evidence of
     another strategy is no evidence: then it stays a research candidate."""
     if not fits:
         return OBSERVE
     if not near or hard or not past or past.get("strategy") != strategy or not paid(past):
         return RESEARCH
     f = forward if forward and forward.get("strategy") == strategy else {}
-    return VALID if past.get("proven") and f.get("over", 0) >= EVENINGS and (f.get("low") or 0) > 0 else PAPER
+    return VALID if past.get("proven") and f.get("passed") is True else PAPER
 
 
 def state(stage: np.ndarray, far: np.ndarray, faster: np.ndarray) -> np.ndarray:

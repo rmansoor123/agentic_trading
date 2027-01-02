@@ -89,17 +89,17 @@ def test_a_candidate_needs_two_engines_and_none_against():
 
 def test_nothing_is_validated_without_its_own_forward_record():
     e = {"strategy": "a", "early": {"n": 500, "net": .01}, "late": {"n": 500, "net": .01}, "proven": True}
-    f = {"strategy": "a", "over": 25, "low": .001}
+    f = {"strategy": "a", "passed": True}
     c = lambda fits=True, near=True, hard=False, name="a", past=e, forward=f: B.classify(fits, near, hard, name, past, forward)
-    assert c() == B.VALID and c(forward=None) == B.PAPER and c(past={**e, "proven": False}) == B.PAPER and c(forward={**f, "over": 19}) == B.PAPER
+    assert c() == B.VALID and c(forward=None) == B.PAPER and c(past={**e, "proven": False}) == B.PAPER and c(forward={**f, "passed": False}) == B.PAPER == c(forward={"strategy": "a", "over": 25, "low": .001})
     assert c(hard=True) == c(near=False) == c(past=None) == B.RESEARCH and c(fits=False) == B.OBSERVE
     assert c(past={**e, "early": {"n": 99, "net": .1}}) == B.RESEARCH and c(past={**e, "late": {"n": 500, "net": -.1}}) == B.RESEARCH
 
 
 def test_evidence_of_another_plan_is_no_evidence():
     e = {"strategy": "a", "early": {"n": 500, "net": .01}, "late": {"n": 500, "net": .01}, "proven": True}
-    assert B.classify(True, True, False, "b", e, {"strategy": "b", "over": 25, "low": .001}) == B.RESEARCH
-    assert B.classify(True, True, False, "a", e, {"strategy": "b", "over": 25, "low": .001}) == B.PAPER
+    assert B.classify(True, True, False, "b", e, {"strategy": "b", "passed": True}) == B.RESEARCH
+    assert B.classify(True, True, False, "a", e, {"strategy": "b", "passed": True}) == B.PAPER
 
 
 def test_every_stage_has_one_state():

@@ -1,5 +1,5 @@
 """Trades in an account that has only so much money. Takes trades that were already followed (trade/follow.py) and decides, at each open and from what is known then, which are opened and how large. Limits hold at every fill. Prices can carry a held
-position over a limit: nothing new is added then, and the breach is counted; positions are not assumed to be saleable. A trade without a result stays at its last price and its money stays tied."""
+position over a limit: nothing new is added then, and the breach is counted; positions are not assumed to be saleable. A trade without a result is never sold: its value stands still at the last price that can be trusted, and its money stays tied."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from barstore.lab import engine as E
+from barstore.trade import follow as FL
 
 SESSIONS = 252
 
@@ -37,10 +38,15 @@ def wish(size: str, x: pd.DataFrame, L: Limits) -> np.ndarray:
 
 def run(W, x: pd.DataFrame, size: str = "equal", L: Limits = Limits(), equity: float = 200_000.0, first: int | None = None, last: int | None = None, log: list | None = None) -> pd.DataFrame:
     """x, one row a trade that found its entry: j, side, at, px, out (-1: not over), px_out, at_open, half_at, half_px, away, sd, vol_21, dollars, sector (a number), order (larger first), fee (one way), rate (borrowing a year), group (the stock: one
-    open trade each). Returns equity, long, short, held and the exposures at every close; log collects (session, row, units, price, what)."""
+    open trade each), how (code of the exit, optional), stale (the first session without a trusted price, optional; -1: none). Returns equity, long, short, held and the exposures at every close; log collects (session, row, units, price, what)."""
+    sold = x["out"].to_numpy() >= 0
+    if (sold & ~np.isfinite(x["px_out"].to_numpy(float))).any() or ("how" in x and (sold & ~np.isin(x["how"], FL.OVER)).any()):
+        raise ValueError("a trade without a result has an exit: nothing may be booked from it")
+    x = x if "stale" in x else x.assign(stale=-1)
     x = x.sort_values(["at", "order"], ascending=[True, False], kind="stable")
     row = x.index.to_numpy()
-    c = {k: x[k].to_numpy() for k in ("j", "side", "at", "px", "out", "px_out", "at_open", "half_at", "half_px", "dollars", "sector", "fee", "rate")}
+    c = {k: x[k].to_numpy() for k in ("j", "side", "at", "px", "out", "px_out", "at_open", "half_at", "half_px", "dollars", "sector", "fee", "rate", "stale")}
+    frozen = np.where(c["stale"] < 0, W.T, c["stale"])
     w_, both = wish(size, x, L), len(set(x["side"])) > 1
     first, last = int(c["at"].min()) - 1 if first is None else first, W.T - 1 if last is None else last
     O, P = W["open"], W["last"]
@@ -71,8 +77,8 @@ def run(W, x: pd.DataFrame, size: str = "equal", L: Limits = Limits(), equity: f
         a, b = begin[s], stop[s]
         if b > a and s > 0:
             jj = c["j"][held]
-            o = np.asarray(O[s, jj], float)
-            now = units * np.where(np.isfinite(o), o, P[s - 1, jj])
+            o = np.where(s < frozen[held], np.asarray(O[s, jj], float), np.nan)
+            now = units * np.where(np.isfinite(o), o, P[np.minimum(s, frozen[held]) - 1, jj])
             value = cash + float(now.sum())
             by = np.bincount(c["sector"][held], np.abs(now), minlength=n_sec)
             gross, net, have = float(np.abs(now).sum()), float(now.sum()), set(jj.tolist())
@@ -139,17 +145,17 @@ def run(W, x: pd.DataFrame, size: str = "equal", L: Limits = Limits(), equity: f
                 m &= s - c["out"][held] >= E.GONE
                 leave(m, c["px_out"][held])
                 held, units = held[~m], units[~m]
-        now = units * np.asarray(P[s, c["j"][held]], float)
+        now = units * np.asarray(P[np.minimum(s, frozen[held] - 1), c["j"][held]], float)
         owed = now < 0
         borrowed = float((-now[owed] * c["rate"][held][owed]).sum()) / SESSIONS
         cash -= borrowed
         value = cash + float(now.sum())
         by = np.bincount(c["sector"][held], np.abs(now), minlength=n_sec) if len(held) else np.zeros(1)
         v = max(value, 1e-9)
-        rows.append((s, value, float(now[now > 0].sum()) / v, float(now[now < 0].sum()) / v, len(held), opened, skipped, traded, fees, borrowed, float(np.abs(now).max() / v) if len(now) else 0.0, float(by.max() / v), float(now.sum() / v)))
+        rows.append((s, value, float(now[now > 0].sum()) / v, float(now[now < 0].sum()) / v, len(held), opened, skipped, traded, fees, borrowed, float(np.abs(now).max() / v) if len(now) else 0.0, float(by.max() / v), float(now.sum() / v), float(np.abs(now[s >= frozen[held]]).sum() / v)))
         if value <= .05 * equity:
             break
-    d = pd.DataFrame(rows, columns=["s", "equity", "long", "short", "held", "opened", "skipped", "traded", "fees", "borrowed", "largest", "sector", "net"])
+    d = pd.DataFrame(rows, columns=["s", "equity", "long", "short", "held", "opened", "skipped", "traded", "fees", "borrowed", "largest", "sector", "net", "unresolved"])
     return d.assign(date=W.days[d["s"]]).set_index("date")
 
 
@@ -167,4 +173,4 @@ def measure(d: pd.DataFrame, spy: pd.Series, L: Limits = Limits(), both: bool = 
     return {"a_year": f(max(e.iloc[-1], 1e-9) ** (1 / yrs) - 1), "swing": f(r.std() * SESSIONS ** .5), "sharpe": f(r.mean() / r.std() * SESSIONS ** .5) if r.std() > 0 else None, "sortino": f(r.mean() / down * SESSIONS ** .5) if down > 0 else None,
             "fall": f((e / e.cummax() - 1).min()), "tail": f(tail.mean()), "beta": f(beta), "alpha": f((r.mean() - beta * m.mean()) * SESSIONS), "spy": f(grow(m)), "same_exposure": f(grow(m * was)), "exposure": f((d["long"] - d["short"]).mean()),
             "held": f(d["held"].mean()), "turnover": f((d["traded"] / d["equity"]).sum() / yrs), "fees": f(((d["fees"] + d["borrowed"]) / d["equity"]).sum() / yrs), "largest": f(d["largest"].max()), "sector": f(d["sector"].max()),
-            "over_name": f((d["largest"] > lim).mean()), "over_sector": f((d["sector"] > L.sector).mean()), "over_net": f((d["net"].abs() > L.net).mean()) if both else None, "taken": f(d["opened"].sum() / max(d["opened"].sum() + d["skipped"].sum(), 1))}
+            "unresolved": f(d["unresolved"].mean()), "unresolved_end": f(d["unresolved"].iloc[-1]), "over_name": f((d["largest"] > lim).mean()), "over_sector": f((d["sector"] > L.sector).mean()), "over_net": f((d["net"].abs() > L.net).mean()) if both else None, "taken": f(d["opened"].sum() / max(d["opened"].sum() + d["skipped"].sum(), 1))}
