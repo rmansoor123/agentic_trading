@@ -18,7 +18,7 @@ Request: `docs/research/2027-01-01-user-phase-8-1-and-9.md`. Rules, committed be
 
 Tested (`tests/test_broken_runs.py`, 18 tests): a stop before and after every single write, on first and later evenings, each followed by three restarts; the $400,000 case of the review; files without a line; a cut line; a changed file; forged double starts, fills and sales; two runs at once. Each restart gives the same book as a run that was never stopped. With one number changed in a copy of the live book, the board still came out with all its rows and the fault in words.
 
-**The forward accounts.** The evening of Dec 31 is byte for byte as it was: 29, 51 and 51 orders, $200,000 each. From the next evening the accounts ask in the order of the board and keep the whole list of candidates with rank, place and reason (rule version 2). Orders already given keep version 1. Records of Dec 31 have no version stamp, so they are shown but do not count towards a promotion check.
+**The forward accounts.** The evening of Dec 31 is byte for byte as it was: 29, 51 and 51 orders, $200,000 each. From the next evening the accounts ask in the order of the board and keep the whole list of candidates with rank, place and reason (rule version 2). Orders already given keep version 1. Records of Dec 31 have no version stamp, so the page shows them as written by earlier rules and never adds them to later ones.
 
 ## 1.2 Waves
 

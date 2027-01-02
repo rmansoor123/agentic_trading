@@ -216,7 +216,11 @@ Each lead on the page now answers five questions apart: good setup, past evidenc
 
 ## 10. Tests
 
-2,825 pass, 2 skipped, none fail. New: broken runs, outcomes of waves, ranking, versions, parts of accounts and attribution, risk, shadow accounts. The frontend builds; the new pages were opened in a browser without errors.
+2,830 pass, 2 skipped, none fail. New: broken runs, outcomes of waves, ranking, versions, parts of accounts and attribution, risk, shadow accounts. The frontend builds; the new pages were opened in a browser without errors.
+
+**An independent review of the code found eight faults before anything was live; all are corrected.** The two serious ones were in the five followed accounts: a stock that stops trading would have stopped all five for good after 60 sessions, and a split the price file learns of a day late would have stayed a false loss. Now shares are added up again from the trades every evening and a difference is written as a correction. The others: one missing session in the size of the volatility-adjusted account; records of different versions counted together on the page; the wrong sign in one stress line for shorts; a damaged log line and a stock gone from the price file could stop a page or a book; sessions worked out afterwards are now counted apart.
+
+The whole evening program then ran on a copy of the data through four invented evenings with a split, a dividend, halted stocks, a missed night, a late one and a repeat: no fault, no needless correction, and the repeat changed nothing.
 
 On a phone the side menu takes most of the width, as on every page of the app. That was so before and was not changed, because a redesign was ruled out.
 
@@ -239,7 +243,7 @@ On a phone the side menu takes most of the width, as on every page of the app. T
 BARSTORE_DATA_DIR=DATA .venv/bin/python scripts/precompute_board.py
 ```
 
-Commits on GitHub: COMMITS
+Commits on GitHub: `3268704` (crash-safe books; rules and hypotheses), `11e986d` (waves, ranking, manifests; the study before its first run), `670fd01` (results, risk, followed accounts), `0798da1` (faults found in review).
 
 ## 13. For Phase 10
 
