@@ -97,6 +97,9 @@ fi
 # the opportunity board: four engines, leads with a plan for each, written down before they trade, and what became of the earlier ones
 .venv/bin/python scripts/precompute_board.py  >> "$LOG" 2>&1 \
   || echo "WARNING: opportunity board failed (page keeps the previous one)" >> "$LOG"
+# the register: every module's leads in one form with the evidence behind each strategy, written down before the next open; and what became of earlier ones
+.venv/bin/python scripts/precompute_registry.py  >> "$LOG" 2>&1 \
+  || echo "WARNING: register of opportunities failed (page keeps the previous one)" >> "$LOG"
 # coverage guardrail: alert (non-fatal) if the store falls behind the authoritative
 # symbol list, so a gap like the RBLX/SNOW miss can never sit silent again.
 # threshold 300 reflects ~227 closed-end funds/preferreds in the CEF/preferred tail

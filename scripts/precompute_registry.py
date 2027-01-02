@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from barstore import plan as PL                                                                                      # noqa: E402
-from barstore.registry import contract as C, evidence as E, options as OP, personas as PE, quality as Q, shorts as SH, sources as SO, store as ST, together as TO, waves as WV   # noqa: E402
+from barstore.registry import contract as C, evidence as E, options as OP, personas as PE, quality as Q, review as RV, shorts as SH, sources as SO, store as ST, together as TO, waves as WV   # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # strategies a module writes: when it gave nothing tonight, its open opportunities are left as they are
@@ -87,6 +87,11 @@ def main(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     elif day in written:                                                                                             # what was written before the open is what the page shows
         kept = ST.load(data)[0]
         rec = [json.loads(x) for x in kept.loc[kept["as_of"] == day, "record"]]
+    try:
+        review = RV.page(data, day)
+    except Exception as e:                                                                                           # noqa: BLE001: a look back must not take tonight's page away
+        review = {"problem": f"{type(e).__name__}: {e}"}
+        print(f"  the look back failed: {review['problem']}")
     names = {k: s["name"] for k, s in b["evidence"]["strategies"].items()}
     stocks = TO.by_stock(rec, SO.passed(data, day), SO.mentions(data, day), names)
     shorts = [{"ticker": r["identity"]["ticker"], "borrow": r["feasibility"]["borrow"]} for r in rec if r["classification"]["side"] == "short"]
@@ -94,7 +99,7 @@ def main(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     fills, held = paper(data, desk)
     life = ST.now(ST.load(data)[1])
     page = {"as_of": day, "for": target, "generated_at": stamp, "recorded": day in written, "recorded_at": next((x["recorded_at"] for x in ST.written(data) if x["as_of"] == day), None), "evenings": len(written), "missed": ST.missed(data, day), "modules": b["taken"], "unknown": b["unknown"], "twice": twice,
-            "records": rec, "stocks": stocks, "summary": TO.summary(stocks), "traders": PE.lists(rec), "order": Q.ORDER_WORDS, "qualities": Q.NAMES, "evidence": b["evidence"], "changes": ST.changed(data), "states": dict(collections.Counter(x["state"] for x in life.values())), "shorts": SH.counts(shorts, fills, held) | {"limits": {"stock": SH.LIM.short, "sector": SH.LIM.sector, "dollars": SH.LIM.dollars}, "no_limit": SH.NO_LIMIT, "basis": SH.BASIS}, "waves": WV.page(), "options": OP.coverage(data), "faults": ST.faults(data)}
+            "records": rec, "stocks": stocks, "summary": TO.summary(stocks), "traders": PE.lists(rec), "order": Q.ORDER_WORDS, "qualities": Q.NAMES, "evidence": b["evidence"], "changes": ST.changed(data), "states": dict(collections.Counter(x["state"] for x in life.values())), "shorts": SH.counts(shorts, fills, held) | {"limits": {"stock": SH.LIM.short, "sector": SH.LIM.sector, "dollars": SH.LIM.dollars}, "no_limit": SH.NO_LIMIT, "basis": SH.BASIS}, "waves": WV.page(), "options": OP.coverage(data), "review": review, "faults": ST.faults(data)}
     p = data / "opportunity/registry.json"
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(clean(page), default=str, allow_nan=False))

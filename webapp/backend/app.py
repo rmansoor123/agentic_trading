@@ -21,6 +21,7 @@ from schemas import BacktestRequest
 from service import EngineService, BadRequest
 from intraday_service import IntradayService
 from movers_service import MoversService
+from registry_service import RegistryService
 from barstore.intraday.watchlist_store import WatchlistFull
 from indicators_service import IndicatorsService
 from scoring_service import ScoringService
@@ -70,6 +71,7 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
     lab_leads = {name: LabLeadsService(data_dir, name) for name in UNIVERSES}
     playbook = PlaybookService(data_dir)
     book = BookService(data_dir)
+    registry = RegistryService(data_dir)
     research_svc = ResearchService(data_dir)
     reports_svc = ReportsService(data_dir)
     market = MarketService(data_dir)
@@ -598,6 +600,39 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         return {"available": True, "ticker": f["ticker"], "date": f["date"], "sector": f["sector"], "industry": f["industry"], "known": {k: f[k] for k in features.WHAT}, "what": {k: list(v) for k, v in features.WHAT.items()},
                 "horizons": [{"h": h, **{k: o[f"{k}_{h}"] for k in ("ret", "mkt", "sec", "ind", "mfe", "mae", "vol", "path")}, "state": outcomes.STATES[int(o[f"state_{h}"])], "ok": int(o[f"state_{h}"]) in outcomes.USABLE} for h in outcomes.HORIZONS],
                 "reached": {"up": {str(k): int(o[f"up_{k}"]) or None for k in outcomes.UP}, "down": {str(k): int(o[f"dn_{k}"]) or None for k in outcomes.DOWN}}, "seen": int(o["seen"]), "gap": o["entry_gap"]}
+
+    @app.get("/api/registry")
+    def registry_overview():
+        """Every module's opportunities in one form: counts, twelve traders, shorts, waves, options (scripts/precompute_registry.py)."""
+        return registry.overview()
+
+    @app.get("/api/registry/stocks")
+    def registry_stocks(kind: str | None = None, q: str | None = Query(None, max_length=40), top: int = Query(60, ge=1, le=1000)):
+        """One line a stock: who names it, on which side, and why they differ."""
+        return registry.stocks(kind, q, top)
+
+    @app.get("/api/registry/evidence")
+    def registry_evidence():
+        """Every strategy by its exact plan, with its own tests, tests of other plans, and its forward record."""
+        return registry.evidence()
+
+    @app.get("/api/registry/stamps")
+    def registry_stamps():
+        return registry.stamps()
+
+    @app.get("/api/registry/review")
+    def registry_review():
+        """What became of earlier leads, and the big moves nobody had."""
+        return registry.review()
+
+    @app.get("/api/registry/opportunity/{opportunity:path}")
+    def registry_opportunity(opportunity: str):
+        return registry.opportunity(opportunity)
+
+    @app.get("/api/freshness")
+    def freshness(page: str | None = Query(None, max_length=40)):
+        """Which session it is and which session every output is of."""
+        return registry.freshness(page)
 
     @app.get("/api/jobs")
     def scheduled_jobs():
