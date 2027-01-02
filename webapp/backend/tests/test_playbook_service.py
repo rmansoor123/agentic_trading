@@ -92,6 +92,6 @@ def test_long_holds_without_a_tested_signal_are_marked_unproven(tmp_path):
     s = PlaybookService(d)
     marks = {x["ticker"]: (x["unproven"], x["kind_label"]) for sd in ("long", "short") for x in s.leads(sd)["leads"]}
     assert marks["L5"] == (True, "Unproven")
-    assert marks["T6"] == (False, "Tested") and marks["S6"] == (False, "Setup") and marks["AAA"] == (False, "Setup")
+    assert marks["T6"] == (False, "Signal tested") and marks["S6"] == (False, "Setup") and marks["AAA"] == (False, "Setup")
     flags = {x["id"]: x["unproven"] for x in s.buckets("long")}
     assert flags[5] is True and not flags[6] and not flags[2] and not flags[7]

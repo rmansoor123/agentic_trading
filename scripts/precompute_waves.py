@@ -47,7 +47,7 @@ def run(data_dir: str) -> dict:
     cols = stocks + funds
     c, spy = traded[cols].ffill(limit=3), traded["SPY"].ffill()
     m = W.measure(c, spy)
-    way, stage = W.stages(m, c, w["volume"][cols])
+    way, stage = W.stages(m, c, w["volume_even"][cols])
     table, n = W.odds_table(), len(c)
     r, mk = c.pct_change(fill_method=None), spy.pct_change(fill_method=None)
     beta = (r.mul(mk, axis=0).rolling(252, min_periods=200).mean() - r.rolling(252, min_periods=200).mean().mul(mk.rolling(252).mean(), axis=0)).div(mk.rolling(252).var(), axis=0).clip(-1, 4)

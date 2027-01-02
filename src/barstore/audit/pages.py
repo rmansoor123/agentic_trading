@@ -67,7 +67,7 @@ PAGES = [
     _p("analyze", "Analyze", None, "/api/indicators/catalog", "/api/indicators/{ticker}", note=SAMPLE),
     _p("practice", "Practice trades", None, "/api/practice", "/api/practice/plans"),
     _p("portfolio", "Portfolio management", None, "/api/portfolio"),
-    _p("library", "Strategy library", None, "/api/library"),
+    _p("library", "Strategy library", "Known strategies", "/api/library"),
     _p("library", "Strategy library", "Evidence", "/api/registry/evidence"),
     _p("strategies", "Strategies and lab", "Try a mix", "/api/lab/opportunities", note="Runs on request: the export holds its settings, not a result."),
     _p("strategies", "Strategies and lab", "Portfolio and hedges", "/api/lab/portfolio"),

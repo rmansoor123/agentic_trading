@@ -5,6 +5,7 @@ import { mktcap, pct, signedPct, usd } from '../lib/format'
 import { useAsync } from '../lib/useAsync'
 import { OpportunityBoard } from './Board'
 import { Predicted } from './Predictions'
+import { ByStock, ByTrader, LookingBack } from './Register'
 import { Badge, Card, Empty, ErrorBanner, Spinner } from './ui'
 
 export const HOLDS: Record<WaveCategory, string> = { micro: '5 sessions', short: '21 sessions', medium: '63 sessions', long: '126 sessions' }
@@ -210,12 +211,13 @@ function Evidence({ d }: { d: IntelResponse }) {
 }
 
 const STATE: Record<string, string> = { pending: 'Waiting for the entry', running: 'Entered, still held', completed: 'Entered and finished', unfilled: 'Never entered: the price did not come', repeat: 'Same setup already held, no second trade', unresolved: 'No result: the price record cannot be trusted' }
-const TABS = [['board', 'Board'], ['ranked', 'Setups, ranked'], ['predicted', 'Predicted'], ['forming', 'Forming now'], ['market', 'Market and industries'], ['strategies', 'Strategies together'], ['evidence', 'How well it works']] as const
+const TABS = [['board', 'Board'], ['ranked', 'Setups, ranked'], ['predicted', 'Predicted'], ['forming', 'Forming now'], ['market', 'Market and industries'], ['strategies', 'Strategies together'], ['evidence', 'How well it works'], ['trader', 'By trader'], ['stock', 'By stock'], ['back', 'Looking back']] as const
 
 export function Opportunities() {
   const { data: d, loading, error } = useAsync(() => api.intel(), []), [tab, setTab] = useState<(typeof TABS)[number][0]>('board')
   const tabs = <div className="mb-4 flex flex-wrap gap-2">{TABS.map(([k, l]) => <button key={k} aria-pressed={k === tab} onClick={() => setTab(k)} className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${k === tab ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 shadow-sm hover:text-gray-900'}`}>{l}</button>)}</div>
   // the board and the predictions have files of their own and do not wait for this one
+  if (tab === 'trader' || tab === 'stock' || tab === 'back') return <div>{tabs}{tab === 'trader' ? <ByTrader /> : tab === 'stock' ? <ByStock /> : <LookingBack />}</div>
   if (tab === 'board' || tab === 'predicted') return <div>{tabs}{tab === 'board' ? <OpportunityBoard /> : <Predicted />}</div>
   if (loading || error || !d?.available) return <div>{tabs}{loading ? <Spinner /> : error ? <ErrorBanner message={error} /> : <Empty message="Not built yet. It is made every night after the lead journal." />}</div>
   const buys = d.rows.filter((r) => r.side === 'buy').length

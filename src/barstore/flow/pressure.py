@@ -43,7 +43,8 @@ def close_location(high, low, close) -> np.ndarray:
 def price_metrics(df: pd.DataFrame) -> pd.DataFrame:
     """One ticker, date-sorted: adds PRICE_METRICS (+ helper avg_volume_20)."""
     c = df["close"].astype("float64")
-    v = df["volume"].astype("float64").fillna(0.0)
+    per = (df["raw_close"] / df["split_close"]).astype("float64") if {"raw_close", "split_close"} <= set(df) else 1.0       # today's shares in one of that day's
+    v = (df["volume"].astype("float64") * per).fillna(0.0)                                          # one basis, or every split looks like a rush
     ret = c.pct_change()
     avg50 = v.rolling(VOL_AVG, min_periods=VOL_AVG).mean().shift(1)
     heavy = v > avg50
@@ -66,7 +67,7 @@ def price_metrics(df: pd.DataFrame) -> pd.DataFrame:
     with np.errstate(invalid="ignore", divide="ignore"):
         out["cmf_20"] = ((clv * v).rolling(20, min_periods=20).sum() / vs20).where(vs20 > 0)
         out["obv_slope_20"] = ((sign * v).rolling(20, min_periods=20).sum() / vs20).where(vs20 > 0)
-    out["avg_volume_20"] = v.rolling(20, min_periods=20).mean()
+    out["avg_volume_20"] = v.rolling(20, min_periods=20).mean() / per                     # in the shares of that day, as the reports count
     return out
 
 

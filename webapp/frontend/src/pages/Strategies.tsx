@@ -7,6 +7,7 @@ import { TradesLab } from '../components/TradesLab'
 import { RegimesLab } from '../components/RegimesLab'
 import { PortfolioLab } from '../components/PortfolioLab'
 import { FactorsLab, EarlyWavesLab } from '../components/Predictions'
+import { Studies } from '../components/Register'
 import { useAsync } from '../lib/useAsync'
 import { Card, PageHeader, Spinner, ErrorBanner, Badge } from '../components/ui'
 
@@ -53,7 +54,7 @@ export default function Strategies() {
           <button key={v} onClick={() => setView(v)} aria-pressed={v === view} className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition ${v === view ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{label}</button>
         ))}
       </div>
-      {view === 'lab' ? <OpportunityLab /> : view === 'portfolio' ? <PortfolioLab /> : view === 'regimes' ? <RegimesLab /> : view === 'trades' ? <TradesLab /> : view === 'engines' ? <EnginesLabPage /> : view === 'factors' ? <FactorsLab /> : view === 'early' ? <EarlyWavesLab /> : view === 'waves' ? <WavesLab /> : view === 'conditions' ? <ConditionsLab /> : view === 'book' ? <BookAccount /> : <>
+      {view === 'lab' ? <OpportunityLab /> : view === 'portfolio' ? <PortfolioLab /> : view === 'regimes' ? <RegimesLab /> : view === 'trades' ? <TradesLab /> : view === 'engines' ? <EnginesLabPage /> : view === 'factors' ? <FactorsLab /> : view === 'early' ? <><EarlyWavesLab /><Studies /></> : view === 'waves' ? <WavesLab /> : view === 'conditions' ? <ConditionsLab /> : view === 'book' ? <BookAccount /> : <>
       <CriteriaPanel />
 
       {strategies.loading && <Spinner />}

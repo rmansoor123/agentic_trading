@@ -15,7 +15,7 @@ from __future__ import annotations
 FADE = ("passed", "Only for jumps. Jumps of 10%+ without earnings news fell back: 1.1 points against SPY in 5 days, 2.3 in 21. "
         "Big drops did not bounce, not even on panic days.")
 
-STATUS = {"passed": "Passed our tests", "mixed": "Promising, not proven", "failed": "Failed our tests",
+STATUS = {"passed": "Signal held up, before costs", "mixed": "Mixed results", "failed": "Did not hold up",
           "can_test": "Can test now", "needs_data": "Needs data", "out_of_reach": "Out of reach"}
 
 # (name, how it makes money, who uses it, typical hold, source, status, our result or what is missing)

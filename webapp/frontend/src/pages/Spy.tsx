@@ -6,6 +6,7 @@ import {
 } from 'recharts'
 import { api, type DriverRow, type MarketDay, type MarketDrivers, type MarketLive, type MarketMover, type MarketTrend } from '../lib/api'
 import { diverging } from '../lib/diverging'
+import { SizeOrStrength } from '../components/Register'
 import { useAsync } from '../lib/useAsync'
 import { signedPct } from '../lib/format'
 import { Card, PageHeader, Spinner, ErrorBanner, Empty, Stat } from '../components/ui'
@@ -512,7 +513,7 @@ export default function Spy() {
                   className={`-mb-px border-b-2 pb-2 text-sm font-medium ${view === v ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-600 hover:text-gray-900'}`}>{label}</button>
         ))}
       </div>
-      {view === 'drivers' ? <DriversView fund={fund} /> : view === 'sectors' ? <TrendView fund={fund} index={index} /> : <DayView fund={fund} />}
+      {view === 'drivers' ? <><DriversView fund={fund} />{fund === 'SPY' && <SizeOrStrength />}</> : view === 'sectors' ? <TrendView fund={fund} index={index} /> : <DayView fund={fund} />}
     </div>
   )
 }

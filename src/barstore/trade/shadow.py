@@ -241,7 +241,7 @@ def market(D, W, scores: dict[str, pd.DataFrame], facts: pd.DataFrame, back: int
     chain = (step.cumprod() * full.bfill().iloc[0]).where(full.notna())
     o = D.o.where(real).iloc[cut] / c * chain
     raw = D.raw.where(real).iloc[cut].ffill()
-    dollars = (D.raw * D.v).where(real).iloc[D.T - back - 20: D.T].rolling(20, min_periods=10).median().ffill(limit=5).iloc[-back:]
+    dollars = (D.raw * D.sold).where(real).iloc[D.T - back - 20: D.T].rolling(20, min_periods=10).median().ffill(limit=5).iloc[-back:]
     swing = D.c.where(real).iloc[D.T - back - 22: D.T].pct_change(fill_method=None).clip(-.5, 1).rolling(21, min_periods=10).std().ffill(limit=5).iloc[-back:]
     fund = D.spy_bars
     spy = {k: pd.Series(np.asarray(fund[k], float).ravel()).iloc[-back:].to_numpy() for k in ("open", "close")}

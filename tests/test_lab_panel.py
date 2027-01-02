@@ -20,6 +20,7 @@ def demo(tmp_path_factory):
     bench = store.benchmark("0000-01-01", end, as_of=end)
     raw = store.history("NVDA", "0000-01-01", end, as_of=end, adjusted=False)
     split = store.corporate_actions("NVDA", end)["ex_date"].iloc[0]
+    raw["volume"] = raw["volume"] / np.where(raw["date"] < split, 2, 1)        # the vendor's volume already carries the split; as traded it was half (lab/volume.py)
     return bars, bench, raw, split
 
 

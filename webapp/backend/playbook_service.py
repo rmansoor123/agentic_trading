@@ -18,7 +18,7 @@ from barstore import horizons as H
 from barstore.conviction import SCORE_VERSION
 from barstore.ledger import by_conviction
 
-KIND_LABEL = {"tested": "Tested", "setup": "Setup", "screen": "Screen"}
+KIND_LABEL = {"tested": "Signal tested", "setup": "Setup", "screen": "Screen"}
 # Untested longs held 1-12 months: no long signal passes the lab at these holds and the model
 # behind them trails SPY live (docs/DECISIONS.md, 2026-12-24). A lab-tested lead is never marked.
 UNPROVEN_FROM_BUCKET = 5

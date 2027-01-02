@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type PlanTrack, type PlanTrade, type PracticeTrade } from '../lib/api'
+import { Stamp } from '../components/Register'
 import { useAsync } from '../lib/useAsync'
 import { usd, signedPct } from '../lib/format'
 import { Card, PageHeader, Badge, Spinner, ErrorBanner, Empty } from '../components/ui'
@@ -77,7 +78,7 @@ function Plan({ t, stake, hold }: { t: PlanTrack; stake: number; hold: number })
     <>
       <div role="note" className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
         <span className="font-semibold">{t.rule}. </span>
-        Not proven. In our test since {t.past.since}, {Math.round(t.past.win * 100)}% of trades gained and the average trade made {signedPct(t.past.ret)}{t.past.vs_spy != null && `, ${signedPct(t.past.vs_spy)} more than the S&P 500, which could still be luck`}. The worst lost {Math.round(-t.past.worst * 100)}%.
+        <Stamp k={pair ? 'practice.pairs' : 'practice.dips'} /> In our test since {t.past.since}, {Math.round(t.past.win * 100)}% of trades gained and the average trade made {signedPct(t.past.ret)}{t.past.vs_spy != null && `, ${signedPct(t.past.vs_spy)} more than the S&P 500, which could still be luck`}. The worst lost {Math.round(-t.past.worst * 100)}%.
       </div>
       <Card className="mb-5 p-5">
         <h2 className="text-sm font-semibold text-gray-900">All {pair ? 'pairs' : 'dip buys'}</h2>

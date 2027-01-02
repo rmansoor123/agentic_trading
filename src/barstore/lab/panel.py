@@ -17,6 +17,7 @@ import pandas as pd
 from barstore.adjust.engine import adjust_bars
 from barstore.calibration import add_professional, attach_forward_returns, build_panel
 from barstore.lab.event_signals import EventTables, add_event_signals
+from barstore.lab import volume as V
 from barstore.lab.leader_signals import (LEADER_COLUMNS, LeaderContext, add_leader_signals,
                                          young_rows)
 from barstore.lab.price_signals import add_lab_signals, raw_dollar_volume_20
@@ -43,6 +44,8 @@ def load_adjusted_bars(store, tickers, start: str, end: str,
         if not np.array_equal(raw["date"].to_numpy(), h["date"].to_numpy()):
             raise ValueError(f"{t}: raw and adjusted bars are not aligned")
         split = adjust_bars(raw, splits.get(t, no_splits), end)
+        if t in splits:
+            h = h.assign(volume=V.as_traded(h["date"].astype(str).to_numpy(object), h["volume"].to_numpy(float), zip(splits[t]["ex_date"].astype(str), splits[t]["value"].astype(float))))
         frames.append(h[_BAR_COLS].assign(raw_close=raw["close"].to_numpy(),
                                           split_close=split["close"].to_numpy()))
     if not frames:

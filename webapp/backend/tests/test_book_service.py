@@ -22,6 +22,7 @@ def _write(d):
     pd.DataFrame({"as_of": ["2026-12-16"], "universe": "all", "variant": "sector_neutral",
                   "long": [0.01], "short": [0.002], "hedge": [0.0], "total": [0.012],
                   "spy": [0.005], "n_long": [2], "n_short": [1]}).to_parquet(os.path.join(b, "track.parquet"))
+    pd.DataFrame({"as_of": ["2026-12-16"], "recorded_at": ["2026-12-16T22:00:00+00:00"], "basis": ["written"]}).to_parquet(os.path.join(b, "recorded.parquet"))
     with open(os.path.join(b, "live_meta.json"), "w") as f:
         json.dump({"as_of": "2026-12-17", "status": "Candidate — on probation", "replay": "2026-12-18",
                    "signals": {"all": ["reversal_1d"]},
@@ -39,6 +40,14 @@ def test_book_serves_latest_day_and_live_record(tmp_path):
     assert out["live"]["days"] == 1 and abs(out["live"]["cumulative"] - 0.012) < 1e-12
     assert abs(out["daily"][0]["spy_cum"] - 0.005) < 1e-12
     assert BookService(d).book("all", "unconstrained")["live"]["days"] == 0
+
+
+def test_a_book_without_a_time_in_time_does_not_count(tmp_path):
+    d = str(tmp_path)
+    _write(d)
+    os.remove(os.path.join(d, "book", "recorded.parquet"))
+    live = BookService(d).book("all", "sector_neutral")["live"]
+    assert live["days"] == 0 and live["not_counted"] == 1
 
 
 def test_book_endpoint_handles_missing_files(tmp_path):

@@ -78,7 +78,7 @@ def find(D, data_dir: str | Path) -> pd.DataFrame:
     """Every doubtful day of the stocks in D (system.detectors.Data): ticker, date, kind, doubt."""
     root, days = Path(data_dir), list(D.I)
     traded = D.o.notna().to_numpy()
-    j = jumps(D.c.where(D.o.notna()).to_numpy(float), D.raw.to_numpy(float), D.v.to_numpy(float))
+    j = jumps(D.c.where(D.o.notna()).to_numpy(float), D.raw.to_numpy(float), D.sold.to_numpy(float))
     t, k = np.nonzero(j)
     out = [pd.DataFrame({"ticker": [D.cols[x] for x in k], "date": [days[x] for x in t], "kind": "unexplained"})]
     usable = (D.raw.ffill(limit=3) > 5).to_numpy() & (D.dv > 2e7).to_numpy()

@@ -625,6 +625,16 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         """What became of earlier leads, and the big moves nobody had."""
         return registry.review()
 
+    @app.get("/api/registry/contribution")
+    def registry_contribution():
+        """Who carries the S&P 500 fund by size and who by strength."""
+        return registry.contribution()
+
+    @app.get("/api/registry/studies")
+    def registry_studies():
+        """Phase 10: does the board's order help, does contribution tell more than strength, what announces large moves."""
+        return registry.studies()
+
     @app.get("/api/registry/opportunity/{opportunity:path}")
     def registry_opportunity(opportunity: str):
         return registry.opportunity(opportunity)

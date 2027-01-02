@@ -1,5 +1,6 @@
 import { api, type JobRow } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
+import { FreshTable } from '../components/Register'
 import { Badge, Card, ErrorBanner, PageHeader, Spinner } from '../components/ui'
 
 const STATE: Record<JobRow['state'], { label: string; tone: 'green' | 'red' | 'amber' | 'gray' }> = {
@@ -36,6 +37,7 @@ export default function Jobs() {
           </table>
         </Card>
       )}
+      <div className="mt-6 text-sm text-gray-700"><FreshTable /></div>
     </>
   )
 }

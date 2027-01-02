@@ -24,7 +24,7 @@ function Row({ s, today }: { s: RunningStock; today: TodayMoves | null }) {
       <td className="py-3 pl-4 pr-5">
         <Why label="Why it's here">rose {(s.gain * 100).toFixed(0)}% in 21 sessions (needs 30%) and is {s.from_high > -0.005 ? 'at its yearly high' : `${Math.abs(s.from_high * 100).toFixed(0)}% below its yearly high (5% at most)`}</Why>
         {s.headline ? <News h={s.headline} /> : <div className="mt-1 text-xs text-gray-400">No company story in 10 days</div>}
-        {s.short_list && <div className="mt-1"><Badge tone="red">also on a tested short list</Badge></div>}
+        {s.short_list && <div className="mt-1"><Badge tone="red">also on a short list</Badge></div>}
       </td>
     </tr>
   )

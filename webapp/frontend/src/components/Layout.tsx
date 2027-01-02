@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAsync } from '../lib/useAsync'
 import { api } from '../lib/api'
+import { SessionNote } from './Register'
 
 interface Item { to: string; label: string; icon: string; end?: boolean }
 // the user's own order of work: the world, the industries, the stocks in play, the trades
@@ -124,6 +125,7 @@ export default function Layout() {
               {problems.map((p) => p.job).join(', ')}. <Link to="/jobs" className="font-medium underline">See details</Link>
             </div>
           )}
+          {pathname !== '/jobs' && <SessionNote page={pathname.slice(1).split('/')[0] || 'today'} />}
           <Outlet />
         </div>
       </main>

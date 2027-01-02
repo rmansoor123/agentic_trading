@@ -41,7 +41,7 @@ function Stock({ s, today }: { s: TrendingStock; today: TodayMoves | null }) {
         {s.headline && <>{s.grade === 'other' ? '. Latest story: ' : ': '}{s.headline.link.startsWith('http') ? <a href={s.headline.link} target="_blank" rel="noreferrer" className="hover:text-indigo-700 hover:underline">{s.headline.title}</a> : s.headline.title} <span className="whitespace-nowrap text-xs text-gray-400">{time(utc(s.headline.date))}</span></>}
       </Why>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
-        {s.tested_short && <Badge tone="red">tested short</Badge>}
+        {s.tested_short && <Badge tone="red">jumped without a story</Badge>}
         {s.check_price && <Badge tone="amber">check the price: extreme move, no story</Badge>}
         {s.trend && <span>{s.trend === 'mixed' ? 'no clear trend' : against ? `against its ${s.trend}trend` : `in ${s.trend === 'up' ? 'an up' : 'a down'}trend`}</span>}
         {s.industry && <span>{s.industry}{s.industry_rank != null && `, industry rank ${Math.round(s.industry_rank * 100)} of 100`}</span>}
@@ -86,10 +86,10 @@ export default function Trending() {
         </div>
         <dl className="mt-3 grid gap-4 text-sm md:grid-cols-2">
           <div><dt className="font-semibold text-emerald-800">Buys</dt>
-            <dd className="mt-1 text-gray-700">{passed.some((e) => e.side === 'buy') ? 'A buy setup passed our test; see the table below.' : 'No buy setup from news passed our test. Buying a stock after it jumped on good news did no better than buying the average stock.'}</dd></div>
+            <dd className="mt-1 text-gray-700">{passed.some((e) => e.side === 'buy') ? 'One buy setup held up in our test before costs; see the table below.' : 'No buy setup from news held up in our test. Buying a stock after it jumped on good news did no better than buying the average stock.'}</dd></div>
           <div><dt className="font-semibold text-red-800">Shorts</dt>
-            <dd className="mt-1 text-gray-700">{shorts.length ? <>Jumped 10%+ in the last session with no story, the one setup that passed: {shorts.map((s, i) => <span key={s.ticker}>{i > 0 && ', '}<Link to={`/research?ticker=${s.ticker}`} className="font-semibold text-indigo-700 hover:underline">{s.ticker}</Link></span>)}.</>
-              : 'One setup passed: a stock that jumps 10%+ in a day with no story tends to fall back over the next month. None in the last session.'}</dd></div>
+            <dd className="mt-1 text-gray-700">{shorts.length ? <>Jumped 10%+ in the last session with no story, the one setup that held up, before costs and without the news filter used here: {shorts.map((s, i) => <span key={s.ticker}>{i > 0 && ', '}<Link to={`/research?ticker=${s.ticker}`} className="font-semibold text-indigo-700 hover:underline">{s.ticker}</Link></span>)}.</>
+              : 'One setup held up, before costs: a stock that jumps 10%+ in a day with no story tends to fall back over the next month. None in the last session.'}</dd></div>
         </dl>
         {d.evidence.length > 0 && (
           <details className="mt-3 border-t border-gray-100 pt-3 text-sm">

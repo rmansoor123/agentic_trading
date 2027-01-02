@@ -21,11 +21,11 @@ const UNIVERSES: { id: LabUniverse; label: string }[] = [
 const TIER_TONE: Record<Tier, 'green' | 'amber' | 'gray'> = { High: 'green', Medium: 'amber', Low: 'gray' }
 const KIND_TONE: Record<string, 'indigo' | 'gray' | 'amber'> = { tested: 'indigo', setup: 'gray', screen: 'amber' }
 const KIND_HINT: Record<string, string> = {
-  tested: 'Signal passed the 13-year lab test',
+  tested: 'The signal put stocks in the right order over 13 years, before costs; this plan itself was not tested',
   setup: 'Original setup engine — live record shown',
   screen: 'Rule-based screen, no record yet',
 }
-const UNPROVEN_HINT = 'No buy signal has passed the 13-year test at this holding period'
+const UNPROVEN_HINT = 'No buy signal put stocks in the right order over 13 years at this holding period'
 const PARTS: { key: 'evidence' | 'strength' | 'agreement' | 'conflicts' | 'fit'; label: string; max: number }[] = [
   { key: 'evidence', label: 'Evidence', max: 30 },
   { key: 'strength', label: 'Strength', max: 25 },
@@ -377,7 +377,7 @@ export default function Horizons() {
                 </div>
               )}
               <div className="mt-4 text-xs text-gray-400">
-                as of {data.as_of ?? '—'} · showing {data.leads.length} of {data.total} · Tested = passed the lab ·
+                as of {data.as_of ?? '—'} · showing {data.leads.length} of {data.total} · Signal tested = the signal ordered stocks in the lab before costs, the plan was not tested ·
                 Setup = original engine · Screen = rule-based, no record yet
               </div>
             </>

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { api, type BuyIdea, type FocusResponse, type Headline, type PlansResponse } from '../lib/api'
+import { Stamp } from '../components/Register'
 import { useAsync } from '../lib/useAsync'
 import { usd, signedPct, mktcap } from '../lib/format'
 import { Card, PageHeader, Badge, Spinner, ErrorBanner, Empty } from '../components/ui'
@@ -111,7 +112,7 @@ function Buys({ p }: { p: PlansResponse }) {
   return (
     <Card className="mb-5">
       <div className="px-5 pt-4">
-        <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold text-gray-900">Buys</h2><Badge tone="green">{Math.min(buys.length, SHOW)} ideas</Badge><Badge tone="amber">not proven</Badge></div>
+        <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold text-gray-900">Buys</h2><Badge tone="green">{Math.min(buys.length, SHOW)} ideas</Badge><Stamp k="practice.dips" /></div>
         <p className="mt-1 text-sm text-gray-600">Leading stocks resting 5 to 15% below their high, in strong industries. Hold up to {p.hold} sessions.
           {dips && ` Tested since ${dips.past.since}: ${Math.round(dips.past.win * 100)}% gained, ${signedPct(dips.past.vs_spy ?? 0)} against the S&P, which could still be luck.`}</p>
       </div>
@@ -143,15 +144,15 @@ export default function Focus() {
         <>
           <Card className="mb-5">
             <div className="px-5 pt-4">
-              <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold text-gray-900">Shorts</h2><Badge tone="red">{data.leads.length} ideas</Badge><Badge tone="gray">passed our test, rare huge losses</Badge></div>
+              <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold text-gray-900">Shorts</h2><Badge tone="red">{data.leads.length} ideas</Badge><Stamp k="practice.strongest" /></div>
               <p className="mt-1 text-sm text-gray-600">Stocks that ran up too fast. Hold up to {data.hold} sessions. Many are small, so check that your broker can short them.</p>
             </div>
-            {data.leads.length ? <Ideas rows={data.leads} news={news.data?.available ? news.data.list_headlines : undefined} /> : <p className="px-5 py-4 text-sm text-gray-700">No tested short qualified in the latest session.</p>}
+            {data.leads.length ? <Ideas rows={data.leads} news={news.data?.available ? news.data.list_headlines : undefined} /> : <p className="px-5 py-4 text-sm text-gray-700">No short qualified in the latest session.</p>}
           </Card>
           <Record f={data} />
           <div className="text-xs leading-relaxed text-gray-500">
             Stops and targets are guides. The test results assume entering at the next open and leaving at the close after the full hold.
-            Stocks that have just run up, or missed on earnings, tend to lag over the next week: the shorts passed a 13-year test, with a small average edge.
+            Stocks that have just run up, or missed on earnings, tend to lag over the next week: the signal put them in the right order over 13 years, before costs. After costs the shorts are not proven, and single losses were several times the stake.
             Both lists are followed under <Link to="/practice" className="font-medium text-indigo-600 hover:underline">Practice trades</Link>.
           </div>
         </>

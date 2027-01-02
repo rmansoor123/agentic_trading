@@ -91,7 +91,8 @@ class Data:
         self.spy_bars = {k: w[k][["SPY"]].ffill().to_numpy() for k in ("open", "high", "low", "close")}
         self.cols = cols = [t for t in C0 if t not in self.funds and (dv[t] > 2e7).any()]
         self.c = c = C0[cols].ffill(limit=3)
-        self.h, self.l, self.raw, self.v = (w[k][cols].where(real[cols]) for k in ("high", "low", "raw_close", "volume"))
+        self.h, self.l, self.raw, self.v, self.sold = (w[k][cols].where(real[cols]) for k in ("high", "low", "raw_close", "volume_even", "volume"))      # v: in today's shares, to compare days; sold: as traded, for dollars
+        self.ahead = w["ahead"][cols].ffill().bfill()
         self.o, self.dv = w["open"][cols].where(real[cols]), dv[cols]
         self.ok = (self.raw > 5) & (dv[cols] > 2e7) & c.shift(252).notna()
         self.ind = sec.industry.reindex(cols).fillna("").to_numpy()
@@ -249,7 +250,7 @@ class Data:
         return self._filings.pivot(index="d", columns="ticker", values=k).reindex(range(self.T)).ffill(limit=lim).reindex(columns=self.cols).set_axis(self.idx)
 
     @cached_property
-    def shares(self): return self.fund("shares")
+    def shares(self): return self.fund("shares") / self.ahead                     # as they were that day: the vendor restates old counts for later splits
     @cached_property
     def cap(self): return (self.shares * self.raw).where(lambda x: x > 0)
 
@@ -547,7 +548,7 @@ def paid(close: np.ndarray, turnover: np.ndarray) -> np.ndarray:
 
 def new_company(D, o):
     c, M = D.c, D.monthly
-    gain = D.rank((1 - D.frame(paid(c.to_numpy(), (D.v / D.shares).clip(0, .5).to_numpy())) / c).where(D.shares.notna()))
+    gain = D.rank((1 - D.frame(paid(c.to_numpy(), (D.sold / D.shares).clip(0, .5).to_numpy())) / c).where(D.shares.notna()))
     o.add(80, "Holders sitting on gains", 1, M(gain >= .9), 21)
     o.add(80, "Holders sitting on losses", -1, M(gain <= .1), 21)
     o.add(93, "Restructuring: debt down, margin up", 1, (D.fund("repair", 5) == 1) & (c > D.s200), 63)

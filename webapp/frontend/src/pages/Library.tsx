@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type StrategyStatus } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
+import { StrategyEvidenceTab } from '../components/Register'
 import { Card, PageHeader, Badge, Spinner, ErrorBanner, Empty } from '../components/ui'
 
 const TONE: Record<StrategyStatus, 'green' | 'amber' | 'red' | 'indigo' | 'gray'> = {
@@ -8,7 +9,10 @@ const TONE: Record<StrategyStatus, 'green' | 'amber' | 'red' | 'indigo' | 'gray'
 }
 const ORDER: StrategyStatus[] = ['passed', 'mixed', 'failed', 'can_test', 'needs_data', 'out_of_reach']
 
+const TABS = [['known', 'Known strategies'], ['evidence', 'Evidence']] as const
+
 export default function Library() {
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>('known')
   const { data, loading, error } = useAsync(() => api.library(), [])
   const [pick, setPick] = useState<StrategyStatus | null>(null)
   const [text, setText] = useState('')
@@ -25,9 +29,11 @@ export default function Library() {
     <div>
       <PageHeader title="Strategy library"
         subtitle={data ? `${data.count} known trading strategies, who uses them, and what our own tests found` : 'Known trading strategies and our own results'} />
-      {loading && <Spinner />}
-      {error && <ErrorBanner message={String(error)} />}
-      {data && (
+      <div className="mb-5 flex flex-wrap gap-2">{TABS.map(([k, l]) => <button key={k} type="button" aria-pressed={k === tab} className={chip(k === tab)} onClick={() => setTab(k)}>{l}</button>)}</div>
+      {tab === 'evidence' && <StrategyEvidenceTab />}
+      {tab === 'known' && loading && <Spinner />}
+      {tab === 'known' && error && <ErrorBanner message={String(error)} />}
+      {tab === 'known' && data && (
         <>
           <div className="mb-5 flex flex-wrap items-center gap-2">
             <button type="button" aria-pressed={!pick} className={chip(!pick)} onClick={() => setPick(null)}>All {data.count}</button>

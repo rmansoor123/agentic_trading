@@ -18,7 +18,7 @@ from barstore.registry.sources import _frame
 WINDOWS, BIG, SWINGS, SHOW = (5, 21), {5: .15, 21: .25}, 2.5, 40
 TAKEN, WAITING, LOW, REJECTED_, SEEN = "taken", "waiting for its trigger", "ranked too low", "rejected", "named on a list"
 WHERE = ("Outside what we cover", "Seen by no module", "Seen and rejected", "Seen, ranked too low", "Chosen, never triggered", "Found, but hardly tradable", "Found", "Nobody wrote anything then")
-WHY = ("Bad data", "Costs", "Came too late", "Its market or industry turned", "False start", "News or a report went against it", "Fell hard on the way", "Wrong direction")
+WHY = ("Bad data", "Costs", "Came too late", "Its market or industry turned", "False start", "News or a report went against it", "Went far against it on the way", "Wrong direction")
 COST = .002
 _way = {"long": "buy", "short": "short", "buy": "buy"}
 

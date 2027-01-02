@@ -4,9 +4,11 @@ from __future__ import annotations
 import json
 import os
 import time
+from pathlib import Path
 
 from barstore.registry import contract as C, fresh, store
 
+STUDY = Path(C.__file__).with_name("study10.json")
 SLIM = ("id", "ticker", "name", "side", "module", "strategy", "h", "state", "reason", "history", "forward", "entry", "trigger", "stop", "target", "why_not", "ask", "borrow", "qualities")
 
 
@@ -72,6 +74,18 @@ class RegistryService:
     def review(self) -> dict:
         p = self.page()
         return {"available": False} if p is None or "problem" in p["review"] else {"available": True, **p["review"]}
+
+    def contribution(self) -> dict:
+        p = self.page()
+        c = p and p.get("contribution")
+        return {"available": False, "problem": (c or {}).get("problem")} if not c or "problem" in c else {"available": True, **c}
+
+    def studies(self) -> dict:
+        """The results of phase 10, kept with the code (scripts/ship_phase10.py)."""
+        if not STUDY.exists():
+            return {"available": False}
+        d = json.loads(STUDY.read_text())
+        return {"available": True, "made": d["made"], "words": d["words"], "hypotheses": d["hypotheses"], "sides": d["order"]["sides"], "index": d["index"], "tests": d["early"]["tests"], "lists": d["early"]["lists"], "later": d["options"]["later"], "manifest": {k: d["manifest"][k] for k in ("code", "python", "packages")}}
 
     def stamps(self) -> dict:
         """{strategy key: class and words}, for the pages that show a strategy's leads."""

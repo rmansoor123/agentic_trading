@@ -56,7 +56,7 @@ def part(job: tuple[str, tuple[str, ...], str, str]) -> tuple[list[dict], pd.Dat
         raw = pd.Series(1.0, c.columns) if s.world else (D.raw.iloc[-1] / D.c.iloc[-1])          # past prices carry dividends; levels are shown in today's dollars
         z = Y.traded(D, s, first)
         now = z[z.state.ne("closed") & z.ticker.map(c.iloc[-1].notna() & (raw.notna()))].drop_duplicates("ticker", keep="last")
-        dollars = pd.Series(np.nan, c.columns) if s.world else (D.raw * D.v).rolling(20, min_periods=15).median().iloc[-1]
+        dollars = pd.Series(np.nan, c.columns) if s.world else (D.raw * D.sold).rolling(20, min_periods=15).median().iloc[-1]
         for t in now.ticker:
             last.setdefault(t, {"p": num(c[t].iloc[-1] * raw[t], 2), "dollars": num(dollars[t], 0), "held": bool(not s.world and P.pinned(c[t].tail(12)))})
         renew = s.hold == 21 and len(z) and z.how.isin(["renewed"]).any()

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { api, type MorningPlan, type NewsTrade, type PlanCard, type PlanMove, type PlanPick } from '../lib/api'
+import { BorrowOf, Stamp } from '../components/Register'
 import { useAsync } from '../lib/useAsync'
 import { usd, signedPct, mktcap } from '../lib/format'
 import { Card, PageHeader, Spinner, ErrorBanner, Empty } from '../components/ui'
@@ -33,7 +34,8 @@ function Pick({ c, side }: { c: PlanCard; side: 'buy' | 'short' }) {
       </dl>
       <ul className="mt-4 list-disc space-y-1 pl-4 text-sm text-gray-700">{c.why.map((w) => <li key={w}>{w[0].toUpperCase() + w.slice(1)}</li>)}</ul>
       {c.headline ? <div className="mt-2"><News h={c.headline} /></div> : <p className="mt-2 text-xs text-gray-500">No headline names it this week.</p>}
-      <p className="mt-auto pt-3 text-xs text-gray-500">{buy ? 'Buy' : 'Short'} at the open{c.target_pct != null && `, out by the close on ${day(c.exit_date)}`}. From: {c.source}.</p>
+      <p className="mt-auto pt-3 text-xs text-gray-500">{buy ? 'Buy' : 'Short'} at the open{c.target_pct != null && `, out by the close on ${day(c.exit_date)}`}. From: {c.source.replace('Tested short', 'Short')}. <Stamp k={buy ? (c.source === 'Daily Book' ? 'plan.buy.book' : 'plan.buy.dip') : 'plan.short.score'} /></p>
+      {!buy && <BorrowOf t={c.ticker} />}
     </Card>
   )
 }
@@ -160,7 +162,7 @@ export default function Plan() {
           {p.news_trades && p.news_summary && p.news_trades.length > 0 && <Record title="How earlier news trades did" trades={p.news_trades} summary={p.news_summary} />}
           <Record title="How earlier plans did" trades={p.trades} summary={p.summary} />
           <div className="text-xs leading-relaxed text-gray-500">
-            <p>Not proven yet. The short score passed a 13-year test with a small average edge and rare huge losses. The dip buys beat the S&amp;P by 0.5% a trade since 2014, which could be luck. This plan has its own record from its first day, judged after 60 sessions.</p>
+            <p>None of these exact plans has been tested. The signal behind the short score put stocks in the right order over 13 years, before costs; the practice shorts built on it lost money on average after them, with rare huge losses. The dip buys beat the S&amp;P by 0.5% a trade since 2014, which could be luck. This plan has its own record from its first day, judged after 60 sessions.</p>
             {p.left_out.length > 0 && <p className="mt-2">Passed over: {p.left_out.map((x) => `${x.ticker} (${x.side}: ${x.why})`).join(', ')}.</p>}
           </div>
         </>
