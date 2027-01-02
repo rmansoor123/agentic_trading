@@ -40,6 +40,7 @@ class World:
             a[f"ma{n}"] = D.c.rolling(n, min_periods=int(n * .7)).mean().to_numpy("float32")
         d = {k: np.nan_to_num(got[k]["dir"]) for k in E.NAMES}
         up, dn = sum((v >= E.STRONG).astype("int8") for v in d.values()), sum((v <= -E.STRONG).astype("int8") for v in d.values())
+        a["avg"] = np.mean(np.stack(list(d.values())), 0).astype("float32")
         a["lean"], a["catalyst"] = up - dn, got["catalyst"]["dir"].astype("float32")
         for cat in CATS:
             for s, u in ((1, "up"), (-1, "dn")):
@@ -116,7 +117,7 @@ def plain(w: dict[str, np.ndarray], sd: np.ndarray, lost: np.ndarray | None = No
     a |= {"sd": np.asarray(sd, "float32"), "last": c.ffill().to_numpy("float32"), "hi20": pd.DataFrame(a["high"]).rolling(20, min_periods=1).max().to_numpy("float32"), "lo20": pd.DataFrame(a["low"]).rolling(20, min_periods=1).min().to_numpy("float32")}
     for n in (10, 20, 50):
         a[f"ma{n}"] = c.rolling(n, min_periods=1).mean().to_numpy("float32")
-    a["lean"], a["catalyst"] = np.zeros((T, N), "int8"), np.zeros((T, N), "float32")
+    a["lean"], a["catalyst"], a["avg"] = np.zeros((T, N), "int8"), np.zeros((T, N), "float32"), np.zeros((T, N), "float32")
     for cat in CATS:
         a[f"{cat}_up"] = a[f"{cat}_dn"] = np.zeros((T, N), "int8")
     a["next_open"], a["ends"] = O.next_open(a["open"]), np.where(on.any(0), T - 1 - on[::-1].argmax(0), -1).astype("int32")

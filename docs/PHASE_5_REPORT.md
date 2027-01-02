@@ -44,7 +44,7 @@ The chances are poorly scaled. In the later years the tenth of stocks said to ri
 Market state, sector, dollars traded, swings and earnings reports are on the page; they were not used to choose anything. The trading persona is covered by its holding time (5 swing, 21 momentum, 63 position), not tested separately.
 
 ## 2. As an account
-$200,000, about 50 names a side, whole shares, at most 1% of a stock's daily trading, costs and borrowing. A year, 2017 to 2020, then 2021 to 2026:
+$200,000, 42 to 63 names a side (corrected 2027-01-01: 50 at 5 and 10 sessions, 42 at 21 and 42, 63 at 63), whole shares, at most 1% of a stock's daily trading, costs and borrowing. A year, 2017 to 2020, then 2021 to 2026:
 
 | Score | Long and short, before costs | Long and short, after | After, hard to borrow | Buys only, after |
 |---|---|---|---|---|

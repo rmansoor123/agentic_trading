@@ -83,8 +83,13 @@ Every open opportunity is written down before the next open with its strategy an
 - Hypothesis 12: the size of the move over 10 sessions divided by the stock's own usual swing, against the place for compression.
 - Hypothesis 16: both accounts brought to the same daily swing in each period; the difference of their daily returns.
 - A proven ending is settled 10 sessions after the last price, as everywhere else in the project.
+- A report within two sessions changes the word on the page ("reports first"), not the paper trade: the strategy that was tested did not know about reports, and the forward test must do what was tested. The dates are kept, so that waiting can be judged later.
+- Readiness of part F as it is worked out (`trade/readiness.py`), first that fits: invalidated, expired, deteriorating, too extended, reports first, approaching (the wave is forming, its 20-session extreme is not broken and at most one daily swing away), forming (further away), ready.
+- Both are also measured on the past: what opportunities made by their first readiness, and what was left after five sessions by how they had changed. Exploratory.
+- Shadow plans followed every evening: wide stop, trailing stop, thesis stop, no stop, profit protection, limit price, pullback, delayed confirmation, breakout. The other plans were compared only on the past.
 - "Watchlist" rows are not trades and are left out.
 
 ## Changes after a result
 
-None yet.
+1. **Momentum account (hypotheses 7 and 16, its variants), 2027-01-01.** The first run was wrong and is not used. An account renewed in 63 parts bought names // parts a day, at least one: 20, 50 and 100 names, and the sizing by swings, were all the same account of 63 names, so hypothesis 16 compared an account with itself (difference exactly 0). "Sectors in proportion" gave its one place a day always to the largest sector. Seen because the results were identical. The definitions above did not change; the account now does what they say (`Version.exact`). The first numbers of the account described as 50 names, really 63: 25.2% and 16.4% a year, for its exposure +10.7% [-8.0, +30.1] and +3.9% [-16.0, +24.6]. It stays in the table under its right name.
+2. The label "50 names" of the phase 5.1 and forward accounts is corrected: 50 at 5 and 10 sessions, 42 at 21 and 42, 63 at 63. Their numbers do not change; the forward accounts go on unchanged.

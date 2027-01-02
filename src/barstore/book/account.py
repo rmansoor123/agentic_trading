@@ -48,7 +48,9 @@ class Version:
     names: int = NAMES                                                # a side
     least: int = 5                                                    # names a part buys, whatever its share of `names`
     limits: Limits | None = None
-    swings: bool = False                                              # a part is shared out by one over the usual daily swing instead of evenly
+    exact: bool = False                                               # staggered: the book holds `names` in all. Without it a part buys names // parts and at least `least`: with one name a day a book of 63 parts holds 63, whatever `names` says
+    swings: bool = False                                              # (exact only) a position is sized by one over the usual daily swing, next to what the book holds, instead of evenly
+    spread: bool = False                                              # (exact only) each new name comes from the sector furthest below its share of the scored names
     distinct: bool = False                                            # a part takes only names that no other part holds; otherwise a score that hardly changes buys the same few stocks day after day
 
 
@@ -148,8 +150,29 @@ def choose(score: np.ndarray, sector: np.ndarray, n: int, long: np.ndarray | Non
     return np.setdiff1d(a, both), np.setdiff1d(b, both)
 
 
+def best_of(score: np.ndarray, n: int, sector: np.ndarray | None, held: np.ndarray, names: int) -> np.ndarray:
+    """The n best to buy. With sectors: one after another, each from the sector whose held names are furthest below its share of the scored ones."""
+    ok = np.flatnonzero(np.isfinite(score))
+    order = ok[np.lexsort((ok, -score[ok]))]
+    if sector is None or not len(ok):
+        return order[:n]
+    size = int(sector.max()) + 1
+    goal, have, out = np.bincount(sector[ok], minlength=size) / len(ok) * names, np.bincount(sector[held], minlength=size).astype(float), []
+    for _ in range(min(n, len(ok))):
+        left = order[~np.isin(order, out)]
+        g = max(np.unique(sector[left]), key=lambda c: (goal[c] - have[c], -c))
+        out.append(int(left[sector[left] == g][0]))
+        have[g] += 1
+    return np.array(out, int)
+
+
 def smoothed(score: np.ndarray, half: int) -> np.ndarray:
     return pd.DataFrame(score).ewm(halflife=half, min_periods=1, ignore_na=True).mean().where(np.isfinite(score)).to_numpy("float32")
+
+
+def _checked(v: Version) -> None:
+    if (v.swings or v.spread) and not v.exact or v.exact and (v.parts < 2 or v.both):
+        raise ValueError("swings and spread need exact; exact is for a staggered account that only buys")
 
 
 def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, delay: int = 0, first: int = 0, last: int | None = None, log: list | None = None, hard: bool = False, lost_worth: float = 1.0,
@@ -159,6 +182,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
     net: bought minus sold short as a share of equity, without the hedge; over: the largest exposure as a multiple of its limit at the close, breach: which one, if it is over 1 (only what is held already can do that), relief: it is cut back.
     `times`: costs and borrowing multiplied (0: none). `hard`: borrowing at the hard case. `thin`: this rate a year for stocks under $20M a day. `lost_worth`: what a long is worth once its prices stopped for GONE sessions without proof.
     `log` collects (session, name, shares in adjusted units, price, cost)."""
+    _checked(v)
     T, N = M.close.shape
     last, S = T - 1 if last is None else last, N - 1
     score = smoothed(M.score, v.smooth) if v.smooth else M.score
@@ -307,21 +331,26 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
                 new[j] = side * np.where(stay, side * units[j], whole(each, j))
         else:
             p = (s - first) % v.parts
-            n = max(v.names // v.parts, v.least)
+            n = v.names * (p + 1) // v.parts - v.names * p // v.parts if v.exact else max(v.names // v.parts, v.least)
             if v.distinct:
                 there = (np.delete(owner, p, 0)[:, :S] != 0).any(0)
                 x[there] = np.nan
                 if low is not None:
                     low[there] = np.nan
-            a, b = two_sides(x, low, n) if low is not None else choose(x, M.sector, n)
+            if v.exact and low is None:
+                a, b = best_of(x, n, group if v.spread else None, (np.delete(owner, p, 0)[:, :S] > 0).any(0), v.names), np.zeros(0, int)
+            else:
+                a, b = two_sides(x, low, n) if low is not None else choose(x, M.sector, n)
             b = b[~barred[b]]
             mine = np.zeros(N)
             for side, j in ((1, a), (-1, b if v.both else b[:0])):
-                even_ = np.ones(len(j))
-                if v.swings and len(j):
-                    even_ = 1 / np.maximum(np.nan_to_num(M.swing[s, j], nan=.03), .004)
-                    even_ = even_ / even_.mean()
-                mine[j] = side * whole(value / v.parts / max(len(j) if low is None else n, 1) * even_, j)
+                if v.exact:
+                    calm = 1 / np.maximum(np.nan_to_num(M.swing[s, :S], nan=.03), .004)
+                    there = side * np.delete(owner, p, 0)[:, :S].sum(0) > 0
+                    there[j] = True
+                    mine[j] = side * whole(value / v.names * (calm[j] / calm[there].mean() if v.swings and len(j) else np.ones(len(j))), j)
+                else:
+                    mine[j] = side * whole(value / v.parts / max(len(j) if low is None else n, 1), j)
             owner[p] = mine
             new = owner.sum(0)
         if limits is not None:

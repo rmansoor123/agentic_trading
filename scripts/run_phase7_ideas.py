@@ -309,18 +309,18 @@ def momentum(out, _, __, say):
     X_ = pd.DataFrame({"market": spy[days[1:]], "small minus large": -spread("cap"), "strong minus weak": spread("r_126"), "jumpy minus calm": spread("vol_21")})
     say("factors")
     nobody, L = np.full(M.score.shape, np.nan, "float32"), A.Limits()
-    sec = A.replace(M, sector=M.group)
-    V_ = lambda h, n=50, **k: A.Version("m", parts=h, both=False, names=n, least=1, distinct=True, limits=L, **k)
+    V_ = lambda h, n=50, **k: A.Version("m", parts=h, both=False, names=n, distinct=True, exact=True, limits=L, **k)
     bull = q["m_spy_200"].to_numpy(float) > 0
     base = q["momentum"].to_numpy(float)
     jobs = {**{f"{h} sessions, 50 names": (M, V_(h)) for h in (21, 42, 63)}, "63, 20 names": (M, V_(63, 20)), "63, 100 names": (M, V_(63, 100)), "63, by swings": (M, V_(63, swings=True)), "63, strong beyond its industry": (A.replace(M, score=wide(np.where(q["residual"] > 0, base, np.nan))), V_(63)),
-            "63, only above the 200-day average": (A.replace(M, score=wide(np.where(bull, base, np.nan)), down=nobody), V_(63)), "63, sectors in proportion": (sec, V_(63)), "63, no limits": (M, A.Version("m", parts=63, both=False, names=50, least=1, distinct=True)),
-            "63, everything that can be traded": (A.replace(M, score=wide(np.random.default_rng(1).random(len(q)))), V_(63, 100))}
+            "63, only above the 200-day average": (A.replace(M, score=wide(np.where(bull, base, np.nan)), down=nobody), V_(63)), "63, sectors in proportion": (M, V_(63, spread=True)), "63, no limits": (M, A.Version("m", parts=63, both=False, names=50, exact=True, distinct=True)),
+            "63, as the forward account (one a day, 63 names)": (M, A.Version("m", parts=63, both=False, names=50, least=1, distinct=True, limits=L)),
+            "63, 100 names drawn at random": (A.replace(M, score=wide(np.random.default_rng(1).random(len(q)))), V_(63, 100))}
     global _job
 
     def _job(n):
         d = A.run(*jobs[n])
-        return n, d[["equity", "long", "largest", "sector", "fees", "traded", "over", "breach"]]
+        return n, d[["equity", "long", "largest", "sector", "longs", "fees", "traded", "over", "breach"]]
     with mp.get_context("fork").Pool(5) as pool:
         got = dict(pool.imap_unordered(_call, list(jobs)))
     say("accounts")
@@ -343,10 +343,13 @@ def momentum(out, _, __, say):
             o[k] = {"a_year": g(x), "spy": g(f["market"]), "same_exposure": g(f["market"] * was), "swing": round(float(x.std() * 252 ** .5), 4), "sharpe": round(float(x.mean() / x.std() * 252 ** .5), 3), "sortino": round(float(x.mean() / np.sqrt((np.minimum(x, 0) ** 2).mean()) * 252 ** .5), 3), "spy_sharpe": round(float(f["market"].mean() / f["market"].std() * 252 ** .5), 3),
                     "fall": round(float((eq / eq.cummax() - 1).min()), 4), "spy_fall": round(float(((c := (1 + f["market"]).cumprod()) / c.cummax() - 1).min()), 4), "exposure": round(float(was.mean()), 3), "beta": round(float(one[1]), 3), "alpha": [round(v * 252, 4) if i < 3 else v for i, v in enumerate(left(one, ["market"]))],
                     "alpha_all": [round(v * 252, 4) if i < 3 else v for i, v in enumerate(left(four, list(f)))], "loads": {c: round(float(v), 3) for c, v in zip(f, four[1:])}, "bull": round(float(x[bull_].mean() * 252), 4), "bear": round(float(x[~bull_].mean() * 252), 4) if (~bull_).any() else None, "bear_days": round(float((~bull_).mean()), 3),
-                    "spy_bull": round(float(f["market"][bull_].mean() * 252), 4), "spy_bear": round(float(f["market"][~bull_].mean() * 252), 4), "largest": round(float(e["largest"].max()), 4), "sector": round(float(e["sector"].max()), 4), "fees": round(float((e["fees"] / e["equity"]).sum() / yrs), 4), "breach_days": round(float((e["over"] > 1 + 1e-9).mean()), 4)}
+                    "spy_bull": round(float(f["market"][bull_].mean() * 252), 4), "spy_bear": round(float(f["market"][~bull_].mean() * 252), 4), "largest": round(float(e["largest"].max()), 4), "sector": round(float(e["sector"].max()), 4), "fees": round(float((e["fees"] / e["equity"]).sum() / yrs), 4), "names": round(float(e["longs"].mean()), 1), "breach_days": round(float((e["over"] > 1 + 1e-9).mean()), 4)}
         res["accounts"][n], curve[n] = o, d["equity"]
-        say(n, [(o[p]["a_year"], o[p]["sharpe"], o[p]["fall"], o[p]["alpha"][:3], o[p]["alpha_all"][:3]) for p in Z.PAIR])
+        say(n, [(o[p]["names"], o[p]["a_year"], o[p]["sharpe"], o[p]["fall"], o[p]["alpha"][:3], o[p]["alpha_all"][:3]) for p in Z.PAIR])
     c = pd.DataFrame(curve)
+    same = [(a, b) for i, a in enumerate(c) for b in list(c)[:i] if np.allclose(c[a], c[b], equal_nan=True)]
+    if same:
+        raise SystemExit(f"accounts that should differ are the same: {same}")
     c.to_parquet(Path(out) / "momentum_curves.parquet")
     a, b = c["63, by swings"].pct_change().dropna(), c["63 sessions, 50 names"].pct_change().dropna()
     res["16"] = {}
@@ -357,12 +360,14 @@ def momentum(out, _, __, say):
     D = Y.Days(q["date"].to_numpy(str))
     pick = D.best(base, np.isfinite(base), 50)
     res["matched"] = {}
-    for h in (21, 42, 63):
-        ex, n = alike(W, q, D, pick, h)
-        c_ = 2 * X.one_way(q["dollars"].to_numpy(float), q["vol_21"].to_numpy(float))
-        v, day = ex - c_, q["date"].to_numpy(str)
-        res["matched"][h] = cut3({p: Z.sure(v[pick & D.row[p]], day[pick & D.row[p]], h) for p in Z.PAIR}) | {"known": round(float(np.isfinite(v[pick]).mean()), 3)}
-        say("matched", h, res["matched"][h])
+    day, costs = q["date"].to_numpy(str), 2 * X.one_way(q["dollars"].to_numpy(float), q["vol_21"].to_numpy(float))
+
+    def _job(h):
+        v = alike(W, q, D, pick, h)[0] - costs
+        return h, cut3({p: Z.sure(v[pick & D.row[p]], day[pick & D.row[p]], h) for p in Z.PAIR}) | {"known": round(float(np.isfinite(v[pick]).mean()), 3)}
+    with mp.get_context("fork").Pool(3) as pool:
+        res["matched"] = dict(pool.imap(_call, (21, 42, 63)))
+    say("matched", res["matched"])
     dump(out, "momentum", res)
 
 
