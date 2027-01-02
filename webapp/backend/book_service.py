@@ -59,10 +59,12 @@ class BookService:
             out["as_of"] = last
         if not t.empty:
             mine = t[(t["universe"] == universe) & (t["variant"] == variant)].sort_values("as_of")
-            out["live"] = L.summary(mine)
+            when = self._read("recorded.parquet")
+            sure = L.in_time(mine, when)
+            out["live"] = L.summary(mine[sure]) | {"not_counted": int((~sure).sum()), "all_days": L.summary(mine)["cumulative"]}
             cum = (1 + mine["total"].astype("float64")).cumprod() - 1
             spy = (1 + mine["spy"].astype("float64")).cumprod() - 1
             out["daily"] = [{"date": str(d), "total": _clean(float(x)), "cum": _clean(float(c)),
-                             "spy_cum": _clean(float(s))}
-                            for d, x, c, s in zip(mine["as_of"], mine["total"], cum, spy)]
+                             "spy_cum": _clean(float(s)), "in_time": bool(k)}
+                            for d, x, c, s, k in zip(mine["as_of"], mine["total"], cum, spy, sure)]
         return out

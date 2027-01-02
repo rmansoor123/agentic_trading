@@ -141,7 +141,9 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict:
         note = "The Daily Book has not been built for this day yet, so its picks are missing."
     tr = os.path.join(data_dir, "book", "track.parquet")
     track = pd.read_parquet(tr) if os.path.exists(tr) else pd.DataFrame(columns=["universe", "variant"])
-    live = book.summary(track[(track["universe"] == book.DEFAULT[0]) & (track["variant"] == book.DEFAULT[1])])
+    mine, when = track[(track["universe"] == book.DEFAULT[0]) & (track["variant"] == book.DEFAULT[1])], os.path.join(data_dir, "book", "recorded.parquet")
+    sure = book.in_time(mine, pd.read_parquet(when) if os.path.exists(when) else None) if len(mine) else pd.Series(dtype=bool)
+    live = book.summary(mine[sure]) | {"not_counted": int((~sure).sum())}
 
     # 5. write the new trades down before they trade, and score the earlier ones
     lp, trade_date = os.path.join(data_dir, "system_log.parquet"), P.sessions_after(as_of, 1)

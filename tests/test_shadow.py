@@ -84,10 +84,59 @@ def test_rewritten_prices_and_missed_evenings_change_nothing(nightly, past, tmp_
     m = go(tmp_path / "b", past, range(T1, T), lambda t: .9 + .002 * (t % 50))
     assert np.allclose(m["equity"], nightly[1]["equity"], rtol=1e-9)
     few = go(tmp_path / "c", past, [T1, T1 + 1, T1 + 6, T - 1])
-    at = nightly[1]["as_of"].isin(few["as_of"])
-    assert np.allclose(few["equity"], nightly[1][at]["equity"], rtol=1e-9) and np.allclose(few["dial"], nightly[1][at]["dial"])        # also the one that follows the baseline's daily returns
-    assert S.summary(tmp_path / "c")["baseline"]["afterwards"] == T - 1 - T1 - 3
+    far = few[few["account"].str.endswith(S.REBUILT)].assign(account=lambda x: x["account"].str.removesuffix(S.REBUILT))
+    both = far.merge(nightly[1], on=["account", "as_of"], suffixes=("", "_whole"))
+    assert len(both) == 10 and np.allclose(both["equity"], both["equity_whole"], rtol=1e-9) and np.allclose(both["dial"], both["dial_whole"])        # also the one that follows the baseline's daily returns
     assert S.faults(tmp_path / "c") == []
+
+
+def test_nothing_is_decided_for_a_missed_evening(nightly, past, tmp_path):
+    """Phase 9.1: the real record holds only orders written down before their open; what the rules would have wanted is a record of its own."""
+    M, pair, seed = past
+    home, d = tmp_path / "m", [str(x) for x in M.days]
+    go(home, past, range(T1, T1 + 4))
+    assert S.summary(home)["baseline"]["missed"] == [] and S.summary(home)["baseline"]["rebuilt"] is None and not C.read(home, "money")["account"].str.endswith(S.REBUILT).any()
+    go(home, past, [T1 + 9])                                                                 # five sessions without an evening
+    t = C.read(home, "trades")
+    real, far = t[~t["account"].str.endswith(S.REBUILT)], t[t["account"].str.endswith(S.REBUILT)]
+    late = real[real["as_of"] == d[T1 + 9]]
+    assert len(late) and set(late["decided_on"]) == {d[T1 + 3]} and set(late["decided_at"]) == {"now"}        # only what the last evening had asked for
+    full = far[far["session"] > d[T1 + 4]]
+    assert len(full) and full["decided_at"].isna().all()                                       # worked out afterwards: no time at which it was written down
+    assert real.groupby(["account", "session"]).size().get(("baseline", d[T1 + 7]), 0) == 0
+    go(home, past, range(T1 + 10, T1 + 14))
+    z = S.summary(home)["baseline"]
+    assert z["missed"] == d[T1 + 4: T1 + 9] and z["evenings"] == 9 and z["rebuilt"]["since"] == d[T1 + 9]
+    whole = nightly[1]
+    assert z["rebuilt"]["equity"] == pytest.approx(whole[(whole["account"] == "baseline") & (whole["as_of"] == d[T1 + 13])]["equity"].iloc[0], abs=.01) and z["equity"] != z["rebuilt"]["equity"]
+    t = C.read(home, "trades")
+    t = t[~t["account"].str.endswith(S.REBUILT) & (t["as_of"] > d[T1])]
+    assert (t["decided_on"] < t["session"]).all() and not t["decided_on"].isin(z["missed"]).any() and S.faults(home) == []
+
+
+def test_a_job_after_the_open_decides_nothing(past, tmp_path):
+    M, pair, seed = past
+    home, d = tmp_path / "l", [str(x) for x in M.days]
+    go(home, past, range(T1, T1 + 3))
+    run = lambda t, late, stamp="now": S.night(home, until(M, t), pair[t - 59: t + 1], seed, d[t], stamp, late)
+    assert run(T1 + 3, True, "after the open")
+    w = C.read(home, "state")
+    w = w[w["account"].eq("baseline") & w["part"].eq(-2)]
+    a, b = (set(w[w["as_of"] == d[k]]["ticker"]) for k in (T1 + 2, T1 + 3))
+    assert a == b                                                                             # the orders of the evening before stand, no new ones
+    assert run(T1 + 4, False) and not run(T1 + 4, False, "again")
+    assert S.summary(home)["baseline"]["missed"] == [d[T1 + 3]] and S.faults(home) == []
+
+
+def test_a_run_that_broke_off_is_repeated_whole(past, tmp_path):
+    home, other, (M, _, _) = tmp_path / "r", tmp_path / "o", past
+    go(home, past, [T1, T1 + 1, T1 + 4])
+    for n in S.TABLES:                                                                       # files of the next evening without their line in the log
+        (home / n / f"{M.days[T1 + 5]}.parquet").write_bytes(b"half")
+    go(home, past, [T1 + 5])
+    go(other, past, [T1, T1 + 1, T1 + 4, T1 + 5])
+    pd.testing.assert_frame_equal(C.read(home, "money"), C.read(other, "money"))
+    assert S.faults(home) == [] and (home / "orphans").exists()
 
 
 def test_the_size_follows_the_baselines_swings(nightly, past):

@@ -86,7 +86,28 @@ def test_summary_and_probation_review():
     s = L.summary(t)
     assert s["pos_days"] == pytest.approx(0.5) and s["status"] == L.STATUS   # < 55%
     t2 = t.assign(total=[0.002, 0.002, -0.001] * 23 + [0.002])
-    assert L.summary(t2)["status"] == "Live"
+    assert L.summary(t2)["status"] == L.REVIEW                    # a person decides: nothing becomes "Live" by itself
+
+
+def test_only_books_written_before_their_open_count():
+    log = """book 2026-12-21: replay 2026-12-18, 13 columns, 7068 tickers
+book 2026-12-21: 15 legs built
+=== Mon Dec 21 14:42:52 PST 2026 eod leads done ===
+=== Tue Dec 22 13:15:05 PST 2026 eod start ===
+book 2026-12-22: replay 2026-12-18, 13 columns, 7068 tickers
+=== Wed Dec 23 07:10:00 PST 2026 nightly done ===
+"""
+    w = L.times(None, "2026-12-23", "2026-12-23T23:00:00+00:00", True, log)
+    assert w["basis"].tolist() == ["job log", "job log", "written"] and w["recorded_at"].iloc[0] == "2026-12-21T22:42:52+00:00"
+    t = pd.DataFrame({"as_of": ["2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23"]})
+    assert L.in_time(t, w).tolist() == [False, True, False, True]           # unknown, in time, after the open, in time
+    assert L.in_time(t, None).tolist() == [False] * 4
+    again = L.times(w, "2026-12-23", "2026-12-24T14:00:00+00:00", True, "")
+    assert len(again) == 3 and again["recorded_at"].iloc[-1] == "2026-12-24T14:00:00+00:00"
+    assert L.times(w, "2026-12-24", "x", False, "").equals(w)                # nothing was built: no time
+
+
+def test_empty_record():
     assert L.summary(pd.DataFrame())["days"] == 0
 
 

@@ -105,6 +105,8 @@ def compute_movers(holdings: pd.DataFrame, quotes: pd.DataFrame, today: str,
         df["last"], df["price_source"] = lp[0], lp[1]
     else:
         df["last"], df["price_source"] = [], []
+    for k in ("last", "prev_close", "volume", "ts"):                       # without a single quote of the day these columns have no type, and dividing them fails
+        df[k] = pd.to_numeric(df[k], errors="coerce").astype(float)
     live = df[df["fresh"] & df["prev_close"].gt(0) & df["last"].notna()].copy()
     live["ret"] = live["last"] / live["prev_close"] - 1.0
     live["contrib"] = live["weight"] * live["ret"]

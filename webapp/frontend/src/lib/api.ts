@@ -655,7 +655,7 @@ export interface BookPosition { ticker: string; sector: string; weight: number; 
 export interface BookRecord {
   days: number; cumulative: number | null; spy_cumulative: number | null
   pos_days: number | null; pos_months: number | null; months: number; sharpe: number | null
-  first: string | null; last: string | null; review_in: number; status: string
+  first: string | null; last: string | null; review_in: number; status: string; not_counted?: number
 }
 export interface BookReplayRef {
   pos_days: number; pos_months: number; sharpe: number; ann_return: number
@@ -1053,7 +1053,7 @@ export interface BoardPlan { entry: number; zone: [number, number]; stop: number
 export interface DeskRisk { positions: number; waiting?: number; equity: number; gross: number; net: number; bought?: number; sold_short?: number; cash?: number; beta?: number; volatility?: number; bets?: number; alike?: number | null; worst_day?: number; worst_fall?: number; sectors?: [string, number][]; industries?: [string, number][]; largest?: number; drives?: { ticker: string; share: number }[]; days_to_sell?: number; slow?: number; reports?: number | null; stale?: number; unresolved?: number; leans?: Record<string, number>; on_both_sides?: string[]
   stress?: { what: string; result: number }[]; replay?: { what: string; result: number; spy: number; known: number }[]; from: { market: number; sector: number; stock: number; trades: number; costs: number; borrowing: number; all: number; sessions: number } | null }
 export interface DeskPage { accounts: Record<string, DeskRisk>; limits: Record<string, number>; as_of: string | null; questions: Record<string, string> }
-export interface ShadowAccount { words: string; since: string; evenings: number; afterwards: number; corrected: number; equity: number; result: number; spy: number; fall: number; bought: number; sold_short: number; next_bought: number; next_sold: number; names: number; size: number; fees: number; borrowed: number }
+export interface ShadowAccount { words: string; since: string; evenings: number; missed: string[]; unfilled: number; rebuilt: { since: string; equity: number; result: number } | null; corrected: number; equity: number; result: number; spy: number; fall: number; bought: number; sold_short: number; next_bought: number; next_sold: number; names: number; size: number; fees: number; borrowed: number }
 export interface Fit { suits: boolean; why: string[]; volatility: number; adds: number; alike: number; sector: number; beta: number; size: number; account: string; held: boolean; book: { what: string; note: string; shares: number; on: string; place?: number } | null }
 export interface StudyAccount { a_year: number; swing: number; sharpe: number; sortino: number; fall: number; calmar: number; beta: number; tracking: number; information: number | null; ahead: number; spy: number; same_exposure: number; exposure: number; gross: number; turnover: number; costs: number; borrowed: number; months_up: number; longest_under: number; alpha: Est; alpha_all: Est; names: number; shorts: number }
 type ListShift = { right: [number, number]; usual: [number, number]; recall: [number, number]; net: [number, number]; ex: [number, number]; outcomes: Record<string, number> & { before: Record<string, number> } }

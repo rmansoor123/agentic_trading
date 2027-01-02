@@ -3,6 +3,7 @@
   money/DAY.parquet    cash, equity and the few numbers the engine needs to go on
   trades/DAY.parquet   what was bought and sold since the evening before, at which price and cost
 Dollars at the close are kept, because adjusted prices are rewritten by later splits and dividends. A split or dividend that the price file learned of late makes such a dollar wrong; so every evening the shares are added up again from the trades, and the difference is written as a correction. What is already written is never changed.
+Two records, never mixed (Phase 9.1). The real one holds only orders that were written down before the open they were for: on an evening that was missed or came too late nothing is decided, earlier orders stand, and the session is counted as missed. From the first such session on, a second one (its name ends in REBUILT) goes on from the same holdings with the decisions worked out afterwards, where the scores of those evenings exist. It shows what missing them cost; it is no forward record and never counts.
 A stock that stops trading keeps its last value until its ending is proven, and is then paid out. The start: the rules ran through the past up to the evening before the first one (`seed`); what they wanted then is bought with cash at the first open.
 These accounts are an experiment with frozen rules. They give no orders to anybody and take no place in the accounts of the board."""
 from __future__ import annotations
@@ -17,7 +18,8 @@ import pandas as pd
 from barstore.book import account as A
 from barstore.trade import commit as C
 
-VERSION, EQUITY, PARTS, SWING, WINDOW = 1, 200_000.0, 63, .15, 126
+VERSION, EQUITY, PARTS, SWING, WINDOW = 2, 200_000.0, 63, .15, 126                     # 2: nothing is decided on a missed evening. No evening had been missed until then, so the lines of version 1 stay true
+REBUILT = " (rebuilt)"
 TABLES = ("state", "money", "trades")
 LIM = A.Limits()
 BASE = A.Version("momentum", parts=PARTS, both=False, names=50, distinct=True, exact=True, limits=LIM)
@@ -117,10 +119,18 @@ def faults(home: Path) -> list[str]:
             out.append(f"{a}, {d}: cash and positions are not its equity")
     for a, g in m.sort_values("as_of").groupby("account"):
         x = t[(t["account"] == a) & t["what"].eq("traded")] if t is not None else pd.DataFrame(columns=["worth", "fee"])
-        paid = float(g["cash"].iloc[0] - x["worth"].sum() - x["fee"].sum() - g["borrowed"].sum() + g["paid_out"].sum())
+        had = float(g["cash"].iloc[0]) if not a.endswith(REBUILT) else float(m[(m["account"] == a[:-len(REBUILT)]) & (m["as_of"] < g["as_of"].iloc[0])].sort_values("as_of")["cash"].iloc[-1])      # it began with the cash of the real one
+        paid = float(had - x["worth"].sum() - x["fee"].sum() - g["borrowed"].sum() + g["paid_out"].sum())
         if abs(paid - g["cash"].iloc[-1]) > .05:
             out.append(f"{a}: its cash does not follow from its trades")
+        if not a.endswith(REBUILT) and "decided_on" in x and (x["decided_on"].fillna("") >= x["session"]).any():
+            out.append(f"{a}: a trade was decided on or after the session it was made in")
     return out
+
+
+def missed(days: list[str], was: int, late: bool) -> list[str]:
+    """The sessions since the evening before (index `was`) for which no decision was written down in time."""
+    return days[was + 1: len(days) - 1] + ([days[-1]] if late else [])
 
 
 def night(home, M: A.Market, pair: np.ndarray | None, seed: dict, as_of: str, stamp: str, late: bool, code: str = "") -> bool:
@@ -143,14 +153,23 @@ def night(home, M: A.Market, pair: np.ndarray | None, seed: dict, as_of: str, st
         absent = set(state[state["as_of"] == was]["ticker"]) - set(M.names)
         M = with_missing(M, absent)
         M = replace(M, settle=np.where(M.settle <= at, at + 1, M.settle))                          # an ending proven late is paid on the first evening that knows it
-        returns = list(seed["returns"]) + ([] if new else [x for z in money[money["account"] == "baseline"].sort_values("as_of")["returns"] for x in json.loads(z)])
-        sizes = np.ones(T)
-        for name, (_, v) in RULES.items():
-            x, m = (z[(z["account"] == name) & (z["as_of"] == was)] for z in (state, money))
+        lost = [] if new else missed(days, at, late)
+        quiet = {days.index(d) for d in lost}
+        split = None if new else next((x["as_of"] for x in done if x.get("missed")), None)        # the evening from which the two records differ
+        tracks = [""] + ([REBUILT] if split or lost else [])
+        wrote = None if new else next((x["recorded_at"] for x in reversed(done) if not x.get("late")), None)
+        told = None if new else next((x["as_of"] for x in reversed(done) if not x.get("late")), None)
+        for name, (_, v), track in [(n, r, k) for k in tracks for n, r in RULES.items()]:
+            if name == "baseline":
+                own = [x for x in (baseline_returns(money, track, split) if not new else [])]
+                returns, sizes = list(seed["returns"]) + own, np.ones(T)
+            full = name + track
+            source = full if track == "" or split else name                                     # the rebuilt one begins where the real one stands
+            x, m = (z[(z["account"] == source) & (z["as_of"] == was)] for z in (state, money))
             st, log = thaw(x, m.iloc[0].to_dict(), M, at), []
-            off = correct(st, None if new else past[past["account"] == name], M, at, absent)
+            off = correct(st, None if new else history(past, full, split or as_of), M, at, absent)
             N = replace(M, dial=sizes) if name == "volatility-adjusted" else replace(M, pair=pair) if name == "matched short" else M
-            d = A.run(N, v, first=at + 1, last=T - 1, state=st, log=log) if at + 1 < T else None
+            d = A.run(N, v, first=at + 1, last=T - 1, state=st, log=log, quiet=quiet if track == "" else frozenset()) if at + 1 < T else None
             e = float(d["equity"].iloc[-1]) if d is not None else float(m.iloc[0]["equity"])
             before = float(m.iloc[0]["equity"]) + off
             r = (d["equity"] / np.r_[before, d["equity"].to_numpy()[:-1]] - 1).tolist() if d is not None else []
@@ -160,20 +179,33 @@ def night(home, M: A.Market, pair: np.ndarray | None, seed: dict, as_of: str, st
             if new:
                 st, e, borrowed, log, before = begin(st, M, e), EQUITY, 0.0, [], EQUITY
             paid = [] if new else st.get("paid", [])
-            s, z = freeze(name, st, M, e)
+            s, z = freeze(full, st, M, e)
             worth, fee = sum(q * px for _, _, q, px, _ in log), sum(f for *_, f in log)
             out = -sum(q * px for _, _, q, px, _ in paid)
             had = EQUITY if new else float(m.iloc[0]["cash"])
             if abs(had - worth - fee - borrowed + out - z["cash"]) > .01:
-                raise C.Broken(f"{name}: its cash does not follow from its trades")
+                raise C.Broken(f"{full}: its cash does not follow from its trades")
             rows.append(s)
             cash.append(z | {"ret": e / before - 1, "borrowed": borrowed, "fees": fee, "paid_out": out, "corrected": off, "returns": json.dumps(r), "missing": len(absent & set(x["ticker"])), "spy": float(M.raw[-1, -1]), "spy_all": 0.0 if new else float(M.close[-1, -1] / M.close[days.index(done[0]["as_of"]), -1] - 1),
-                             "sessions": 0 if new else T - 1 - at, "version": VERSION})
-            trades += [{"account": name, "session": days[s_], "ticker": M.names[j], "worth": q * px, "price": px * M.raw[s_, j] / M.close[s_, j], "fee": f, "what": w} for w, l_ in (("traded", log), ("paid out", paid)) for s_, j, q, px, f in l_]
-        cols = ["account", "session", "ticker", "worth", "price", "fee", "what"]
-        tables = {"state": pd.concat(rows, ignore_index=True).assign(as_of=as_of), "money": pd.DataFrame(cash).assign(as_of=as_of, late=late), "trades": pd.DataFrame(trades, columns=cols).astype({"worth": float, "price": float, "fee": float}).assign(as_of=as_of)}
-        C.write(home, as_of, tables, {"recorded_at": stamp, "late": late, "code": code, "rules": VERSION} | ({"set_aside": left} if left else {}))
+                             "sessions": 0 if new else T - 1 - at, "missed": len(lost) if track == "" else 0, "unfilled": int(d["waiting"].sum()) if d is not None and not new else 0, "version": VERSION})
+            when = lambda s_: {"decided_on": told, "decided_at": wrote} if track == "" else {"decided_on": days[s_ - 1], "decided_at": wrote if days[s_ - 1] == told else None}
+            trades += [{"account": full, **when(s_), "observed_at": stamp, "session": days[s_], "ticker": M.names[j], "worth": q * px, "price": px * M.raw[s_, j] / M.close[s_, j], "fee": f, "what": w} for w, l_ in (("traded", log), ("paid out", paid)) for s_, j, q, px, f in l_]
+        cols = ["account", "session", "ticker", "worth", "price", "fee", "what", "decided_on", "decided_at", "observed_at"]
+        tables = {"state": pd.concat(rows, ignore_index=True).assign(as_of=as_of), "money": pd.DataFrame(cash).assign(as_of=as_of, late=late), "trades": pd.DataFrame(trades, columns=cols).astype({"worth": float, "price": float, "fee": float, "decided_on": object, "decided_at": object, "observed_at": object}).assign(as_of=as_of)}
+        C.write(home, as_of, tables, {"recorded_at": stamp, "late": late, "missed": lost, "code": code, "rules": VERSION} | ({"set_aside": left} if left else {}))
         return True
+
+
+def history(past: pd.DataFrame, full: str, split: str) -> pd.DataFrame:
+    """All trades behind what an account holds: for the rebuilt one those of the real one up to the evening before they parted, then its own."""
+    own = past[past["account"] == full]
+    return own if not full.endswith(REBUILT) else pd.concat([past[(past["account"] == full[:-len(REBUILT)]) & (past["as_of"] < split)], own])
+
+
+def baseline_returns(money: pd.DataFrame, track: str, split: str | None) -> list[float]:
+    own, real = (money[money["account"] == "baseline" + k] for k in (track, ""))
+    x = own if track == "" else pd.concat([real if split is None else real[real["as_of"] < split], own])
+    return [r for z in x.sort_values("as_of")["returns"] for r in json.loads(z)]
 
 
 def summary(home) -> dict:
@@ -186,9 +218,15 @@ def summary(home) -> dict:
         g = m[m["account"] == name].sort_values("as_of")
         x = s[(s["account"] == name) & (s["as_of"] == g["as_of"].iloc[-1])]
         h, want, e = x[x["part"] == -1]["value"], x[x["part"] == -2]["value"], g["equity"].to_numpy(float)
-        out[name] = {"words": words, "since": g["as_of"].iloc[0], "evenings": int((~g["late"]).sum()), "afterwards": int((g["sessions"].iloc[1:] - (~g["late"].iloc[1:]).astype(int)).sum()), "corrected": round(float(g["corrected"].sum()), 2), "equity": round(e[-1], 2), "result": round(e[-1] / EQUITY - 1, 5), "spy": round(float(g["spy_all"].iloc[-1]), 5), "fall": round(float((e / np.maximum.accumulate(e) - 1).min()), 5), "bought": round(float(h[h > 0].sum() / e[-1]), 4), "sold_short": round(float(h[h < 0].sum() / e[-1]), 4),
+        out[name] = {"words": words, "since": g["as_of"].iloc[0], "evenings": int((~g["late"]).sum()), "missed": [d for x in C.log(Path(home)) for d in x.get("missed", [])], "unfilled": int(g["unfilled"].fillna(0).sum()) if "unfilled" in g else 0, "rebuilt": rebuilt(m, name), "corrected": round(float(g["corrected"].sum()), 2), "equity": round(e[-1], 2), "result": round(e[-1] / EQUITY - 1, 5), "spy": round(float(g["spy_all"].iloc[-1]), 5), "fall": round(float((e / np.maximum.accumulate(e) - 1).min()), 5), "bought": round(float(h[h > 0].sum() / e[-1]), 4), "sold_short": round(float(h[h < 0].sum() / e[-1]), 4),
                      "next_bought": round(float(want[want > 0].sum() / e[-1]), 4), "next_sold": round(float(want[want < 0].sum() / e[-1]), 4), "names": int((want > 0).sum()), "size": round(float(g["dial"].iloc[-1]), 3), "fees": round(float(g["fees"].sum()), 2), "borrowed": round(float(g["borrowed"].sum()), 2), "version": int(g["version"].iloc[-1])}
     return out
+
+
+def rebuilt(m: pd.DataFrame, name: str) -> dict | None:
+    """The second record of an account, when there is one: what it would stand at had no evening been missed. Never added to the real one."""
+    g = m[m["account"] == name + REBUILT].sort_values("as_of")
+    return None if g.empty else {"since": g["as_of"].iloc[0], "equity": round(float(g["equity"].iloc[-1]), 2), "result": round(float(g["equity"].iloc[-1]) / EQUITY - 1, 5)}
 
 
 def market(D, W, scores: dict[str, pd.DataFrame], facts: pd.DataFrame, back: int = 60) -> A.Market:

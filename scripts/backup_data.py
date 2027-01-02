@@ -37,7 +37,7 @@ IDEAS = "ideas.duckdb"
 DAILY = [IDEAS, "Opportunity List.xlsx", "live_watchlist.json", "lead_journal.parquet",
          "practice_log.parquet", "screens_log.parquet", "practice_plans_log.parquet", "practice_borrow.json", "plan_log.parquet", "news_trades_log.parquet", "opportunity/journal.parquet", "opportunity/considered.parquet", "opportunity/opportunities.parquet", "opportunity/plans.parquet", "opportunity/outcomes.parquet", "opportunity/evenings.jsonl", "opportunity/quant/picks.parquet", "opportunity/quant/results.parquet", "opportunity/quant/bench.parquet", "opportunity/quant/evenings.jsonl", "opportunity/quant/accounts.parquet", "opportunity/board/leads.parquet", "opportunity/board/picks.parquet", "opportunity/board/ends.parquet", "opportunity/board/moves.parquet", "opportunity/board/evenings.jsonl", "book/scores_live.parquet", "opportunity/lab/runs.jsonl",
          "lead_outcomes.parquet", "backfilled_leads.parquet", "intraday_leads.parquet",
-         "book/journal.parquet", "book/track.parquet", "book/live_meta.json",
+         "book/journal.parquet", "book/recorded.parquet", "book/track.parquet", "book/live_meta.json",
          "options/summary.parquet", "health/profiles.parquet", "eod_arrival.jsonl", "rk/live.parquet"]
 ARCHIVE = ["opportunity/daily", "opportunity/quant/scores", "opportunity/quant/scores_add", "opportunity/board/engines", "opportunity/board/paper", "opportunity/board/reports", "opportunity/board/regimes", "opportunity/shadow_seed", "repairs", "options/chains", "options/oi", "book/runs", "lab", "lab_large",
            "flow/offexchange_weekly.parquet", "flow/runs", "news",

@@ -124,9 +124,19 @@ def run(data_dir: str, progress=print) -> dict:
         _write_parquet(kept, spath)
     jpath = os.path.join(book_dir, "journal.parquet")
     journal = pd.read_parquet(jpath) if os.path.exists(jpath) else None
+    from barstore.opportunity.journal import opens_at
+    stamp = pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds")
+    there = journal is not None and (journal["as_of"].astype(str) == as_of).any()
+    if there and stamp >= opens_at(as_of):
+        progress(f"book {as_of}: its open has passed, so the book written before it stays")
+        today = today.iloc[:0]
     journal = L.append_journal(journal, today)
     os.makedirs(book_dir, exist_ok=True)
     _write_parquet(journal, jpath)
+    rpath, logs = os.path.join(book_dir, "recorded.parquet"), os.path.join(ROOT, "scripts", "eod.log")
+    log = open(logs, errors="replace").read() if os.path.exists(logs) else ""
+    when = L.times(pd.read_parquet(rpath) if os.path.exists(rpath) else None, as_of, stamp, len(today) > 0, log)
+    _write_parquet(when, rpath)
     track = L.score_track(journal, rets, spy)
     tpath = os.path.join(book_dir, "track.parquet")
     if os.path.exists(tpath):

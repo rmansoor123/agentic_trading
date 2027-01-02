@@ -17,6 +17,7 @@ from barstore.book.inputs import IND
 from barstore.book.replay import book_returns
 
 STATUS = "Candidate — on probation"
+REVIEW = "Review due: bar met"    # a person decides; the program promotes nothing
 REVIEW_AFTER = 60                 # live sessions before the probation review
 LIVE_BAR = {"pos_days": 0.55}     # plus a positive cumulative return
 VARIANTS = {"sector_neutral": C.sector_neutral, "unconstrained": C.unconstrained}
@@ -109,6 +110,37 @@ def append_journal(journal: pd.DataFrame | None, new: pd.DataFrame) -> pd.DataFr
     return pd.concat([keep, new], ignore_index=True)
 
 
+def times(old: pd.DataFrame | None, day: str, stamp: str, in_journal: bool, log: str = "") -> pd.DataFrame:
+    """When each book was written down: as_of, recorded_at, basis. basis `written`: noted by the run itself; `job log`: a book from before this was noted, with the time the job log gives for the end of that run (the book was there by then). A book neither knows has no row: its time is unknown and it counts as no forward record."""
+    cols = ["as_of", "recorded_at", "basis"]
+    x = (pd.DataFrame(from_log(log), columns=cols) if old is None else old)[cols]
+    if in_journal:
+        x = pd.concat([x[x["as_of"] != day], pd.DataFrame([(day, stamp, "written")], columns=cols)], ignore_index=True)
+    return x.sort_values("as_of", ignore_index=True)
+
+
+def from_log(text: str) -> list[tuple[str, str, str]]:
+    """(day, end of the run in UTC, "job log") for each `book DAY: replay` line of scripts/eod.log; the last run of a day counts."""
+    import datetime as dt
+    import re
+    out, waiting = {}, []
+    for line in text.splitlines():
+        if m := re.match(r"book (\d{4}-\d\d-\d\d): replay", line):
+            waiting.append(m[1])
+        elif waiting and (m := re.match(r"=== \w{3} (\w{3} +\d+ [\d:]{8}) (P[SD]T) (\d{4}) ", line)):
+            t = dt.datetime.strptime(f"{m[1]} {m[3]}", "%b %d %H:%M:%S %Y") + dt.timedelta(hours=8 if m[2] == "PST" else 7)
+            out |= {d: t.replace(tzinfo=dt.timezone.utc).isoformat(timespec="seconds") for d in waiting}
+            waiting = []
+    return [(d, t, "job log") for d, t in sorted(out.items())]
+
+
+def in_time(track: pd.DataFrame, when: pd.DataFrame | None) -> pd.Series:
+    """Which days of a record were written down before the open they trade at. Unknown is no."""
+    from barstore.opportunity.journal import opens_at
+    at = {} if when is None or when.empty else dict(zip(when["as_of"], when["recorded_at"]))
+    return track["as_of"].astype(str).map(lambda d: d in at and at[d] < opens_at(d)).astype(bool)
+
+
 def score_track(journal: pd.DataFrame, rets: pd.DataFrame, spy: pd.Series) -> pd.DataFrame:
     """as_of, universe, variant, long, short, hedge, total, spy, n_long, n_short — one row
     per journaled day whose return is known (two opens after it). `rets` and `spy` are
@@ -156,7 +188,7 @@ def summary(track: pd.DataFrame) -> dict:
     status = STATUS
     if days >= REVIEW_AFTER:
         ok = pos_days >= LIVE_BAR["pos_days"] and cum > 0
-        status = "Live" if ok else STATUS
+        status = REVIEW if ok else STATUS
     return {"days": days, "cumulative": _f(cum),
             "spy_cumulative": _f((1 + t["spy"].astype("float64")).prod() - 1),
             "pos_days": _f(pos_days), "pos_months": _f((months > 0).mean()),

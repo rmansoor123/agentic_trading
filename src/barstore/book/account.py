@@ -184,13 +184,14 @@ def _checked(v: Version) -> None:
 
 
 def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, delay: int = 0, first: int = 0, last: int | None = None, log: list | None = None, hard: bool = False, lost_worth: float = 1.0,
-        thin: float | None = None, state: dict | None = None) -> pd.DataFrame:
+        thin: float | None = None, state: dict | None = None, quiet: set[int] | frozenset = frozenset()) -> pd.DataFrame:
     """One row a session: equity, cash, long, short, hedge, held, traded, orders, waiting (orders not or not fully filled), fees, borrowed (cost), largest (name, share of equity), sector (largest gross share), at the close;
     filled_gross (gross value over equity right after new positions were opened, at the fill prices; none on a day without: a gap alone can carry old ones over the limit, but then nothing is added), call (margin call), stuck (share of equity in stocks without a price for GONE sessions).
     net: bought minus sold short as a share of equity, without the hedge; over: the largest exposure as a multiple of its limit at the close, breach: which one, if it is over 1 (only what is held already can do that), relief: it is cut back.
     `times`: costs and borrowing multiplied (0: none). `hard`: borrowing at the hard case. `thin`: this rate a year for stocks under $20M a day. `lost_worth`: what a long is worth once its prices stopped for GONE sessions without proof.
     `log` collects (session, name, shares in adjusted units, price, cost).
-    `state`: an account that goes on where it stood at the close of first - 1 (trade/shadow.py): units, goal, cash, owner, dial, entry, age, silent, count, call. Empty: it starts now. It is filled with how the account stands at the end."""
+    `state`: an account that goes on where it stood at the close of first - 1 (trade/shadow.py): units, goal, cash, owner, dial, entry, age, silent, count, call. Empty: it starts now. It is filled with how the account stands at the end.
+    `quiet`: sessions at whose close nothing is decided, because nobody wrote a decision down in time. Orders of before stay; the part whose turn it was keeps what it holds until its next turn."""
     _checked(v)
     T, N = M.close.shape
     last, S = T - 1 if last is None else last, N - 1
@@ -311,6 +312,8 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
                      float(np.abs(held[silent]).sum() / value), float(st.sum() / value), max(over.values()) if over else np.nan, max(over, key=over.get) if over and max(over.values()) > 1 + 1e-9 else "", relief))
         if value <= 0.05 * equity:
             break                                                       # wiped out
+        if s in quiet:
+            continue
         if s >= last and state is None:                                 # an account that goes on decides at its last close too
             continue
         if owner is None and (s - first) % v.every:

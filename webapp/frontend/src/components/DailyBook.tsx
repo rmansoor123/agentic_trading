@@ -110,14 +110,15 @@ export default function DailyBook() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-semibold text-gray-800">Today&apos;s Book</span>
-                    <Badge tone={data.live.status === 'Live' ? 'green' : 'amber'}>{data.live.status}</Badge>
+                    <Badge tone={data.live.status.startsWith('Review due') ? 'green' : 'amber'}>{data.live.status}</Badge>
                   </div>
                   <div className="mt-1 max-w-2xl text-xs leading-relaxed text-gray-500">
                     100 longs and 100 shorts from the lab&apos;s signals, equal weight, hedged with SPY so the
                     book&apos;s beta is zero. Built at the close of {data.as_of}; held from the next open to the
-                    open after. It narrowly missed the replay&apos;s pass bar, so it is tracked live and
+                    open after. Its replay made less than the assumed costs, so it is tracked live and
                     reviewed after {data.review_after} sessions
                     {data.live.days < data.review_after ? ` (${data.live.review_in} to go)` : ''}.
+                    {data.live.not_counted ? ` ${data.live.not_counted} earlier ${data.live.not_counted === 1 ? 'session is' : 'sessions are'} left out because we cannot show the book was written before the open.` : ''}
                   </div>
                 </div>
                 <div className="text-right text-xs text-gray-500">
