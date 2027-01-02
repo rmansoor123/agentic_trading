@@ -201,6 +201,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
     rows, call, seen = [], False, np.full(N, first)
     dial, entry, age, count = 1.0, np.full(N, np.nan), np.zeros(N, int), 0                # size of the book; matched shorts: price at the decision and sessions since
     if state:
+        state.pop("paid", None)
         units, goal, cash, dial, entry, age, count, call = (state[k].copy() if isinstance(state[k], np.ndarray) else state[k] for k in ("units", "goal", "cash", "dial", "entry", "age", "count", "call"))
         owner, seen = None if owner is None else state["owner"].copy(), first - 1 - state["silent"]
     both = v.both or v.part > 0                                        # is anything sold short?
@@ -216,6 +217,8 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
         paid = np.flatnonzero((units != 0) & (M.settle == s))             # a proven ending is paid out
         if len(paid):
             cash += float((units[paid] * before[paid]).sum())
+            if state is not None:
+                state.setdefault("paid", []).extend((s, int(j), -float(units[j]), float(before[j]), 0.0) for j in paid)
             units[paid] = goal[paid] = 0.0
             if owner is not None:
                 owner[:, paid] = 0.0

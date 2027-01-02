@@ -277,3 +277,21 @@ def test_tampering_with_the_book_is_seen(tmp_path):
     x.loc[x["what"] == "decided", "shares"] += 1
     x.to_parquet(f, index=False)
     assert not L.unbroken(tmp_path)
+
+
+def test_a_stock_gone_from_the_price_file_does_not_stop_the_book(tmp_path):
+    """Found in review: a held stock without a column raised every evening, and all accounts stood still for good."""
+    P = {"AAA": [100.] * 12, "BBB": [50.] * 5 + [51.] * 7}
+    s = leads(world(P), [("AAA", "buy", 10, 3), ("BBB", "buy", 10, 3)])
+    for n in (4, 5, 6):
+        go(tmp_path, world(P, n), s)
+    mine = lambda: (lambda h: h[(h["account"] == h["account"].iloc[-1]) & (h["known_on"] == h["known_on"].iloc[-1])].set_index("ticker"))(L.holdings(tmp_path))
+    was = mine()["value"]
+    assert set(was.index) == {"AAA", "BBB"}
+    Q = {"AAA": P["AAA"], "NEW": P["BBB"]}
+    for n in (7, 8):
+        go(tmp_path, world(Q, n), s)
+        h = mine()
+        assert h["value"].to_dict() == pytest.approx(was.to_dict()) and h["kind"].to_dict() == {"AAA": "open", "BBB": "unresolved"}
+    go(tmp_path, world(P, 9), s)
+    assert set(mine()["kind"]) == {"open"} and L.faults(tmp_path) == []

@@ -53,7 +53,7 @@ export function Whole({ d, p }: { d: BoardResponse; p: DeskPage }) {
 export function Followed({ f }: { f: Record<string, ShadowAccount> }) {
   const one = Object.values(f)[0]
   return (
-    <Box title="Five momentum accounts, followed forward" text={`The rules of Phase 9, frozen on ${day(one.since)}, $200,000 each. They show whether the past differences between them come back. They decide nothing on this page, and nothing is concluded before 60 evenings; there ${one.evenings === 1 ? 'is 1' : `are ${one.evenings}`}.`}>
+    <Box title="Five momentum accounts, followed forward" text={`The rules of Phase 9, frozen on ${day(one.since)}, $200,000 each. They show whether the past differences between them come back. They decide nothing on this page, and nothing is concluded before 60 evenings written in time; there ${one.evenings === 1 ? 'is 1' : `are ${one.evenings}`}.${one.afterwards ? ` ${one.afterwards} sessions were worked out afterwards and do not count.` : ''}`}>
       <table className="w-full"><Head cols={[['Account', true], ['Worth now'], ['Result'], ['S&P 500 fund'], ['Worst fall'], ['Stocks'], ['Bought at the next open'], ['Sold short'], ['Costs and borrowing']]} /><tbody>{Object.entries(f).map(([k, x]) => <tr key={k} className="border-t border-gray-100"><td className={tx}>{x.words}</td><td className={td}>{usd(x.equity)}</td><td className={td}>{signedPct(x.result, 1)}</td><td className={td}>{signedPct(x.spy, 1)}</td><td className={td}>{signedPct(x.fall, 1)}</td><td className={td}>{x.names}</td><td className={td}>{pct(x.next_bought, 0)}</td><td className={td}>{pct(-x.next_sold, 0)}</td><td className={td}>{usd(x.fees + x.borrowed)}</td></tr>)}</tbody></table>
     </Box>
   )

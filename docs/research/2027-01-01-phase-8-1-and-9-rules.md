@@ -69,3 +69,7 @@ Five shadow accounts of $200,000, frozen now: baseline, volatility-adjusted, ris
 
 - The hard case of part D had charged the S&P 500 fund the rate of a stock that is hard to borrow. Only stocks pay that now. No hypothesis uses the hard case; all 13 were decided before and are unchanged by it.
 - Partners for a matched short were found for 11% of the strongest stocks, and 4% to 7% of the buys had one at a time. So hypothesis 13 compares two accounts that are nearly the same: it says little about matched shorts. The conditions were not loosened afterwards.
+
+Found by an independent review before the first live evening of the five followed accounts; no study number changes:
+- The size also returns to 1 from anything above 0.90, not only after a step of 0.10. The study ran like this and the followed accounts do the same.
+- A followed account writes corrections when the price file learns of a split or dividend late. Evenings written after the open, and sessions caught up later, are counted apart: only evenings written in time count towards the 60.

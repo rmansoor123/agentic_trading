@@ -107,6 +107,7 @@ class Book:
         self.cash = self.realized = self.fees = self.borrowed = self.corrected = 0.0
         self.begun, self.known, self.choice = False, set(), []
         self.held: dict[str, Holding] = {}
+        self.still: dict[str, float] = {}                                                  # id -> last written value of a holding whose stock the price file no longer knows
         self.over: dict[str, dict] = {}                                                    # id -> the holding as it was, the session it ended, what it made, what was corrected since
         self.orders: dict[str, dict] = {}
         for e in old.to_dict("records"):
@@ -166,6 +167,9 @@ class Book:
         by: dict[tuple, list[Holding]] = {}
         for h in hs:
             f = self.facts[h.id]
+            if f["ticker"] not in W.pos:                                                   # nothing can be said about it: it keeps its value until the price file knows it again
+                out[h.id] = {"how": F.UNRESOLVED, "out": -1, "px_out": np.nan, "at_open": False, "half_at": -1, "half_px": np.nan, "stale": self.since, "j": -1, "value": self.still[h.id]}
+                continue
             by.setdefault((f["side"], int(f["h"]), f["main"]), []).append(h)
         for (side, n, m), g in by.items():
             f = [self.facts[h.id] for h in g]
@@ -184,6 +188,9 @@ class Book:
         out = {}
         for i, h in self.held.items():
             y = now[i]
+            if "value" in y:
+                out[i] = y["value"]
+                continue
             stop = y["stale"] if y["stale"] >= 0 else self.W.T
             p = self.W["open"][s, y["j"]] if at_open and s < stop else np.nan
             p = p if np.isfinite(p) else self.W["last"][min(s - at_open, stop - 1), y["j"]]
@@ -237,6 +244,9 @@ class Book:
         ask, take = self.room(self.cash + sum(worth.values()), worth)
         for i, o in list(self.orders.items()):
             f = self.facts[i]
+            if f["ticker"] not in W.pos:
+                self.put("not filled", s, i, note="the price file no longer knows this stock")
+                continue
             t, j = W.day[f["first"]], W.pos[f["ticker"]]
             x = {k: v[0] for k, v in F.enter(W, np.array([t]), np.array([j]), SIDE[f["side"]], int(f["h"]), R.plan(f["main"]).entry).items()}
             if x["how"] != F.OPENED or x["at"] != s:
@@ -289,11 +299,13 @@ class Book:
         """What tonight's price file would have changed in what is already written."""
         W = self.W
         for i, h in list(self.held.items()):
+            if self.facts[i]["ticker"] not in W.pos:
+                continue
             a, j = W.day[h.at], W.pos[self.facts[i]["ticker"]]
             p = float(W["open"][a, j]) * self.unit(h)
             if a < t and not h.limit and h.kind == "open" and np.isfinite(p) and abs(p / h.basis - 1) > 1e-3:
                 self.put("corrected", t, i, h.shares, p, SIDE[self.facts[i]["side"]] * h.shares * (h.basis - p), note=f"the open of its fill is now {p:.4f}, written as {h.basis:.4f}")
-        old = {i: x for i, x in self.over.items() if t - W.day[x["session"]] <= LOOK_BACK and x["session"] < self.as_of}
+        old = {i: x for i, x in self.over.items() if t - W.day[x["session"]] <= LOOK_BACK and x["session"] < self.as_of and self.facts[i]["ticker"] in W.pos}
         now = self.follow([x["h"] for x in old.values()])
         for i, x in old.items():
             y, h, side = now[i], x["h"], SIDE[self.facts[i]["side"]]
@@ -343,14 +355,17 @@ def night(home, W, seen: pd.DataFrame, as_of: str, stamp: str, late: bool, raw: 
 def _night(home: Path, W, seen: pd.DataFrame, as_of: str, stamp: str, late: bool, raw: np.ndarray, code: str, start: float, L: PF.Limits, done: list[dict], left: list[str]) -> bool:
     t = W.day[as_of]
     begin = W.day[done[-1]["as_of"]] + 1 if done else t
-    seen = seen[seen["ticker"].isin(W.pos) & seen["first"].isin(W.day)].drop_duplicates("id") if len(seen) else pd.DataFrame(columns=FACTS)
+    seen = seen[(seen["ticker"].isin(W.pos) | seen["first"].lt(as_of)) & seen["first"].isin(W.day)].drop_duplicates("id") if len(seen) else pd.DataFrame(columns=FACTS)
     seen = seen.assign(sector=seen["sector"].fillna("Unknown").replace("", "Unknown"))
     seen = seen.assign(**{k: None for k in CHOICE if k not in seen})
     facts, old = seen[FACTS].set_index("id", drop=False).to_dict("index"), entries(home)
     new, hold, lines, choice = [], [], [], []
+    last = (x := holdings(home))[x["known_on"] == done[-1]["as_of"]] if done else None
     for name, (side, classes, _) in ACCOUNTS.items():
         past = old[old["account"] == name] if len(old) else old
         b = Book(name, past, facts, W, raw, as_of, L)
+        b.since = begin
+        b.still = {} if last is None else last[last["account"] == name].set_index("id")["value"].to_dict()
         if not done:
             b.put("start", t, cash=start)
         else:
@@ -378,8 +393,8 @@ def _night(home: Path, W, seen: pd.DataFrame, as_of: str, stamp: str, late: bool
         for i, h in b.held.items():
             f, y = facts[i], now[i]
             kind = "unresolved" if y["stale"] >= 0 else "open" if np.isfinite(W["close"][t, y["j"]]) else "stale"
-            last = min(t, y["stale"] - 1) if y["stale"] >= 0 else t
-            hold.append({"account": name, "id": i, "ticker": f["ticker"], "side": f["side"], "h": int(f["h"]), "plan": f["main"], "shares": h.shares, "basis": h.basis, "at": h.at, "price": float(W["last"][last, y["j"]]) * float(raw[last, y["j"]]), "value": w[i], "gain": w[i] - SIDE[f["side"]] * h.shares * h.basis + h.gain, "kind": kind, "known_on": as_of})
+            upto = min(t, y["stale"] - 1) if y["stale"] >= 0 else t
+            hold.append({"account": name, "id": i, "ticker": f["ticker"], "side": f["side"], "h": int(f["h"]), "plan": f["main"], "shares": h.shares, "basis": h.basis, "at": h.at, "price": abs(w[i]) / h.shares if "value" in y else float(W["last"][upto, y["j"]]) * float(raw[upto, y["j"]]), "value": w[i], "gain": w[i] - SIDE[f["side"]] * h.shares * h.basis + h.gain, "kind": kind, "known_on": as_of})
     tables = {"entries": pd.DataFrame(new, columns=ENTRY), "holdings": pd.DataFrame(hold, columns=["account", "id", "ticker", "side", "h", "plan", "shares", "basis", "at", "price", "value", "gain", "kind", "known_on"]), "equity": pd.DataFrame(lines)}
     tables["candidates"] = pd.DataFrame(choice, columns=CHOICE)
     for k in ("order", "usable", "rank", "of"):

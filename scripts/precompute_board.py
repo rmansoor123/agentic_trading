@@ -240,7 +240,7 @@ def shadows(data_dir: str, root: Path, home: Path, D, W_: World, quant_of, z: pd
     if was < as_of:
         days = [str(d) for d in D.I if was < str(d) <= as_of]
         scores = {d: quant_of(d)[["momentum", "beta", "si"]] for d in days if (root / f"quant/scores/{d}.parquet").exists()}
-        M = SH.market(D, W_, scores, sec[["sector"]], back=max(60, len(days) + 30))
+        M = SH.market(D, W_, scores, sec[["sector"]], back=60 + sum(str(d) >= (done[0]["as_of"] if done else seed["as_of"]) for d in D.I))
         cols = M.names[:-1]
         pair = SH.partners(M, pd.Series(cols).map(sec["industry"]).to_numpy(object), z["cap"].reindex(cols).to_numpy(float))
         SH.night(home, M, pair, seed, as_of, stamp, late, J.sha(b"".join((ROOT / "src/barstore" / k).read_bytes() for k in ("book/account.py", "trade/shadow.py", "lab/execution.py"))))
@@ -388,7 +388,8 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     stress = root / "stress.parquet"
     book_ = sound("The risk of the accounts", lambda: DK.accounts(desk / "accounts", D, facts_of, pd.DataFrame({"momentum": place_("momentum"), "size": place_("cap"), "swings": place_("vol_21")}), pd.read_parquet(stress).set_index("ticker") if stress.exists() else None), {"r": None})
     did = sound("The risk of the accounts", lambda: DK.done_with(desk / "accounts"), {})
-    record = PT.judge(pt["seen"][~pt["seen"]["reconstructed"]] if len(pt["seen"]) else None, pt["events"], sessions, F.ENOUGH) if pt["events"] is not None else []
+    own_ = written["versions"].eq(VS.text()) if "versions" in written else pd.Series(False, written.index)
+    record, older = ([] if pt["events"] is None or x.empty else PT.judge(x, pt["events"], sessions, F.ENOUGH) for x in (written[own_], written[~own_]))       # records of other versions are shown, never counted together
     stand, ends = pt["stand"], endings(W_, pt["seen"], pt["stand"], had["ends"], as_of)
     moves = misses(D, book if book is not None else pd.DataFrame(columns=["as_of", "side", "ticker", "class"]), home, had["moves"], as_of)
     for k, x in (("ends", ends), ("moves", moves)):
@@ -464,14 +465,15 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     o = q[q["open"]]
     unique = {w: {"stocks": int(o.loc[o["side"] == w, "ticker"].nunique()), "records": int((o["side"] == w).sum())} for w in ("buy", "short")} | {"stocks": int(o["ticker"].nunique()), "records": len(o)}
     total = lambda rows_: {k: sum(x[k] for x in rows_) for k in ("seen", "opened", "open", "closed", "expired", "no_result")}
-    shadow = [{"plan": R.plan(m).words(), "main": m in mains, "side": w, **total(g)} for m in dict.fromkeys([*mains, *[x["plan"] for x in record]]) for w in ("buy", "short") if (g := [x for x in record if x["plan"] == m and x["side"] == w])]
+    shadow = [{"plan": R.plan(m).words(), "main": m in mains, "side": w, "older": r_ is older, **total(g)} for r_ in (record, older) for m in dict.fromkeys([*mains, *[x["plan"] for x in r_]]) for w in ("buy", "short") if (g := [x for x in r_ if x["plan"] == m and x["side"] == w])]
     money = sound("The simulated accounts", lambda: LG.summary(desk / "accounts"), {})
     m = moves[moves["today"] == as_of] if len(moves) else moves
     caught = [{"h": int(h), "side": w, "moves": len(g), **{k: int(g["was"].eq(v).sum()) for k, v in (("named", "named"), ("wrong", "named the other way"), ("seen", "seen, not named"))}, "page": None if g["page"].isna().all() else int(g["page"].eq("yes").sum())} for (h, w), g in m.groupby(["h", "side"])] if len(m) else []
+    written_ = sound("The paper trades", lambda: len(PT.log(desk / "evenings.jsonl")), 0)
     counts = {k: {w: {c: int(((q["kind"] == k) & (q["side"] == w) & (q["class"] == c)).sum()) for c in ORDER} for w in ("buy", "short")} for k in B.KINDS}
     out = clean({"as_of": as_of, "trade_date": PL.sessions_after(as_of, 1), "updated": stamp, "stocks": len(z), "missing": missing, "market": {k: mk[k] for k in ("state", "since", "sessions")}, "regime": reg and {k: reg[k] for k in ("market", "industries", "sectors")}, "turning": turning(reg, z, study8, sec["name"]) if reg else [], "checks": {y: c for y, c in checks.items() if y in {x["strategy"] for x in rows}}, "views": K.VIEWS,
                  "conditions_found": {"tested": len(study8.get("verdicts", {})), "usable": sum(v["usable"] for v in study8.get("verdicts", {}).values())}, "rows": rows, "counts": counts, "kinds": {k: {"name": v[0], "why": v[2]} for k, v in B.KINDS.items()},
-                 "classes": B.CLASSES, "engines": {k: {"name": e.name, "idea": e.idea, "h": e.horizon, "fails": e.fails} for k, e in E.ENGINES.items()}, "way": study["way"], "monitor": monitor, "unique": unique, "readiness": RD.WORDS, "size_words": R.SIZES, "begin": PT.EQUITY, "paper": {"rows": [x for x in record if x["plan"] in mains], "plans": shadow, "money": money, "whole": not trouble and not (wrong := [*PT.faults(desk), *LG.faults(desk / "accounts"), *SH.faults(desk / "shadow")]), "faults": list(dict.fromkeys([*trouble, *([] if trouble else wrong)]))[:6], "evenings": len(PT.log(desk / "evenings.jsonl")), "portfolio": DK.page(book_), "followed": followed}, "caught": caught, "reasons": LS.tally(ends) if len(ends) else [], "reason_words": LS.REASONS, "evidence_of": trades["made"], "promote": LS.PROMOTE,
+                 "classes": B.CLASSES, "engines": {k: {"name": e.name, "idea": e.idea, "h": e.horizon, "fails": e.fails} for k, e in E.ENGINES.items()}, "way": study["way"], "monitor": monitor, "unique": unique, "readiness": RD.WORDS, "size_words": R.SIZES, "begin": PT.EQUITY, "paper": {"rows": [x | {"older": r_ is older} for r_ in (record, older) for x in r_ if x["plan"] in mains], "plans": shadow, "money": money, "whole": not trouble and not (wrong := [*PT.faults(desk), *LG.faults(desk / "accounts"), *SH.faults(desk / "shadow")]), "faults": list(dict.fromkeys([*trouble, *([] if trouble else wrong)]))[:6], "evenings": written_, "portfolio": DK.page(book_), "followed": followed}, "caught": caught, "reasons": LS.tally(ends) if len(ends) else [], "reason_words": LS.REASONS, "evidence_of": trades["made"], "promote": LS.PROMOTE,
                  "record": [r for r in judged if not r["score"].startswith("class observation")], "needed": F.ENOUGH, "evenings": 0 if picked is None else int(picked["as_of"].nunique()), "since": None if picked is None else str(picked["as_of"].min()), "whole": J.whole(lines)})
     (root / "board.json.tmp").write_text(json.dumps(out, allow_nan=False, separators=(",", ":")))
     os.replace(root / "board.json.tmp", root / "board.json")

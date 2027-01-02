@@ -79,7 +79,7 @@ def look(x: pd.DataFrame, equity: float, r: pd.DataFrame, m: pd.Series, beta: pd
     stress = {n: f((w * b).sum() * z) for n, z in LESS.items()}
     sec = by("sector").index[0]
     own = (x["sector"].fillna("Unknown") == sec).to_numpy()
-    stress[f"{sec} loses 15% against the market"] = f(-.15 * abs(w[own].sum()))
+    stress[f"{sec} loses 15% against the market"] = f(-.15 * w[own].sum())
     if places is not None:
         q = places["momentum"].reindex(x["ticker"]).fillna(.5).to_numpy()
         stress["Strong stocks lose 10%, weak ones gain 10%"] = f(-(w * (q - .5) * 2).sum() * .10)

@@ -2,10 +2,12 @@
   state/DAY.parquet    what every part of every account holds (dollars at the close of DAY), and what was asked for at the next open
   money/DAY.parquet    cash, equity and the few numbers the engine needs to go on
   trades/DAY.parquet   what was bought and sold since the evening before, at which price and cost
-Dollars, not shares, are kept: an adjusted price can be rewritten by a later split or dividend, a dollar at a close cannot. The start: the rules ran through the past up to the evening before the first one (`seed`); what they wanted then is bought with cash at the first open.
+Dollars at the close are kept, because adjusted prices are rewritten by later splits and dividends. A split or dividend that the price file learned of late makes such a dollar wrong; so every evening the shares are added up again from the trades, and the difference is written as a correction. What is already written is never changed.
+A stock that stops trading keeps its last value until its ending is proven, and is then paid out. The start: the rules ran through the past up to the evening before the first one (`seed`); what they wanted then is bought with cash at the first open.
 These accounts are an experiment with frozen rules. They give no orders to anybody and take no place in the accounts of the board."""
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -59,6 +61,41 @@ def thaw(x: pd.DataFrame, money: dict, M: A.Market, at: int) -> dict:
     return st
 
 
+def with_missing(M: A.Market, tickers) -> A.Market:
+    """M with a column, before the fund, for each held stock the price file no longer knows: it cannot be traded and its value stands still."""
+    lost, S = sorted(set(tickers) - set(M.names)), len(M.names) - 1
+    if not lost:
+        return M
+    add = lambda x, v: np.insert(x, [S] * len(lost), v, axis=-1)
+    return replace(M, names=np.insert(M.names, [S] * len(lost), lost), open=add(M.open, np.nan), close=add(M.close, 1.0), raw=add(M.raw, 1.0), dollars=add(M.dollars, np.nan), swing=add(M.swing, np.nan), short=add(M.short, np.nan), settle=add(M.settle, len(M.close)),
+                   score=add(M.score, np.nan), beta=add(M.beta, np.nan), sector=add(M.sector, 0), group=None if M.group is None else add(M.group, int(M.group.max()) + 1))
+
+
+def correct(st: dict, trades: pd.DataFrame | None, M: A.Market, at: int, absent: set[str]) -> float:
+    """Sets the state to the shares its trades say, when a split, dividend or price of the past was written down differently since. Gives the dollars that changes at the close of session `at`."""
+    if trades is None or trades.empty:
+        return 0.0
+    x, day, pos = trades[~trades["ticker"].isin(absent)], {d: i for i, d in enumerate(M.days)}, {n: i for i, n in enumerate(M.names)}
+    if not x["session"].isin(day).all():
+        raise ValueError(f"prices must reach back to {x['session'].min()}, the first trade")
+    k, j = x["session"].map(day).to_numpy(int), x["ticker"].map(pos).to_numpy(float)
+    known = np.isfinite(j)                                                               # sold long ago and since gone from the price file
+    k, j = k[known], j[known].astype(int)
+    units = np.bincount(j, (x["worth"] / x["price"]).to_numpy(float)[known] * M.raw[k, j] / M.close[k, j], minlength=len(M.names))
+    held = np.flatnonzero(st["units"])
+    held = held[~np.isin(M.names[held], list(absent))]
+    m = np.ones(len(M.names))
+    m[held] = units[held] / st["units"][held]
+    m[np.abs(m - 1) < 1e-4] = 1.0                                                          # rounding of adjusted prices
+    if not ((m > .01) & (m < 100)).all():
+        raise ValueError(f"the trades and the holding of {M.names[np.flatnonzero(~((m > .01) & (m < 100)))[0]]} do not belong together")
+    off = float((st["units"] * (m - 1) * M.close[at]).sum(where=m != 1))
+    for z in ("units", "goal", "owner"):
+        st[z] = st[z] * m
+    st["entry"] = st["entry"] / m
+    return off
+
+
 def begin(st: dict, M: A.Market, equity: float) -> dict:
     """The simulated account of the past becomes one that starts tonight: all cash, and at the next open it asks for what the rules want."""
     k = EQUITY / equity
@@ -79,7 +116,7 @@ def faults(home: Path) -> list[str]:
         if abs(g["value"].sum() + z["cash"] - z["equity"]) > .01:
             out.append(f"{a}, {d}: cash and positions are not its equity")
     for a, g in m.sort_values("as_of").groupby("account"):
-        x = t[t["account"] == a] if t is not None else pd.DataFrame(columns=["worth", "fee"])
+        x = t[(t["account"] == a) & t["what"].eq("traded")] if t is not None else pd.DataFrame(columns=["worth", "fee"])
         paid = float(g["cash"].iloc[0] - x["worth"].sum() - x["fee"].sum() - g["borrowed"].sum() + g["paid_out"].sum())
         if abs(paid - g["cash"].iloc[-1]) > .05:
             out.append(f"{a}: its cash does not follow from its trades")
@@ -102,29 +139,38 @@ def night(home, M: A.Market, pair: np.ndarray | None, seed: dict, as_of: str, st
         days = list(M.days)
         if was not in days or days[-1] != as_of:
             raise ValueError(f"prices must reach from {was} to {as_of}")
-        at, T, rows, cash, trades = days.index(was), len(days), [], [], []
-        returns = list(seed["returns"]) + ([] if new else money[(money["account"] == "baseline")].sort_values("as_of")["ret"].tolist()[1:])
+        at, T, rows, cash, trades, past = days.index(was), len(days), [], [], [], None if new else C.read(home, "trades")
+        absent = set(state[state["as_of"] == was]["ticker"]) - set(M.names)
+        M = with_missing(M, absent)
+        M = replace(M, settle=np.where(M.settle <= at, at + 1, M.settle))                          # an ending proven late is paid on the first evening that knows it
+        returns = list(seed["returns"]) + ([] if new else [x for z in money[money["account"] == "baseline"].sort_values("as_of")["returns"] for x in json.loads(z)])
         sizes = np.ones(T)
         for name, (_, v) in RULES.items():
             x, m = (z[(z["account"] == name) & (z["as_of"] == was)] for z in (state, money))
             st, log = thaw(x, m.iloc[0].to_dict(), M, at), []
+            off = correct(st, None if new else past[past["account"] == name], M, at, absent)
             N = replace(M, dial=sizes) if name == "volatility-adjusted" else replace(M, pair=pair) if name == "matched short" else M
             d = A.run(N, v, first=at + 1, last=T - 1, state=st, log=log) if at + 1 < T else None
             e = float(d["equity"].iloc[-1]) if d is not None else float(m.iloc[0]["equity"])
-            before = float(m.iloc[0]["equity"])
+            before = float(m.iloc[0]["equity"]) + off
+            r = (d["equity"] / np.r_[before, d["equity"].to_numpy()[:-1]] - 1).tolist() if d is not None else []
             if name == "baseline" and d is not None:                                            # the size follows the baseline, session by session
-                r = (d["equity"] / np.r_[before, d["equity"].to_numpy()[:-1]] - 1).tolist()
                 sizes[at + 1:] = [size(np.array(returns + r[: i + 1])) for i in range(len(r))]
             borrowed = float(d["borrowed"].sum()) if d is not None else 0.0
             if new:
                 st, e, borrowed, log, before = begin(st, M, e), EQUITY, 0.0, [], EQUITY
+            paid = [] if new else st.get("paid", [])
             s, z = freeze(name, st, M, e)
             worth, fee = sum(q * px for _, _, q, px, _ in log), sum(f for *_, f in log)
+            out = -sum(q * px for _, _, q, px, _ in paid)
+            had = EQUITY if new else float(m.iloc[0]["cash"])
+            if abs(had - worth - fee - borrowed + out - z["cash"]) > .01:
+                raise C.Broken(f"{name}: its cash does not follow from its trades")
             rows.append(s)
-            cash.append(z | {"ret": e / before - 1, "borrowed": borrowed, "fees": fee, "paid_out": z["cash"] - (EQUITY if new else float(m.iloc[0]["cash"])) + worth + fee + borrowed, "spy": float(M.raw[-1, -1]), "spy_ret": float(M.close[-1, -1] / M.close[at, -1] - 1),
+            cash.append(z | {"ret": e / before - 1, "borrowed": borrowed, "fees": fee, "paid_out": out, "corrected": off, "returns": json.dumps(r), "missing": len(absent & set(x["ticker"])), "spy": float(M.raw[-1, -1]), "spy_all": 0.0 if new else float(M.close[-1, -1] / M.close[days.index(done[0]["as_of"]), -1] - 1),
                              "sessions": 0 if new else T - 1 - at, "version": VERSION})
-            trades += [{"account": name, "session": days[s_], "ticker": M.names[j], "worth": q * px, "price": px * M.raw[s_, j] / M.close[s_, j], "fee": f} for s_, j, q, px, f in log]
-        cols = ["account", "session", "ticker", "worth", "price", "fee"]
+            trades += [{"account": name, "session": days[s_], "ticker": M.names[j], "worth": q * px, "price": px * M.raw[s_, j] / M.close[s_, j], "fee": f, "what": w} for w, l_ in (("traded", log), ("paid out", paid)) for s_, j, q, px, f in l_]
+        cols = ["account", "session", "ticker", "worth", "price", "fee", "what"]
         tables = {"state": pd.concat(rows, ignore_index=True).assign(as_of=as_of), "money": pd.DataFrame(cash).assign(as_of=as_of, late=late), "trades": pd.DataFrame(trades, columns=cols).astype({"worth": float, "price": float, "fee": float}).assign(as_of=as_of)}
         C.write(home, as_of, tables, {"recorded_at": stamp, "late": late, "code": code, "rules": VERSION} | ({"set_aside": left} if left else {}))
         return True
@@ -140,7 +186,7 @@ def summary(home) -> dict:
         g = m[m["account"] == name].sort_values("as_of")
         x = s[(s["account"] == name) & (s["as_of"] == g["as_of"].iloc[-1])]
         h, want, e = x[x["part"] == -1]["value"], x[x["part"] == -2]["value"], g["equity"].to_numpy(float)
-        out[name] = {"words": words, "since": g["as_of"].iloc[0], "evenings": len(g), "equity": round(e[-1], 2), "result": round(e[-1] / EQUITY - 1, 5), "spy": round(float((1 + g["spy_ret"].iloc[1:]).prod() - 1), 5), "fall": round(float((e / np.maximum.accumulate(e) - 1).min()), 5), "bought": round(float(h[h > 0].sum() / e[-1]), 4), "sold_short": round(float(h[h < 0].sum() / e[-1]), 4),
+        out[name] = {"words": words, "since": g["as_of"].iloc[0], "evenings": int((~g["late"]).sum()), "afterwards": int((g["sessions"].iloc[1:] - (~g["late"].iloc[1:]).astype(int)).sum()), "corrected": round(float(g["corrected"].sum()), 2), "equity": round(e[-1], 2), "result": round(e[-1] / EQUITY - 1, 5), "spy": round(float(g["spy_all"].iloc[-1]), 5), "fall": round(float((e / np.maximum.accumulate(e) - 1).min()), 5), "bought": round(float(h[h > 0].sum() / e[-1]), 4), "sold_short": round(float(h[h < 0].sum() / e[-1]), 4),
                      "next_bought": round(float(want[want > 0].sum() / e[-1]), 4), "next_sold": round(float(want[want < 0].sum() / e[-1]), 4), "names": int((want > 0).sum()), "size": round(float(g["dial"].iloc[-1]), 3), "fees": round(float(g["fees"].sum()), 2), "borrowed": round(float(g["borrowed"].sum()), 2), "version": int(g["version"].iloc[-1])}
     return out
 

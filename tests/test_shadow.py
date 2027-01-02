@@ -1,4 +1,5 @@
 """The frozen momentum accounts, evening by evening: the same as one unbroken run, also when a split or dividend rewrites old prices, and nothing half written."""
+import json
 from dataclasses import replace
 
 import numpy as np
@@ -83,15 +84,19 @@ def test_rewritten_prices_and_missed_evenings_change_nothing(nightly, past, tmp_
     m = go(tmp_path / "b", past, range(T1, T), lambda t: .9 + .002 * (t % 50))
     assert np.allclose(m["equity"], nightly[1]["equity"], rtol=1e-9)
     few = go(tmp_path / "c", past, [T1, T1 + 1, T1 + 6, T - 1])
-    at = nightly[1]["as_of"].isin(few["as_of"]) & nightly[1]["account"].ne("volatility-adjusted")
-    assert np.allclose(few[few["account"].ne("volatility-adjusted")]["equity"], nightly[1][at]["equity"], rtol=1e-9)
+    at = nightly[1]["as_of"].isin(few["as_of"])
+    assert np.allclose(few["equity"], nightly[1][at]["equity"], rtol=1e-9) and np.allclose(few["dial"], nightly[1][at]["dial"])        # also the one that follows the baseline's daily returns
+    assert S.summary(tmp_path / "c")["baseline"]["afterwards"] == T - 1 - T1 - 3
     assert S.faults(tmp_path / "c") == []
 
 
 def test_the_size_follows_the_baselines_swings(nightly, past):
     M, _, seed = past
     m = nightly[1]
-    r = [*seed["returns"], *m[m["account"] == "baseline"]["ret"].tolist()[1:]]
+    b = m[m["account"] == "baseline"]
+    r = [*seed["returns"], *[x for z in b["returns"] for x in json.loads(z)]]
+    assert [len(json.loads(z)) for z in b["returns"]] == [1] * (T - T1) and json.loads(b["returns"].iloc[0])[0] != 0        # the session of the first evening too
+    assert np.allclose(b["equity"].iloc[1:] / b["equity"].to_numpy()[:-1] - 1, [json.loads(z)[0] for z in b["returns"].iloc[1:]])
     want = S.size(np.array(r))
     got = m[m["account"] == "volatility-adjusted"]["dial"].iloc[-1]
     assert abs(got - want) < A.STEP or got == 1.0
@@ -117,9 +122,82 @@ def test_a_late_start_is_no_start(past, tmp_path):
     assert S.summary(tmp_path / "e") == {}
 
 
-def test_a_held_stock_without_prices_stops_it_in_words(past, tmp_path):
+def wrong_until(M, t, j, x, step):
+    """The evening's prices while the file does not know that a step of stock j at session x was a split or dividend."""
+    N, a = until(M, t), max(t + 1 - 60, 0)
+    for k in (N.open, N.close, N.raw):
+        k[x - a:, j] *= step
+    return N
+
+
+def held(home, M, t, name="baseline"):
+    s = C.read(home, "state")
+    return s[(s["account"] == name) & (s["as_of"] == M.days[t]) & (s["part"] == -1)].set_index("ticker")["value"]
+
+
+@pytest.mark.parametrize("step", [2 / 3, .98, 3.0])
+def test_a_split_learned_late_is_corrected_and_the_first_record_stays(past, nightly, tmp_path, step):
     M, pair, seed = past
-    s = seed["state"].copy()
-    s.iloc[0, s.columns.get_loc("ticker")] = "GONE"
-    with pytest.raises(ValueError, match="no prices for GONE"):
-        S.night(tmp_path / "f", until(M, T1), pair[T1 + 1 - 60: T1 + 1], {**seed, "state": s}, str(M.days[T1]), "now", False)
+    home, x = tmp_path / "s", T1 + 8
+    go(home, past, range(T1, x))
+    j = list(M.names).index(held(home, M, x - 1).drop("SPY", errors="ignore").idxmax())
+    M.raw[x:, j] *= step                                                                     # the ticket price really moved; the adjusted ones know why only a day later
+    try:
+        bad = wrong_until(replace(M, raw=np.where(np.arange(T)[:, None] >= x, 1.0, 1.0) * M.raw), x, j, x, 1.0)
+        bad.close[-1, j] *= step
+        bad.open[-1, j] *= step
+        S.night(home, bad, pair[x + 1 - 60: x + 1], seed, str(M.days[x]), "now", False)
+        first = C.read(home, "money")
+        go(home, past, range(x + 1, T))
+    finally:
+        M.raw[x:, j] /= step
+    m = C.read(home, "money")
+    pd.testing.assert_frame_equal(first, m[m["as_of"] <= M.days[x]])
+    z = m[m["as_of"] == M.days[x + 1]].set_index("account")
+    a, b = (q[q["as_of"] == M.days[x + 1]].set_index("account")["equity"] for q in (m, nightly[1]))
+    wrong = first[first["as_of"] == M.days[x]].set_index("account")["equity"] - nightly[1][nightly[1]["as_of"] == M.days[x]].set_index("account")["equity"]
+    assert abs(wrong["baseline"]) > 20 and z["corrected"]["baseline"] == pytest.approx(-wrong["baseline"], rel=.02)
+    assert abs(a["baseline"] - b["baseline"]) < 25                                              # only the size of that evening's orders differs
+    assert S.faults(home) == []
+
+
+def test_a_held_stock_that_stops_trading_is_kept_and_paid_when_proven(past, tmp_path):
+    M, pair, seed = past
+    x = T1 + 5
+    go(tmp_path / "h", past, range(T1, x))
+    j = list(M.names).index(held(tmp_path / "h", M, x - 1).drop("SPY", errors="ignore").idxmax())
+    Q = replace(M, open=M.open.copy(), close=M.close.copy())
+    Q.open[x:, j], Q.close[x:, j] = np.nan, M.close[x - 1, j]
+    for proof in (None, x + 20):
+        home = tmp_path / str(proof)
+        go(home, past, range(T1, x))
+        for t in range(x, T):
+            N = until(Q, t)
+            if proof and t >= proof:
+                N.settle[j] = 2                                                          # an ending that lies before the last evening
+            S.night(home, N, pair[t - 59: t + 1], seed, str(M.days[t]), "now", False)
+        keep = [held(home, M, t).get(M.names[j], 0.0) for t in range(x, T)]
+        assert np.allclose(keep[: 20], keep[0]) and keep[0] > 0
+        assert (keep[-1] == 0) == bool(proof) and S.faults(home) == []
+        if proof:
+            p = C.read(home, "trades")
+            p = p[(p["what"] == "paid out") & (p["account"] == "baseline")]
+            assert p["worth"].tolist() == pytest.approx([-keep[0]]) and p["session"].tolist() == [M.days[proof]]
+
+
+def test_a_held_stock_gone_from_the_price_file_stands_still(past, tmp_path):
+    M, pair, seed = past
+    home, x = tmp_path / "g", T1 + 5
+    go(home, past, range(T1, x))
+    h = held(home, M, x - 1)
+    young = h.drop([*held(home, M, x - 2).index, "SPY"], errors="ignore")                         # its own part does not sell it soon
+    j = list(M.names).index(young.idxmax())
+    on = np.arange(len(M.names)) != j
+    less = lambda N: replace(N, names=N.names[on], **{k: getattr(N, k)[..., on] for k in ("open", "close", "raw", "dollars", "swing", "short", "settle")}, **{k: getattr(N, k)[..., on[:-1]] for k in ("score", "beta", "sector")})
+    for t in range(x, x + 4):
+        S.night(home, less(until(M, t)), np.full((60, len(M.names) - 2, 2), -1), seed, str(M.days[t]), "now", False)
+        assert held(home, M, t)[M.names[j]] == pytest.approx(h[M.names[j]])
+    go(home, past, [x + 4])                                                              # and it goes on when the file knows it again
+    y = C.read(home, "trades")
+    y = y[(y["account"] == "baseline") & (y["ticker"] == M.names[j]) & (y["session"] == M.days[x + 4])]["worth"].sum()       # the limits may cut it on that day
+    assert held(home, M, x + 4)[M.names[j]] == pytest.approx((h[M.names[j]] / M.close[x - 1, j] + y / M.open[x + 4, j]) * M.close[x + 4, j], rel=1e-6) and S.faults(home) == []
