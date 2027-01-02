@@ -41,7 +41,7 @@ function Rule({ r, d }: { r: JournalRule; d: JournalResponse }) {
   const mine = d.rows.filter((x) => x.kind === 'candidate' && x.as_of === d.as_of && x.n === r.n && x.side === r.side), o = d.odds[`${r.n} ${r.side}`], buy = r.side === 'buy'
   return (
     <Card className="p-5 text-sm text-gray-700">
-      <div className="flex flex-wrap items-center gap-2"><h3 className="text-base font-semibold text-gray-900">{r.name}</h3><Badge tone={buy ? 'green' : 'red'}>{buy ? 'Buy' : 'Short'}</Badge><Badge tone={r.grade === 'promising' ? 'indigo' : 'gray'}>{r.grade === 'promising' ? 'Promising, not proven' : 'Inconclusive'}</Badge></div>
+      <div className="flex flex-wrap items-center gap-2"><h3 className="text-base font-semibold text-gray-900">{r.name}</h3><Badge tone={buy ? 'green' : 'red'}>{buy ? 'Buy' : 'Short'}</Badge><Badge tone={r.grade === 'promising' ? 'indigo' : 'gray'}>{r.grade === 'promising' ? 'Ahead, may be luck' : 'Inconclusive'}</Badge></div>
       <p className="mt-1">{r.rule}</p>
       <p className="mt-2"><b className="font-medium text-gray-900">Evidence.</b> {r.evidence}{o && <> Within 21 sessions of its past signals the price {buy ? 'rose' : 'fell'} 10% in {pct(o.for, 0)} of cases and {buy ? 'fell' : 'rose'} 10% in {pct(o.against, 0)}. For all stocks it is {pct(buy ? d.odds.all.up : d.odds.all.down, 0)} and {pct(buy ? d.odds.all.down : d.odds.all.up, 0)}.</>}</p>
       <Limits x={r.limits} />

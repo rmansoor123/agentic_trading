@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-NOW = {"features": 1, "model": 1, "ranking": 2, "execution": 1, "sizing": 2, "costs": 1, "benchmark": "SPY", "data": 2}
+NOW = {"features": 1, "model": 2, "ranking": 2, "execution": 1, "sizing": 2, "costs": 1, "benchmark": "SPY", "data": 2}
 FILES = {"features": ("alpha/engines.py", "alpha/board.py", "trade/qualify.py", "intel/lifecycle.py", "opportunity/features.py"), "model": ("alpha/fusion.py", "alpha/study.json", "quant/model.py"), "ranking": ("alpha/rank.py",), "execution": ("trade/follow.py", "trade/rules.py", "trade/world.py"),
          "sizing": ("trade/ledger.py", "trade/portfolio.py"), "costs": ("lab/execution.py",), "data": ("lab/doubts.py", "system/detectors.py")}
-MARKS = {"features": "b3dfd6f86bb1", "model": "195ffafe3407", "ranking": "3fe3d2801001", "execution": "fbc958fe7146", "sizing": "58bd9bd78e72", "costs": "aa2d4ad6988c", "data": "6904f0f781e0"}
+MARKS = {"features": "b3dfd6f86bb1", "model": "5555a9c97cf7", "ranking": "3fe3d2801001", "execution": "fbc958fe7146", "sizing": "58bd9bd78e72", "costs": "aa2d4ad6988c", "data": "6904f0f781e0"}
 
 
 def mark(part: str) -> str:

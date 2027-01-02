@@ -220,7 +220,7 @@ def test_only_rules_with_something_to_show_make_candidates():
     rows, rules, pool = J.candidates(signals(), RESULTS)
     assert {(r["n"], r["side"]) for r in rows} == {(22, "buy"), (14, "short")}                  # 25 is rejected, 63 cannot be judged, 36 short loses
     assert [r["ticker"] for r in rows if r["n"] == 22] == ["T0", "T2", "T3", "T4", "T5"] and all(x["named"] == 8 and x["takeover"] == 1 and x["written"] == 5 for x in rules)
-    assert all(r["limits"] and r["evidence"] and r["grade"] in ("Promising", "Inconclusive") and r["stop"] == pytest.approx(-.1) for r in rows)
+    assert all(r["limits"] and r["evidence"] and r["grade"] in ("Ahead, may be luck", "Inconclusive") and r["stop"] == pytest.approx(-.1) for r in rows)
     why = {(p["n"], p["side"], p["ticker"]): p["why"] for p in pool}                          # everybody who was named is kept, with the reason
     assert len(pool) == 5 * 8 and {(p["n"], p["side"], p["ticker"]) for p in pool if p["taken"]} == {(r["n"], r["side"], r["ticker"]) for r in rows}
     assert "takeover" in why[(22, "buy", "T1")] and "most traded" in why[(22, "buy", "T7")] and "rejected" in why[(25, "buy", "T0")] and all(w for (n, s, t), w in why.items() if n in (25, 63))

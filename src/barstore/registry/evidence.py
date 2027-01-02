@@ -23,9 +23,14 @@ def worst_of(verdicts: list[str]) -> str:
     return next((v for v in order if v in verdicts), C.UNTESTED)
 
 
+BEFORE = "Measured before the volume correction of 2027-01-02: dollars traded and company size were wrong before splits (docs/PHASE_9_1_REPORT.md)."
+OLD = ("src/barstore/intel/results.json", "docs/PHASE_4_1_REPORT.md", "data/lab/runs/", "docs/DECISIONS.md, 2026-12-26", "docs/DECISIONS.md, 2027-01-01 (news trades)", "data/lab (", "docs/DECISIONS.md, 2026-12-31 (older lists)")
+
+
 def strategy(key: str, name: str, module: str, persona: str, h, side: str, plan: dict, tests: list[dict], hypothesis: str, rationale: str, data: str = DATA, forward: str | None = None, since: str | None = None, genuine: int = 0, rebuilt: int = 0, limits: tuple = (), history: str | None = None, **more) -> dict:
     """One line of the registry. history: only for what names no trade; otherwise the exact tests decide."""
     plan = C.plan(**plan)
+    tests = [{**t, "limits": [*(t.get("limits") or []), BEFORE]} if t["source"].startswith(OLD) or t.get("before") else t for t in tests]
     exact = [{k: v for k, v in t.items() if k != "plan"} for t in tests if not C.differs(plan, C.plan(**t["plan"]))]
     context = [{k: v for k, v in t.items() if k != "plan"} | {"differs": d} for t in tests if (d := C.differs(plan, C.plan(**t["plan"])))]
     word = history or worst_of([t["verdict"] for t in exact])
@@ -59,7 +64,7 @@ def _coded(days: dict[str, set]) -> list[dict]:
 
 def _rules(results: dict, now: dict, days: dict[str, set]) -> list[dict]:
     """The strategies of the library that run every evening (system/results.json)."""
-    grade = {"rejected": C.REJECTED, "inconclusive": C.INCONCLUSIVE, "promising": C.PROMISING, "under validation": C.INCONCLUSIVE, "restricted": C.RESEARCHED}
+    grade = {"rejected": C.REJECTED, "inconclusive": C.INCONCLUSIVE, "promising": C.INCONCLUSIVE, "under validation": C.INCONCLUSIVE, "restricted": C.RESEARCHED}
     rows, text = {(r["n"], r["side"]): r for r in results.get("traded", [])}, {(r["n"], r["side"]): r for r in now.get("rules", [])}
     out = []
     for (n, side), r in sorted(rows.items()):
@@ -67,7 +72,7 @@ def _rules(results: dict, now: dict, days: dict[str, set]) -> list[dict]:
         p = P.LEADER | {"version": "2026-12-31", "direction": side, "signal": t.get("rule", r["name"]), "exit": "as the rule says", "hold": f"{t.get('hold', 'as the rule says')} sessions", "portfolio": "all that qualify; the five most traded are written down"}
         pc = lambda v: None if v is None else round(v / 100, 5)
         test = P.T("Every trade of this rule", p, grade[r["grade"]], "src/barstore/system/results.json", periods=f"{r['since']} to 2026; every year had been looked at before", n=r["trades"], net=pc(r["net"]), ahead=pc(r["ex"]), low=pc(r["low"]), high=pc(r["high"]), worst=pc(r["worst"]), cost=pc(r["cost"]), chance_alone=r["p"], chance=r["p_all"],
-                   early=pc(r["early"]), late=pc(r["late"]), limits=["Companies now gone are missing before it starts."] if (r["since"] or "2014") > "2014" else [])
+                   early=pc(r["early"]), late=pc(r["late"]), limits=[*(["Companies now gone are missing before it starts."] if (r["since"] or "2014") > "2014" else []), *([f"Ahead in both halves, but {results.get('tried')} rule versions were tried; counting them, this can be luck."] if r["grade"] == "promising" else [])])
         d = sorted(days.get(r["name"], ()))
         out.append(strategy(f"rule.{n}.{side}", r["name"], "strategies", t.get("persona", "position" if (t.get("hold") or 0) > 42 else "swing"), t.get("hold"), side, p, [test], t.get("rule", r["name"]), "See the strategy library.", data="prices, statements with filing dates, reports and insider trades where the rule names them",
                             forward=C.PAPER if d else None, since=d[0] if d else None, genuine=len(d), tried=results.get("tried")))

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from barstore.system import library
 
-STATUS = {"hypothesis": "Hypothesis", "research_candidate": "Research candidate", "conditional": "Conditional edge", "promising": "Promising", "under_validation": "Under validation", "historical": "Historically validated", "forward": "Forward validated",
+STATUS = {"hypothesis": "Hypothesis", "research_candidate": "Research candidate", "conditional": "Conditional edge", "promising": "Ahead, may be luck", "under_validation": "Under validation", "historical": "Historically validated", "forward": "Forward validated",
           "rejected": "Rejected in the tested version", "inconclusive": "Inconclusive", "suspended": "Suspended", "missing": "Missing data"}
 
 # key, name, holds for, what it trades on, data we have, data we lack

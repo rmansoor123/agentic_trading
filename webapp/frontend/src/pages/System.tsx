@@ -232,7 +232,7 @@ function Signals({ b }: { b: Rulebook }) {
   )
 }
 
-const TONE: Record<string, 'green' | 'amber' | 'indigo' | 'gray' | 'red'> = { hypothesis: 'gray', research_candidate: 'indigo', conditional: 'indigo', promising: 'green', under_validation: 'indigo', historical: 'green', forward: 'green', rejected: 'red', inconclusive: 'amber', suspended: 'gray', missing: 'gray' }
+const TONE: Record<string, 'green' | 'amber' | 'indigo' | 'gray' | 'red'> = { hypothesis: 'gray', research_candidate: 'indigo', conditional: 'indigo', promising: 'amber', under_validation: 'indigo', historical: 'green', forward: 'green', rejected: 'red', inconclusive: 'amber', suspended: 'gray', missing: 'gray' }
 function Strategy({ s, b }: { s: SystemStrategy; b: Rulebook }) {
   return (
     <details className="py-2"><summary className="cursor-pointer text-gray-600"><span className="tnum mr-1 text-xs text-gray-500">{s.n}</span> <span className="mr-2 font-medium text-gray-900">{s.name}</span><Badge tone={TONE[s.status]}>{b.status[s.status]}</Badge> <span className="block pl-4 pt-1 md:inline md:pl-1">{s.note}</span></summary>
@@ -276,10 +276,10 @@ function Traded({ b }: { b: Rulebook }) {
   return (
     <Card className="overflow-x-auto p-5">
       <h2 className="text-base font-semibold text-gray-900">Every rule, tested as it would really trade</h2>
-      <p className="mt-1 text-sm text-gray-700">2014 to 2026, with companies that have since failed or been bought, bought at the next open, stops filled during the day, and costs paid. Of {all.length} buy and short rules, {say(n('under validation'), 'is', 'are')} under validation, {say(n('promising'), 'is', 'are')} promising, {n('inconclusive')} inconclusive, {n('rejected')} rejected in this version, and {n('restricted')} cannot be judged because data on dead companies is missing. {all.filter((r) => r.net > 0).length} made money after costs.</p>
+      <p className="mt-1 text-sm text-gray-700">2014 to 2026, with companies that have since failed or been bought, bought at the next open, stops filled during the day, and costs paid. Of {all.length} buy and short rules, {say(n('under validation'), 'is', 'are')} under validation, {say(n('promising'), 'is', 'are')} ahead but may be luck, {n('inconclusive')} inconclusive, {n('rejected')} rejected in this version, and {n('restricted')} cannot be judged because data on dead companies is missing. {all.filter((r) => r.net > 0).length} made money after costs.</p>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-700">
         <li><b className="font-medium text-gray-900">Inconclusive</b> does not mean unprofitable: the test cannot tell. "Finds leads from" is the smallest true lead it catches four times in five.</li>
-        <li><b className="font-medium text-gray-900">Promising</b> does not mean proven: {b.results.tried} rule versions have been tried, and the best of so many always looks good. Counting all of them, {all.some((r) => r.p_all < 0.05) ? "the ones under validation still stand out" : "none stands out yet"}.</li>
+        <li><b className="font-medium text-gray-900">Ahead, may be luck</b> does not mean proven: {b.results.tried} rule versions have been tried, and the best of so many always looks good. Counting all of them, {all.some((r) => r.p_all < 0.05) ? "the ones under validation still stand out" : "none stands out yet"}.</li>
       </ul>
       <div className="my-3 flex gap-2 text-sm">{(['all', 'buy', 'short'] as const).map((s) => <button key={s} onClick={() => setSide(s)} aria-pressed={side === s} className={`rounded-md px-3 py-1 font-medium ${side === s ? 'bg-indigo-50 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}>{{ all: 'All', buy: 'Buys', short: 'Shorts' }[s]}</button>)}</div>
       <table className="w-full min-w-[900px] text-sm">

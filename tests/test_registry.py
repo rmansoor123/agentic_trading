@@ -295,3 +295,17 @@ def test_a_pair_has_no_company_name_but_a_row():
     r = {"identity": {"id": "1", "ticker": "AAA/BBB", "strategy": "s", "name": None}, "classification": {"side": "pair", "horizon": 10}, "origin": {"module": "practice"}, "plan": {"entry": {"price": 1}, "exit": "x", "stop": None, "target": None, "trigger": None},
          "lifecycle": {"state": "Ready"}, "evidence": {"history": "inconclusive", "families": {"sides": {}, "says": []}}, "market": {"industry": None, "sector": None}, "feasibility": {"borrow": None}, "ranking": {"qualities": None, "source_rank": None, "of": None}}
     assert {x["ticker"] for x in T.by_stock([r], [], {}, {"s": "Pairs"})} == {"AAA", "BBB"}
+
+
+def test_ahead_before_counting_the_tries_is_not_promising():
+    """A rule of Phase 1 called ahead in both halves is inconclusive here until the number of tries is counted in."""
+    from barstore.registry import contract as C, evidence as E
+    r = {"n": 14, "side": "short", "name": "x", "grade": "promising", "since": "2014", "trades": 10, "net": 1.1, "ex": 1.3, "low": .02, "high": 2.5, "worst": -176.0, "cost": .5, "p": .02, "p_all": 1.0, "early": 1.2, "late": 1.4}
+    s = E._rules({"traded": [r], "tried": 86}, {}, {})[0]
+    assert s["history"] == C.INCONCLUSIVE and any("86 rule versions" in x for x in s["limits"])
+
+
+def test_old_numbers_say_that_they_are_old():
+    from barstore.registry import contract as C, evidence as E, plans as P
+    t = lambda src: E.strategy("k", "x", "m", "swing", 5, "buy", P.LEADER, [P.T("t", P.LEADER, C.INCONCLUSIVE, src)], "h", "r")["limits"]
+    assert t("src/barstore/intel/results.json") == [E.BEFORE] and t("src/barstore/trade/study.json") == []

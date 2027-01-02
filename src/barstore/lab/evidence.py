@@ -19,7 +19,7 @@ import pandas as pd
 
 WORTH, DRAWS, LEAST = 0.005, 10_000, 50
 WIDEN = 1.2                                            # on random rules with real prices the plain range held the truth 87 to 90% of the time instead of 95 (phase1_power.py); this puts it right
-LABELS = {"under validation": "Under validation", "promising": "Promising", "inconclusive": "Inconclusive", "rejected": "Rejected in this version", "restricted": "Cannot be judged: data missing", "few": "Too few trades"}
+LABELS = {"under validation": "Under validation", "promising": "Ahead, may be luck", "inconclusive": "Inconclusive", "rejected": "Rejected in this version", "restricted": "Cannot be judged: data missing", "few": "Too few trades"}
 _z = NormalDist().inv_cdf
 
 

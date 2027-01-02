@@ -49,7 +49,7 @@ def of_rule(r: dict, tried: int) -> tuple[str, str, list[str]]:
         out.append("The lead is gone if costs are twice what we assume.")
     if (r["n"], r["side"]) == (14, "short"):
         out.append("It lost money from 2003 to 2013 in an older test.")
-    return {"promising": "Promising", "inconclusive": "Inconclusive", "under validation": "Under validation"}[r["grade"]], text, out
+    return {"promising": "Ahead, may be luck", "inconclusive": "Inconclusive", "under validation": "Under validation"}[r["grade"]], text, out
 
 
 def about_stock(side: str, f: dict, report: str | None, exit_date: str | None, doubtful: str | None) -> list[str]:
