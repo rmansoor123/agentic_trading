@@ -20,6 +20,7 @@ from barstore.lab import engine as E, execution as X
 
 NAMES, KEEP, SESSIONS, CALL = 100, 0.30, 252, 0.30
 WILD, REAL, BURST = (0.5, 2.0), 10.0, 3.0                             # a day's move that needs confirming; the largest rise believed; the trading that confirms it
+RELIEF = 1.25                                                         # held positions this far over a limit at a close are cut back to it from the next open on, as far as they can be sold
 GROSS, SHARE_OF_DAY, DRIFT = 2.0, 0.01, 2.0                           # most gross value in equities; largest order as a share of a day's dollars; a kept name is cut back once it is twice its size
 
 
@@ -96,6 +97,26 @@ def within(money: np.ndarray, group: np.ndarray, value: float, L: Limits, both: 
         return np.where(money != 0, m / money, 1.0)
 
 
+def even(add: np.ndarray, net: float, value: float, L: Limits) -> np.ndarray:
+    """Shares (0 to 1) by which new orders worth `add` are cut so that bought minus sold short, `net` before them, stays within its limit at the prices paid. An order that cannot be filled is not in `add`: what is left of the other side is
+    cut to fit. When the market already carried the account over its limit, orders may only bring it back."""
+    out, a, b, cap = np.ones(len(add)), add[add > 0].sum(), -add[add < 0].sum(), L.net * value
+    if net + a - b > cap and a > 0:
+        out[add > 0] = min(1.0, max(0.0, cap - net + b) / a)
+    elif net + a - b < -cap and b > 0:
+        out[add < 0] = min(1.0, max(0.0, cap + net + a) / b)
+    return out
+
+
+def strain(held: np.ndarray, group: np.ndarray, value: float, L: Limits, both: bool) -> dict[str, float]:
+    """Each exposure of positions worth `held` as a multiple of its limit: over 1 is a breach. New orders never make one; prices, covers and stocks that cannot be sold do. held: stocks only, without the hedge."""
+    if value <= 0:
+        return {k: np.inf for k in ("name", "sector", "gross", "net")}
+    by = np.bincount(group, np.abs(held), minlength=int(group.max()) + 1)
+    return {"name": float((np.abs(held) / np.where(held >= 0, L.name, L.short)).max() / value), "sector": float(by.max() / value / L.sector), "gross": float(np.abs(held).sum() / value / (L.gross if both else 1.0)),
+            "net": float(abs(held.sum()) / value / L.net) if both else 0.0}
+
+
 def slots(counts: np.ndarray, n: int) -> np.ndarray:
     """Places a side for each sector by its share of the scored names (largest remainder, at most half its names), as book/construct.py."""
     exact = counts / max(counts.sum(), 1) * n
@@ -134,6 +155,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
         thin: float | None = None) -> pd.DataFrame:
     """One row a session: equity, cash, long, short, hedge, held, traded, orders, waiting (orders not or not fully filled), fees, borrowed (cost), largest (name, share of equity), sector (largest gross share), at the close;
     filled_gross (gross value over equity right after new positions were opened, at the fill prices; none on a day without: a gap alone can carry old ones over the limit, but then nothing is added), call (margin call), stuck (share of equity in stocks without a price for GONE sessions).
+    net: bought minus sold short as a share of equity, without the hedge; over: the largest exposure as a multiple of its limit at the close, breach: which one, if it is over 1 (only what is held already can do that), relief: it is cut back.
     `times`: costs and borrowing multiplied (0: none). `hard`: borrowing at the hard case. `thin`: this rate a year for stocks under $20M a day. `lost_worth`: what a long is worth once its prices stopped for GONE sessions without proof.
     `log` collects (session, name, shares in adjusted units, price, cost)."""
     T, N = M.close.shape
@@ -189,7 +211,8 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
             units[k] += back
             px = np.where(np.isfinite(O) & (O > 0), O, before)
             value, gross = cash + float((units * px).sum()), float(np.abs(units * px).sum())
-            if limits is not None and np.abs(new_).sum() > 0:                  # a gap may have made the order larger than it was meant to be
+            if limits is not None and np.abs(new_).sum() > 0:                  # limits are shares of what is left after the costs of these orders; a gap may have made the order larger than it was meant to be
+                value -= float(fee_of(new_ * at).sum())
                 i = k < S
                 j, now = k[i], units * px
                 room = np.where(new_[i] > 0, limits.name, limits.short) * value - np.abs(now[j])
@@ -197,12 +220,18 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
                 by = np.bincount(group, np.abs(now[:S]), minlength=int(group.max()) + 1)
                 add = np.bincount(group[j], np.abs(new_[i] * at[i]), minlength=len(by))
                 new_[i] *= np.minimum(1.0, np.maximum(limits.sector * value - by, 0.0) / np.maximum(add, 1e-9))[group[j]]
+                if v.both:
+                    new_[i] *= even(new_[i] * at[i], float(now[:S].sum()), value, limits)
             y = new_ * at
             need, f2 = float(np.abs(y).sum()), float(fee_of(y).sum())
             if need > 0:
                 room = (top * value - gross) / (need + top * f2) if v.both else cash / (need + f2)
                 y_share = np.floor(np.abs(new_) * min(1.0, max(room, 0.0)) / share + 1e-6) * share
                 new_ = np.sign(new_) * y_share
+                if limits is not None and v.both:                          # whole shares may have taken more from one side than from the other
+                    i = k < S
+                    f = even(new_[i] * at[i], float((units * px)[:S].sum()), value - f2, limits)
+                    new_[i] = np.where(f < 1, np.sign(new_[i]) * np.floor(np.abs(new_[i]) * f / share[i] + 1e-6) * share[i], new_[i])
                 y = new_ * at
             f2 = fee_of(y)
             cash -= float(y.sum() + f2.sum())
@@ -232,11 +261,19 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
         g, st = np.abs(held[:S]), held[:S]
         by, all_ = np.bincount(group, g, minlength=int(group.max()) + 1), float(np.abs(held).sum())
         call = bool(v.both and all_ > 0 and value < CALL * all_)
+        over = strain(st, group, value, limits, v.both) if limits is not None else None
+        relief = over is not None and max(over.values()) > RELIEF
         rows.append((s, value, cash, float(st[st > 0].sum()), float(st[st < 0].sum()), float(held[S]), int((st > 0).sum()), int((st < 0).sum()), traded, orders, waiting, fees, borrowed, float(g.max() / value), float(by.max() / value), filled, call,
-                     float(np.abs(held[silent]).sum() / value)))
+                     float(np.abs(held[silent]).sum() / value), float(st.sum() / value), max(over.values()) if over else np.nan, max(over, key=over.get) if over and max(over.values()) > 1 + 1e-9 else "", relief))
         if value <= 0.05 * equity:
             break                                                       # wiped out
-        if s >= last or (owner is None and (s - first) % v.every):
+        if s >= last:
+            continue
+        if owner is None and (s - first) % v.every:
+            if relief and value > 0 and not call:                         # between two decisions: cut back to the limits what prices carried over them; what cannot be sold stays and waits
+                cut_ = np.ones(N)
+                cut_[:S] = within(st, group, value, limits, v.both)
+                queue.append((s + 1 + delay, units * cut_))
             continue
         # the decision at this close
         x = score[s].copy()
@@ -294,7 +331,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
             if owner is not None:
                 owner *= most / size_of
         queue.append((s + 1 + delay, new))
-    out = pd.DataFrame(rows, columns=["s", "equity", "cash", "long", "short", "hedge", "longs", "shorts", "traded", "orders", "waiting", "fees", "borrowed", "largest", "sector", "filled_gross", "call", "stuck"])
+    out = pd.DataFrame(rows, columns=["s", "equity", "cash", "long", "short", "hedge", "longs", "shorts", "traded", "orders", "waiting", "fees", "borrowed", "largest", "sector", "filled_gross", "call", "stuck", "net", "over", "breach", "relief"])
     return out.assign(date=M.days[out["s"]]).set_index("date")
 
 
@@ -316,6 +353,8 @@ def measure(d: pd.DataFrame, spy: pd.Series, average: pd.Series | None = None) -
            "turnover": f((d["traded"] / d["equity"]).sum() / yrs), "fees": f((d["fees"] / d["equity"]).sum() / yrs), "borrowed": f((d["borrowed"] / d["equity"]).sum() / yrs), "names": f((d["longs"] + d["shorts"]).mean()),
            "largest": f(d["largest"].quantile(.99)), "sector": f(d["sector"].mean()), "gross": f(((d["long"] - d["short"] + d["hedge"].abs()) / d["equity"]).mean()), "waiting": f(d["waiting"].sum() / max(d["orders"].sum(), 1)),
            "most_gross": f(np.nanmax(d["filled_gross"])), "least_cash": f((d["cash"] / d["equity"]).min()), "calls": int(d["call"].sum()), "stuck": f(d["stuck"].mean())}
+    if d["over"].notna().any():
+        out |= {"most_net": f(d["net"].abs().max()), "breach_days": f((d["over"] > 1 + 1e-9).mean()), "most_over": f(d["over"].max()), "breaches": {str(k): int(n) for k, n in d.loc[d["breach"].ne(""), "breach"].value_counts().items()}, "relief_days": int(d["relief"].sum())}
     if average is not None:
         out["average_a_year"] = f(grow(average.reindex(r.index).fillna(0.0)))
     return out

@@ -74,26 +74,26 @@ def support(z: pd.DataFrame, side: int) -> tuple[np.ndarray, np.ndarray]:
     return (up, dn) if side > 0 else (dn, up)
 
 
-def candidate(z: pd.DataFrame, side: int, report_in) -> np.ndarray:
-    """Research candidate: two engines or more for it, none against, enough facts known, no report within two sessions. report_in: sessions to the next report, NaN when none is known."""
+def candidate(z: pd.DataFrame, side: int) -> np.ndarray:
+    """Research candidate: two engines or more for it, none against, enough facts known. A coming report is no part of it: in the past nobody knew the dates on which companies later did report (Phase 6.1)."""
     yes, no = support(z, side)
-    return (yes >= 2) & (no == 0) & (U.coverage(z) >= COVER) & ~(np.asarray(report_in, float) <= SOON)
+    return (yes >= 2) & (no == 0) & (U.coverage(z) >= COVER)
 
 
 def paid(e: dict | None) -> bool:
-    """Did comparable past cases make money after costs on average in both periods, with the plan or held to the end, 100 or more in each? e: {plan, held: {early, late: {n, net}}}"""
-    good = lambda x: all((x.get(p) or {}).get("n", 0) >= CASES and x[p]["net"] is not None and x[p]["net"] > 0 for p in ("early", "late"))
-    return bool(e) and (good(e.get("plan", {})) or good(e.get("held", {})))
+    """Did comparable past opportunities, entered and managed by this very plan, make money after costs on average in both periods, 100 or more in each? e: {early, late: {n, net}} of one strategy (trade/rules.py strategy())."""
+    return bool(e) and all((e.get(p) or {}).get("n", 0) >= CASES and e[p]["net"] is not None and e[p]["net"] > 0 for p in ("early", "late"))
 
 
-def classify(fits: bool, e: dict | None, near: bool, hard: bool, forward: dict | None = None) -> str:
-    """fits: candidate(); e: evidence of its kind, side and holding time, with `proven`, whether the range was above zero in both periods after correction; forward: its judged forward cohort."""
+def classify(fits: bool, near: bool, hard: bool, strategy: str, past: dict | None, forward: dict | None = None) -> str:
+    """fits: candidate() without a doubtful price. strategy: the full name of what would be traded, category, side, time, plan and size. past: {strategy, early, late, proven}; forward: {strategy, over, low}, its finished paper trades. Evidence of
+    another strategy is no evidence: then it stays a research candidate."""
     if not fits:
         return OBSERVE
-    if not paid(e) or not near or hard:
+    if not near or hard or not past or past.get("strategy") != strategy or not paid(past):
         return RESEARCH
-    f = (forward or {}).get("by_evening") or {}
-    return VALID if e.get("proven") and (forward or {}).get("over", 0) >= EVENINGS and (f.get("low") or 0) > 0 else PAPER
+    f = forward if forward and forward.get("strategy") == strategy else {}
+    return VALID if past.get("proven") and f.get("over", 0) >= EVENINGS and (f.get("low") or 0) > 0 else PAPER
 
 
 def state(stage: np.ndarray, far: np.ndarray, faster: np.ndarray) -> np.ndarray:

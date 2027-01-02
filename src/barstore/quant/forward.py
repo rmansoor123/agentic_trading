@@ -4,8 +4,9 @@
   evenings.jsonl       one line an evening, also when the system abstains, with fingerprints of code, models, prices, and of the line before
   results.parquet      what each stock did over each holding time, written on the day it is first known, by the rule of the studies (opportunity/outcomes.py). Each stock settles by itself: one whose price record proves nothing yet is
                        written as unresolved and asked again every evening, and a later answer is added as the next version
+  bench.parquet        the average stock of an evening over each holding time, kept apart from the returns: how many stocks it should have, how many are settled, and whether it is complete; a change is a new version
   accounts.parquet     what each paper account was worth on each day, as first written (accounts are worked out from the kept scores; the first answer is kept, so that a later change shows)
-A cohort is judged only on evenings whose whole holding time is over."""
+A cohort is judged only on evenings whose whole holding time is over and whose average stock is complete: a partly settled evening is shown as such and counts nowhere."""
 from __future__ import annotations
 
 import hashlib
@@ -100,7 +101,9 @@ def add(old: pd.DataFrame | None, new: pd.DataFrame, now: str) -> pd.DataFrame:
     return new.reset_index(drop=True) if old is None or old.empty else pd.concat([old, new], ignore_index=True) if len(new) else old
 
 
-COLUMNS = ["as_of", "ticker", "h", "ret", "avg", "state", "known_on", "version"]
+COLUMNS = ["as_of", "ticker", "h", "ret", "state", "known_on", "version"]
+BENCH = ["as_of", "h", "universe", "settled", "never_traded", "unresolved", "waiting", "total", "mean", "complete", "version", "known_on"]
+PATIENCE = 21                                                          # sessions after the end of a holding time; what is still unresolved then is left out of the average and counted
 OPEN = (O.DOUBT, O.GAP, O.LOST)                                        # no result, or not yet
 
 
@@ -122,8 +125,8 @@ def unsettled(rows: pd.DataFrame, res: pd.DataFrame | None) -> list[str]:
 
 
 def results(D, rows: pd.DataFrame, old: pd.DataFrame | None, today: str) -> pd.DataFrame:
-    """as_of, ticker, h, ret, avg (against the average stock of the evening), state, known_on, version. Each stock and holding time by itself. A usable result is never written again; an unresolved one is asked again, and its answer is added as
-    the next version. rows: as_of, ticker of every stock of every evening that is not settled yet (whole evenings: the average needs all). D ends today, with D.doubted and D.lost (intel/forward.py trust)."""
+    """as_of, ticker, h, ret (the stock's own return, nothing taken off), state, known_on, version. Each stock and holding time by itself. A usable result is never written again; an unresolved one is asked again, and its answer is added as
+    the next version. rows: as_of, ticker of every stock of every evening that is not settled yet. D ends today, with D.doubted and D.lost (intel/forward.py trust). The average stock is worked out apart: benchmark()."""
     day = {d: i for i, d in enumerate(D.I)}
     old = None if old is None or old.empty else old if "version" in old else old.assign(version=1)
     r = rows[rows["as_of"].isin(day)].reset_index(drop=True)
@@ -136,12 +139,11 @@ def results(D, rows: pd.DataFrame, old: pd.DataFrame | None, today: str) -> pd.D
     w["later"] = O.next_open(w["open"])
     bad = np.diff(D.doubted, axis=0) > 0 if getattr(D, "doubted", None) is not None else None
     f = O.follow(w, t, j, {k: np.asarray(D.spy_bars[k]).ravel() for k in ("open", "close")}, bad, None, HOLDS, getattr(D, "lost", None))
-    O.against(f, t, {"avg": (np.zeros(len(t), int), 20)}, HOLDS)
     O.believed(f, HOLDS)
-    out = [pd.DataFrame({"as_of": q["as_of"], "ticker": q["ticker"], "h": h, "ret": f[f"ret_{h}"], "avg": f[f"avg_{h}"], "state": f[f"state_{h}"]})[f[f"state_{h}"] != O.PENDING] for h in HOLDS]
-    out += [r[gone].assign(h=h, ret=np.nan, avg=np.nan, state=O.LOST)[r[gone]["as_of"].map(day).to_numpy(int) + h < len(D.I)] for h in HOLDS] if gone.any() else []
+    out = [pd.DataFrame({"as_of": q["as_of"], "ticker": q["ticker"], "h": h, "ret": f[f"ret_{h}"], "state": f[f"state_{h}"]})[f[f"state_{h}"] != O.PENDING] for h in HOLDS]
+    out += [r[gone].assign(h=h, ret=np.nan, state=O.LOST)[r[gone]["as_of"].map(day).to_numpy(int) + h < len(D.I)] for h in HOLDS] if gone.any() else []
     new = pd.concat(out, ignore_index=True).assign(known_on=today, version=1)
-    new = new[new["as_of"].map(day).to_numpy(int) + new["h"].to_numpy(int) < len(D.I)]                  # before its time is over the average of the evening would still move
+    new = new[new["as_of"].map(day).to_numpy(int) + new["h"].to_numpy(int) < len(D.I)]
     if old is None:
         return new.reset_index(drop=True)
     key = ["as_of", "ticker", "h"]
@@ -154,24 +156,71 @@ def results(D, rows: pd.DataFrame, old: pd.DataFrame | None, today: str) -> pd.D
     return pd.concat([old, add_], ignore_index=True) if len(add_) else old
 
 
-def judge(picks_: pd.DataFrame, res: pd.DataFrame, sessions: list[str]) -> list[dict]:
-    """One line a cohort: how many evenings, how many over, what became of the picks, and, from ENOUGH finished evenings on, what they made next to the average stock. Nothing is said before.
-    settling: the time is over and the answer is still to come; unresolved: the price record proves nothing so far. Neither is in an average, and neither is hidden."""
+def benchmark(rows: pd.DataFrame, res: pd.DataFrame | None, old: pd.DataFrame | None, sessions: list[str], today: str) -> pd.DataFrame:
+    """The average stock of each evening over each holding time that is over. rows: as_of, ticker of every stock the evening looked at: the same stocks for every cohort, whatever became of them.
+    universe = settled + never_traded (no open the next day) + unresolved (the price record proves nothing) + waiting (no answer yet). complete: nobody is waiting, and nobody unresolved or PATIENCE sessions have passed since. An earlier line
+    is never changed: another answer is the next version."""
+    at, last = {d: i for i, d in enumerate(sessions)}, len(sessions) - 1
+    r, x = rows.drop_duplicates(["as_of", "ticker"]), latest(res)
+    n = r.groupby("as_of").size()
+    new = []
+    for (d, h), g in x.merge(r, on=["as_of", "ticker"]).groupby(["as_of", "h"]):
+        if d not in at or at[d] + h > last:
+            continue
+        ok = g["state"].isin(O.USABLE) & g["ret"].notna()
+        settled, never, total = int(ok.sum()), int(g["state"].eq(O.NO_OPEN).sum()), float(g.loc[ok, "ret"].astype(float).sum())
+        unresolved, waiting = len(g) - settled - never, int(n[d] - len(g))
+        new.append({"as_of": d, "h": int(h), "universe": int(n[d]), "settled": settled, "never_traded": never, "unresolved": unresolved, "waiting": waiting, "total": total, "mean": total / settled if settled else np.nan,
+                    "complete": bool(waiting == 0 and (unresolved == 0 or last - at[d] - h >= PATIENCE)), "version": 1, "known_on": today})
+    new = pd.DataFrame(new, columns=BENCH)
+    if old is None or old.empty:
+        return new
+    had = bench_now(old).set_index(["as_of", "h"]).reindex(pd.MultiIndex.from_frame(new[["as_of", "h"]]))
+    first = had["version"].isna().to_numpy()
+    moved = ~first & np.logical_or.reduce([had[c].to_numpy() != new[c].to_numpy() for c in ("settled", "never_traded", "unresolved", "waiting", "complete")])
+    k = first | moved
+    return pd.concat([old, new[k].assign(version=(had["version"].fillna(0).to_numpy(float) + 1)[k].astype(int))], ignore_index=True) if k.any() else old
+
+
+def bench_now(b: pd.DataFrame | None) -> pd.DataFrame:
+    return pd.DataFrame(columns=BENCH) if b is None or b.empty else b.sort_values("version", kind="stable").drop_duplicates(["as_of", "h"], keep="last")
+
+
+def ahead(x: pd.DataFrame, bench: pd.DataFrame | None) -> pd.DataFrame:
+    """x (as_of, h, ret, state) with `avg`, the return minus that of the other settled stocks of its evening, and `complete`. No average, no `avg`: an unfinished evening has none."""
+    b = bench_now(bench)[["as_of", "h", "settled", "total", "complete"]].rename(columns={"settled": "settled_"})
+    x = x.merge(b, on=["as_of", "h"], how="left")
+    x["complete"] = x["complete"].eq(True)
+    n = pd.to_numeric(x["settled_"], errors="coerce") - 1
+    mean = (pd.to_numeric(x["total"], errors="coerce") - x["ret"]) / n
+    return x.assign(avg=(x["ret"] - mean).where(x["complete"] & (n >= LEAST) & x["ret"].notna())).drop(columns=["settled_", "total"])
+
+
+LEAST = 20                                                             # other stocks an average needs
+
+
+def judge(picks_: pd.DataFrame, res: pd.DataFrame, sessions: list[str], bench: pd.DataFrame | None = None) -> list[dict]:
+    """One line a cohort: how many evenings, how many over, what became of the picks, and, from ENOUGH finished evenings on, what they made by themselves (net) and next to the average stock (ex). Nothing is said before.
+    settling: the time is over and the answer is still to come; unresolved: the price record proves nothing so far; partly: evenings whose time is over but whose average stock is not complete. None of these is in an average, none is hidden."""
     at, last = {d: i for i, d in enumerate(sessions)}, len(sessions) - 1
     res = latest(res)
     if len(res):                                                          # whatever a file says, a doubtful record is not a trade
-        res = res.assign(**{c: res[c].where(res["state"].isin(O.USABLE)) for c in ("ret", "avg")})
-    p = picks_.assign(over=picks_["as_of"].map(at) + picks_["h"] <= last).merge(res, on=["as_of", "ticker", "h"], how="left") if len(res) else picks_.assign(over=False, ret=np.nan, avg=np.nan, state=np.nan)
+        res = ahead(res[["as_of", "ticker", "h", "ret", "state"]].assign(ret=res["ret"].where(res["state"].isin(O.USABLE))), bench)
+    p = picks_.assign(time=picks_["as_of"].map(at) + picks_["h"] <= last)
+    p = p.merge(res, on=["as_of", "ticker", "h"], how="left") if len(res) else p.assign(ret=np.nan, avg=np.nan, state=np.nan, complete=False)
+    done = bench_now(bench)
+    done = pd.MultiIndex.from_frame(done.loc[done["complete"].eq(True), ["as_of", "h"]]) if len(done) else pd.MultiIndex.from_tuples([], names=["as_of", "h"])
+    p["over"] = p["time"] & pd.MultiIndex.from_frame(p[["as_of", "h"]]).isin(done)
     out = []
     for (score, h, side), g in p.groupby(["score", "h", "side"], sort=False):
-        s, q = (1 if side == "buy" else -1), g[g["over"]]
+        s, q, late = (1 if side == "buy" else -1), g[g["over"]], g[g["time"]]
         ok = q[q["ret"].notna()]
-        r = {"score": score, "h": int(h), "side": side, "persona": PERSONA[h], "evenings": int(g["as_of"].nunique()), "over": int(q["as_of"].nunique()), "picks": len(g), "waiting": int((~g["over"]).sum()), "done": len(ok),
-             "not_filled": int(q["state"].eq(O.NO_OPEN).sum()), "settling": int(q["state"].isna().sum()), "unresolved": int((q["state"].notna() & q["ret"].isna() & q["state"].ne(O.NO_OPEN)).sum())}
+        r = {"score": score, "h": int(h), "side": side, "persona": PERSONA[h], "measure": "held to the end", "evenings": int(g["as_of"].nunique()), "over": int(q["as_of"].nunique()), "partly": int(late["as_of"].nunique() - q["as_of"].nunique()), "picks": len(g),
+             "waiting": int((~g["time"]).sum()), "done": len(ok), "not_filled": int(late["state"].eq(O.NO_OPEN).sum()), "settling": int(late["state"].isna().sum()), "unresolved": int((late["state"].notna() & late["ret"].isna() & late["state"].ne(O.NO_OPEN)).sum())}
         if r["over"] >= ENOUGH and len(ok):
             net = s * ok["ret"] - ok["cost"]
             up, down = float(net[net > 0].sum()), float(-net[net < 0].sum())
-            r |= {"net": round(float(net.mean()), 5), "net_hard": round(float((s * ok["ret"] - ok["cost_hard"]).mean()), 5), "ex": round(float((s * ok["avg"] - ok["cost"]).mean()), 5), "right": round(float((s * ok["avg"] > 0).mean()), 4), "won": round(float((net > 0).mean()), 4),
+            r |= {"net": round(float(net.mean()), 5), "net_hard": round(float((s * ok["ret"] - ok["cost_hard"]).mean()), 5), "ex": round(float((s * ok["avg"] - ok["cost"]).mean()), 5) if ok["avg"].notna().any() else None, "right": round(float((s * ok["avg"] > 0).mean()), 4), "won": round(float((net > 0).mean()), 4),
                   "factor": round(up / down, 2) if down > 0 else None, "by_evening": Y.sure(net, ok["as_of"], int(h))}
         out.append(r)
     return out

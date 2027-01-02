@@ -1,0 +1,1 @@
+"""Trade management: whether, when and at what price to enter, what proves a trade wrong, how long to hold and how much to risk. One follower of trades for the studies, the evening and the paper trades."""

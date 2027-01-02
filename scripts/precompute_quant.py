@@ -1,5 +1,5 @@
 """The prediction layer, every evening after the opportunities. No API calls. Files: src/barstore/quant/forward.py.
-  data/opportunity/quant/scores/DAY.parquet, scores_add/DAY.parquet (columns added later, still before the open), picks.parquet, results.parquet, evenings.jsonl, accounts.parquet     the forward test
+  data/opportunity/quant/scores/DAY.parquet, scores_add/DAY.parquet (columns added later, still before the open), picks.parquet, results.parquet, bench.parquet, evenings.jsonl, accounts.parquet     the forward test
   data/opportunity/quant.json                                                                                 the page: tonight's best of each horizon and side, what each score was worth, the test so far
 
     BARSTORE_DATA_DIR=./data .venv/bin/python scripts/precompute_quant.py"""
@@ -114,7 +114,7 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     day, D = evening(data_dir, str(root), as_of)
     day = day[day.index.isin(D.pos)]
     stamp, late = now.isoformat(timespec="seconds"), not in_time(as_of, now, P.sessions_after(as_of, 1))
-    f, paths = home / f"scores/{as_of}.parquet", {k: home / f"{k}.parquet" for k in ("picks", "results")}
+    f, paths = home / f"scores/{as_of}.parquet", {k: home / f"{k}.parquet" for k in ("picks", "results", "bench")}
     had = {k: pd.read_parquet(p) if p.exists() else None for k, p in paths.items()}
     lines = home / "evenings.jsonl"
     if f.exists():
@@ -148,7 +148,10 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
         res = F.results(D, everybody[everybody["as_of"].isin(open_)], res, as_of)
         if len(res):
             save(res, paths["results"])
-    record = F.judge(picked, res if res is not None else pd.DataFrame(), sessions) if picked is not None and len(picked) else []
+    bench = F.benchmark(everybody, res, had["bench"], sessions, as_of)
+    if len(bench):
+        save(bench, paths["bench"])
+    record = F.judge(picked, res if res is not None else pd.DataFrame(), sessions, bench) if picked is not None and len(picked) else []
     acc = accounts(data_dir, home, book, stamp) if len(list((home / "scores").glob("*.parquet"))) > 1 else {}
     sec = pd.read_parquet(Path(data_dir, "securities.parquet"), columns=["ticker", "name", "industry"]).drop_duplicates("ticker").set_index("ticker")
     price = dict(zip(D.cols, D.raw.iloc[-1]))
