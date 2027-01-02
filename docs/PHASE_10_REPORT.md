@@ -92,6 +92,29 @@ Example: **Arqit Quantum (ARQQ)** is a buy on the board (its industry is strengt
 | Value, contrarian, event-driven | 17, 24, 50 | |
 | Quantitative, long/short | 163, 786 | |
 
+First in each list on the evening of December 31, 2026. Examples of the format, not advice: none of these strategies is validated.
+
+| Trader | Side | Stock | Strategy | Entry, stop, target | State | Evidence |
+|---|---|---|---|---|---|---|
+| Momentum trader | buy | PANW | Leaders in the leading industries, 21 sessions | 514.17, none, none | Selected for paper trading | Inconclusive |
+| Momentum trader | short | NOW | Earnings drift, 5 sessions | 81.63, none, none | Discovered | Inconclusive |
+| Swing trader | buy | NET | Leaders in the leading industries, 21 sessions | 410.41, none, none | Selected for paper trading | Inconclusive |
+| Swing trader | short | TSN | Practice shorts, bigger names, 5 sessions | 64.20, none, none | Selected for paper trading | Inconclusive |
+| Wave trader | buy | APPN | Trend continuing, long wave, 126 sessions | 58.13, 42.93, none | Ready | Inconclusive |
+| Wave trader | short | HAS | Early waves, 5 sessions | 105.58, none, none | Discovered | Inconclusive |
+| Position trader | buy | S | Sector leader, 42 sessions | 39.29, 31.43, 55.05 | Selected for paper trading | Inconclusive |
+| Position trader | short | CRDO | High-quality momentum, 63 sessions | 87.68, 105.22, 34.03 | Ready | Inconclusive |
+| Value investor | buy | S | High-quality momentum, 63 sessions | 39.29, 31.43, 58.59 | Selected for paper trading | Inconclusive |
+| Value investor | short | none offered | | | | |
+| Contrarian trader | buy | none offered | | | | |
+| Contrarian trader | short | none offered | | | | |
+| Event-driven trader | buy | GKOS | Earnings drift, 5 sessions | 273.18, none, none | Discovered | Inconclusive |
+| Event-driven trader | short | none offered | | | | |
+| Quantitative trader | buy | ICE | Learned chance of leading, 42 sessions | 179.72, none, none | Discovered | Inconclusive |
+| Quantitative trader | short | none offered | | | | |
+| Long/short trader | buy | BB | Sector leader, 42 sessions | 14.34, 11.75, 19.52 | Selected for paper trading | Inconclusive |
+| Long/short trader | short | SHW | Watchlist, 63 sessions | 333.03, 369.68, 259.73 | Waiting for trigger | Untested |
+
 One opportunity can fit several. Each kind has its needs, what is missing, its benchmark and its rule of order in `personas.py`. Inside a list the order is: class of evidence, readiness, kinds of evidence for less those against, place in its own list, dollars traded. There is no total score. Shorts that nobody confirmed can be borrowed are a separate list.
 
 ## 6. The 13 hypotheses
