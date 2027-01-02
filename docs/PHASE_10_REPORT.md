@@ -26,7 +26,7 @@ Nothing finds stocks a second time. The modules work as before; the register rea
 | Shorts, sessions, options, waves, index | `shorts.py`, `fresh.py`, `options.py`, `waves.py`, `contribution.py` |
 | Looking back | `review.py` |
 | Nightly step, after the board | `scripts/precompute_registry.py` (10 s) |
-| Service | `/api/registry`, `/stocks`, `/evidence`, `/stamps`, `/review`, `/contribution`, `/studies`, `/opportunity/ID`, `/api/fresh` |
+| Service | `/api/registry`, `/stocks`, `/evidence`, `/stamps`, `/review`, `/contribution`, `/studies`, `/opportunity/ID`, `/api/freshness` |
 | Pages | All ideas: By trader, By stock, Looking back. Strategy library: Evidence. What moved the indexes: size or strength. Strategies and lab, early waves: the 13 questions. Jobs: what may be used. No new menu item |
 
 ## 2. An opportunity
@@ -194,9 +194,9 @@ cd Agentic_Trading
 BARSTORE_DATA_DIR=./data .venv/bin/python scripts/export_audit.py
 ```
 
-About 40 seconds. Writes `../audit_exports/DATE/TIME-SESSION/`, outside the public repository, sends nothing anywhere, never overwrites. `--shots` adds pictures, without the four pages that show personal lists. For a schedule, the same line can go into a job before the open, at noon and after the close.
+About 30 seconds. Writes `../audit_exports/DATE/TIME-SESSION/`, outside the public repository, sends nothing anywhere, never overwrites. `--shots` adds pictures, without the four pages that show personal lists. For a schedule, the same line can go into a job before the open, at noon and after the close.
 
-@@EXPORT@@
+Sample of January 2, 2027: 65 of 65 pages and tabs captured, none failed, 869 opportunities, 33 MB. Start with its `README.md` and `platform_summary.md`. The manifest lists what was expected, what was captured, the code version and a fingerprint of every file.
 
 Left out, and listed in its README: keys, tokens, the broker login, the user's own lists and holdings, raw prices of the vendor (only derived numbers).
 
@@ -227,4 +227,12 @@ Repeating the remaining older studies on corrected data; real borrowing costs; h
 
 ## 15. Commits
 
-@@COMMITS@@
+- `58f07fa` Request of phase 9.1 and 10
+- `184a26d` Phase 9.1: missed evenings stay missed in the simulated accounts, one register of strategies and opportunities, short-sale risk, session-aware freshness
+- `7dca06d` Register served to the pages, a look back at earlier leads, freshness of every output
+- `861dde1` Audit export of every page and tab
+- `eb7fefa` Phase 10 rules of the small studies, before any result
+- `6fc4560` Volume and shares as traded before splits; register pages, index size against strength, phase 10 runner
+- `067edb8` Review of phase 10: own evidence only where the tested conditions hold, clock read at each writing, volume compared in one kind of share, study inputs corrected
+- `3574667` Results of phases 1 and 5 to 7 with corrected volume; one meaning for every word of evidence; reports
+- `609fca2` Phase 9.1 and 10: corrected results of phases 8 and 9, results of phase 10, reports, decisions and ledger
