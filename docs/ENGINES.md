@@ -18,6 +18,8 @@ The rule: bought at the open of the next market session. Each day the open comes
 | `trade/follow.py` `trade` | Trade management: past opportunities, paper trades and shadows on the board | its own loop, because entries can wait and stops can move; equal to a plain reading of the rules (tested), and a paper trade equals the study's trade (tested) |
 | `trade/portfolio.py` `run` | Trade management accounts | money for the trades of `trade/follow.py`; checks no stops |
 | `trade/ledger.py` `night` | paper accounts of the board | an account book that is only added to; fills and exits come from `trade/follow.py`, and it agrees with `trade/portfolio.py` (tested) |
+| `trade/shadow.py` `night` | five frozen momentum accounts followed forward | calls `book/account.py` `run` one evening at a time |
+| `regime/outcome.py` `follow` | was a wave right, wrong or not seen | same order of events as `trade/follow.py`; gives a label, not money |
 | `intel/answers.py` `follow` | wave research | largest moves after each day, not trades |
 | `plan.py` `trades` | Morning plan, sector and jump leads | calls `follow` |
 | `practice.py` `trades`, `stopped_return` | Practice shorts, stop study | calls `follow`, `walk` |

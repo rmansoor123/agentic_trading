@@ -3,6 +3,7 @@
   data/opportunity/board/{leads,picks,ends,moves}.parquet, evenings.jsonl    the leads with their plans; the lists followed in the forward test; how leads ended; large moves and whether the board had them
   data/opportunity/board/paper/{seen,evenings,events}/DAY.parquet, evenings.jsonl    the paper trades (trade/paper.py): new opportunities, how each one alive stands, what became of the orders. Each written once
   data/opportunity/board/paper/accounts/        the book of the simulated accounts (trade/ledger.py): only ever added to
+  data/opportunity/board/paper/shadow/          the five frozen momentum accounts of phase 9 (trade/shadow.py), written once an evening
   data/opportunity/board/regimes/DAY.parquet    each stock's form, strength, turns and group as known that evening (regime/tonight.py)
   data/opportunity/board/reports/DAY.parquet    the dates on which companies were expected to report, as known that evening
   data/opportunity/board.json                   the page
@@ -31,7 +32,7 @@ from barstore.intel import answers as A, forward as J, lifecycle as W  # noqa: E
 from barstore.lab import doubts, execution as X  # noqa: E402
 from barstore.quant import factors as Q, forward as F, model as L, study as Y, waves as V  # noqa: E402
 from barstore.regime import stock as GS, suit as SU, tonight as GT  # noqa: E402
-from barstore.trade import follow as TF, ledger as LG, paper as PT, portfolio as PF, promote as PM, qualify as QF, ranges as RG, readiness as RD, rules as R, study as TS  # noqa: E402
+from barstore.trade import commit as TC, desk as DK, versions as VS, risk as RK, shadow as SH, follow as TF, ledger as LG, paper as PT, portfolio as PF, promote as PM, qualify as QF, ranges as RG, readiness as RD, rules as R, study as TS  # noqa: E402
 from barstore.trade.world import World  # noqa: E402
 from precompute_intel import NEWS_DAYS, catalysts, named, sessions_between  # noqa: E402
 from precompute_journal import RECENT, clean, evening  # noqa: E402
@@ -40,7 +41,7 @@ from precompute_quant import kept, save  # noqa: E402
 SHOWN, LEAST = 6, 50                                    # opportunities shown for each category and side; cases before a past average is shown
 CATS = ("micro", "short", "medium")
 CODE = ("alpha/engines.py", "alpha/fusion.py", "alpha/board.py", "alpha/plans.py", "opportunity/outcomes.py", "intel/lifecycle.py", "lab/execution.py", "trade/rules.py", "trade/follow.py", "trade/qualify.py", "trade/readiness.py", "trade/paper.py", "trade/world.py",
-        "trade/ledger.py", "trade/portfolio.py", "trade/promote.py", "alpha/rank.py", "regime/market.py", "regime/groups.py", "regime/stock.py", "regime/suit.py", "regime/tonight.py")
+        "trade/ledger.py", "trade/commit.py", "trade/portfolio.py", "trade/promote.py", "alpha/rank.py", "regime/market.py", "regime/groups.py", "regime/stock.py", "regime/suit.py", "regime/tonight.py")
 ORDER = K.CLASS
 FACTS = ("ahead", "ahead_21", "own", "faster", "quiet", "buying", "half", "month", "quarter")          # of regime/stock.py, shown with a lead
 
@@ -209,9 +210,9 @@ def promotion(trades: dict, seen: pd.DataFrame | None, events: pd.DataFrame | No
     """{strategy: the checklist for `validated`}, from what was written down before tonight. Its account is worked out only when every other line is met."""
     past, out, none = {e["strategy"]: e for e in trades["evidence"].values()}, {}, pd.DataFrame(columns=PT.EVENT)
     for y in dict.fromkeys(strategies):
-        rec, m = PM.record(seen, none if events is None else events, list(world.days), y), None
+        rec, m = PM.record(seen, none if events is None else events, list(world.days), y, VS.text()), None
         if PM.nearly(past.get(y), rec):
-            x = seen[seen["strategy"].eq(y)].assign(t=lambda v: v["first"].map(world.day), word=lambda v: v["side"], side=lambda v: v["side"].map(LG.SIDE))
+            x = seen[seen["strategy"].eq(y) & seen["versions"].eq(VS.text())].assign(t=lambda v: v["first"].map(world.day), word=lambda v: v["side"], side=lambda v: v["side"].map(LG.SIDE))
             st = PT.standing(world, x, R.plan(x["main"].iloc[0])).merge(x[["id", "order", "sector", "dollars", "vol_21", "si", "sd"]], on="id")
             m = PM.money(world, st, pd.Series(world["spy_c"], world.days).pct_change())
         out[y] = PM.checks(past.get(y), rec, m)
@@ -226,6 +227,24 @@ def standing_now(q: pd.DataFrame, had: pd.DataFrame | None, world: World, as_of:
         g = q.iloc[i]
         out[i] = RD.look(world, first[i], np.full(len(i), t), np.array([world.pos[x] for x in g["ticker"]]), LG.SIDE[w], int(h), g["report_in"].to_numpy(float))["state"]
     return [RD.STATES[k] for k in out]
+
+
+def shadows(data_dir: str, root: Path, home: Path, D, W_: World, quant_of, z: pd.DataFrame, sec: pd.DataFrame, as_of: str, stamp: str, late: bool) -> dict:
+    """One evening of the five frozen momentum accounts, and how they stand."""
+    seed_ = root / "shadow_seed"
+    if not (seed_ / "seed.json").exists():
+        return {}
+    seed = json.loads((seed_ / "seed.json").read_text()) | {k: pd.read_parquet(seed_ / f"{k}.parquet") for k in ("state", "money")}
+    done = TC.log(home)
+    was = done[-1]["as_of"] if done else seed["as_of"]
+    if was < as_of:
+        days = [str(d) for d in D.I if was < str(d) <= as_of]
+        scores = {d: quant_of(d)[["momentum", "beta", "si"]] for d in days if (root / f"quant/scores/{d}.parquet").exists()}
+        M = SH.market(D, W_, scores, sec[["sector"]], back=max(60, len(days) + 30))
+        cols = M.names[:-1]
+        pair = SH.partners(M, pd.Series(cols).map(sec["industry"]).to_numpy(object), z["cap"].reindex(cols).to_numpy(float))
+        SH.night(home, M, pair, seed, as_of, stamp, late, J.sha(b"".join((ROOT / "src/barstore" / k).read_bytes() for k in ("book/account.py", "trade/shadow.py", "lab/execution.py"))))
+    return SH.summary(home)
 
 
 def instructions(events: pd.DataFrame | None) -> dict[tuple, dict]:
@@ -287,9 +306,20 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     ends_ = Path(data_dir, "testset/endings.parquet")
     J.trust(D, bad, pd.read_parquet(ends_) if ends_.exists() else None)
     z, seen, swing, W_ = look(D, day, quant, study)                                  # after trust(): the prices a trade may meet know which records prove nothing
+    trouble: list[str] = []
+
+    def sound(what, f, other):
+        """A book that does not add up is neither added to nor believed; the board is there without it and says so."""
+        try:
+            return f()
+        except Exception as e:                                                         # noqa: BLE001
+            traceback.print_exc()
+            trouble.append(f"{what}: {e}")
+            return other
     sessions, res = list(D.I), pd.read_parquet(root / "quant/results.parquet") if (root / "quant/results.parquet").exists() else pd.DataFrame()
     bench = pd.read_parquet(root / "quant/bench.parquet") if (root / "quant/bench.parquet").exists() else None
-    desk, seen_, events_ = home / "paper", PT.read(home / "paper/seen"), PT.read(home / "paper/events")
+    desk = home / "paper"
+    seen_, events_ = sound("The paper trades", lambda: (PT.read(home / "paper/seen"), PT.read(home / "paper/events")), (None, None))
     mains = {m.id for m in (main_plan(trades, w, h) for w in ("buy", "short") for h in F.HOLDS)}
     lists_ = [R.strategy(k, w, h, main_plan(trades, w, h)) for k, v in B.KINDS.items() for h in v[1] for w in ("buy", "short")]
     checks = promotion(trades, seen_, None if events_ is None else events_[events_["known_on"] < as_of], W_, lists_)            # as it stood before tonight: a second run must give the same classes
@@ -316,7 +346,7 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
         missing.append("market, group and stock regimes")
     mk = intel["market"] if intel else {"state": reg["market"]["state"] if reg else "not known", "since": as_of, "sessions": reg["market"]["sessions"] if reg else 0}
     q["sd"], q["market"] = q["swing"], mk["state"]
-    q["ready"] = standing_now(q, PT.past(home / "paper"), W_, as_of)
+    q["ready"] = standing_now(q, sound("The paper trades", lambda: PT.past(home / "paper"), None), W_, as_of)
     conditions = [[] for _ in range(len(q))]
     if reg:
         facts_ = reg["stocks"].to_dict("index")
@@ -325,7 +355,7 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     q["usable"] = [0 if not (u := [c["met"] for c in v if c["usable"]]) else 1 if all(u) else -1 for v in conditions]
     pos = K.rank(q)[["rank", "of", "above", "below", "why"]].rename(columns={"why": "why_rank"})
     q = q.join(pos)
-    q["shown"] = K.shown(q, SHOWN)
+    q["shown"], q["versions"] = K.shown(q, SHOWN), VS.text()
     show, met = q[q["shown"]], {(x.ticker, x.side, x.kind, x.h): c for x, c in zip(q.itertuples(), conditions)}
     # written once, before the next open; a second run shows the same evening
     lines, f = home / "evenings.jsonl", home / f"engines/{as_of}.parquet"
@@ -346,9 +376,18 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
         PT._once(up.loc[up["ticker"].isin(z.index), ["ticker", "report_date", "timing"]].astype(str).reset_index(drop=True), home / f"reports/{as_of}.parquet")
     judged = F.judge(picked, res, sessions, bench) if picked is not None and len(picked) else []
     raw = (D.raw / D.c).where(D.o.notna()).ffill().bfill().to_numpy(float)
-    pt = PT.night(desk, W_, q[q["kind"].ne("watch")], as_of, stamp, late, raw, J.sha("".join((ROOT / "src/barstore" / k).read_text() for k in CODE).encode()))
+    code_ = J.sha("".join((ROOT / "src/barstore" / k).read_text() for k in CODE).encode())
+    none_ = {"seen": pd.DataFrame(), "now": pd.DataFrame(), "events": None, "stand": pd.DataFrame(), "fresh": pd.DataFrame(columns=PT.EVENT), "tonight": q.iloc[:0].assign(id="", first="")}
+    pt = sound("The paper trades", lambda: PT.night(desk, W_, q[q["kind"].ne("watch")], as_of, stamp, late, raw, code_), none_)
     written = pt["seen"][~pt["seen"]["reconstructed"].astype(bool)] if len(pt["seen"]) else pd.DataFrame(columns=LG.FACTS)
-    LG.night(desk / "accounts", W_, written, as_of, stamp, late, raw, J.sha("".join((ROOT / "src/barstore" / k).read_text() for k in CODE).encode()))
+    if pt is not none_:                                                                    # without the journal nobody knows what is new
+        sound("The simulated accounts", lambda: LG.night(desk / "accounts", W_, written, as_of, stamp, late, raw, code_), None)
+    followed = sound("The frozen momentum accounts", lambda: shadows(data_dir, root, desk / "shadow", D, W_, lambda d: kept(root / "quant", d), z, sec, as_of, stamp, late), {})
+    place_ = lambda c: z[c].rank(pct=True)
+    facts_of = pd.DataFrame({"sector": z.index.map(sec["sector"]), "industry": z.index.map(sec["industry"]), "dollars": z["dollars"].to_numpy(float), "vol_21": z["vol_21"].to_numpy(float), "report": report}, z.index)
+    stress = root / "stress.parquet"
+    book_ = sound("The risk of the accounts", lambda: DK.accounts(desk / "accounts", D, facts_of, pd.DataFrame({"momentum": place_("momentum"), "size": place_("cap"), "swings": place_("vol_21")}), pd.read_parquet(stress).set_index("ticker") if stress.exists() else None), {"r": None})
+    did = sound("The risk of the accounts", lambda: DK.done_with(desk / "accounts"), {})
     record = PT.judge(pt["seen"][~pt["seen"]["reconstructed"]] if len(pt["seen"]) else None, pt["events"], sessions, F.ENOUGH) if pt["events"] is not None else []
     stand, ends = pt["stand"], endings(W_, pt["seen"], pt["stand"], had["ends"], as_of)
     moves = misses(D, book if book is not None else pd.DataFrame(columns=["as_of", "side", "ticker", "class"]), home, had["moves"], as_of)
@@ -409,13 +448,14 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
             "sizes": {k: round(float(PF.wish(k, wish, PF.Limits())[0]), 4) for k in R.SIZES}, "range": RG.tonight(trades, r["kind"], r["side"], h, third.get((t, r["side"], h)), float(swing[t]), price[t]),
             "paper": None if tr is None or since_ == as_of else {"status": TF.ENTRY[tr["entry"]] if tr["entry"] != TF.OPENED else TF.EXIT[tr["how"]], "signal": first_close.get(one_["id"]), "session": filled.get((one_["id"], r["main"])), "fill": made.get((one_["id"], r["main"])), "ret": None if tr["entry"] != TF.OPENED or not np.isfinite(tr["ret"]) else float(tr["ret"]), "days": int(tr["days"])},
             "catalysts": story, "report": upcoming.get(t, {}).get("date"), "strategies": [x["name"] for x in agree[:4]], "alike": like_ and {"cases": like_["cases"], "h": (k_ := "21" if h <= 21 else "63"), **like_["holds"][k_], "closest": like_["closest"][:3]},
+            "portfolio": DK.questions({"ticker": t, "side": r["side"], "class": r["class"], "ready": mind.get("state") or r["ready"], "id": one_.get("id")}, e, checks.get(r["strategy"], []), book_, facts_of, did, there[t] == X.WORDS[X.HARD], t in doubt, now_by.get(r["strategy"]), F.ENOUGH),
             "forward": (fr := now_by.get(r["strategy"])) and {k: fr.get(k) for k in ("evenings", "over", "seen", "opened", "open", "closed", "expired", "no_result", "net", "low", "high")}})
     alive_ = pt["now"]
     name = lambda x: {"name": sec["name"].get(x["ticker"]), **{k: x[k] for k in ("id", "ticker", "side", "kind", "h", "first")}}
     fresh = pt["fresh"][pt["fresh"]["plan"].isin(mains)]
     facts = pt["seen"].set_index("id")[["ticker", "side", "kind", "h", "first"]].to_dict("index") if len(pt["seen"]) else {}
     gone = [name({"id": x["id"], **facts[x["id"]]}) | {"what": x["what"], "note": x["note"], "net": x["net"]} for x in fresh[fresh["what"].isin(PT.LAST)].to_dict("records")]
-    yesterday = PT.read(desk / "evenings")
+    yesterday = sound("The paper trades", lambda: PT.read(desk / "evenings"), None)
     yesterday = yesterday[yesterday["as_of"] < as_of] if yesterday is not None else None
     last_ = {} if yesterday is None or yesterday.empty else yesterday[yesterday["as_of"] == yesterday["as_of"].max()].set_index("id")["change"].to_dict()
     turned = [name(x) | {k: x[k] for k in ("change", "state", "why")} for x in alive_.to_dict("records") if last_.get(x["id"], x["change"]) != x["change"] and x["change"] in ("strengthening", "weakening", "exhausted", "invalidated")] if len(alive_) else []
@@ -425,13 +465,13 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     unique = {w: {"stocks": int(o.loc[o["side"] == w, "ticker"].nunique()), "records": int((o["side"] == w).sum())} for w in ("buy", "short")} | {"stocks": int(o["ticker"].nunique()), "records": len(o)}
     total = lambda rows_: {k: sum(x[k] for x in rows_) for k in ("seen", "opened", "open", "closed", "expired", "no_result")}
     shadow = [{"plan": R.plan(m).words(), "main": m in mains, "side": w, **total(g)} for m in dict.fromkeys([*mains, *[x["plan"] for x in record]]) for w in ("buy", "short") if (g := [x for x in record if x["plan"] == m and x["side"] == w])]
-    money = LG.summary(desk / "accounts")
+    money = sound("The simulated accounts", lambda: LG.summary(desk / "accounts"), {})
     m = moves[moves["today"] == as_of] if len(moves) else moves
     caught = [{"h": int(h), "side": w, "moves": len(g), **{k: int(g["was"].eq(v).sum()) for k, v in (("named", "named"), ("wrong", "named the other way"), ("seen", "seen, not named"))}, "page": None if g["page"].isna().all() else int(g["page"].eq("yes").sum())} for (h, w), g in m.groupby(["h", "side"])] if len(m) else []
     counts = {k: {w: {c: int(((q["kind"] == k) & (q["side"] == w) & (q["class"] == c)).sum()) for c in ORDER} for w in ("buy", "short")} for k in B.KINDS}
     out = clean({"as_of": as_of, "trade_date": PL.sessions_after(as_of, 1), "updated": stamp, "stocks": len(z), "missing": missing, "market": {k: mk[k] for k in ("state", "since", "sessions")}, "regime": reg and {k: reg[k] for k in ("market", "industries", "sectors")}, "turning": turning(reg, z, study8, sec["name"]) if reg else [], "checks": {y: c for y, c in checks.items() if y in {x["strategy"] for x in rows}}, "views": K.VIEWS,
                  "conditions_found": {"tested": len(study8.get("verdicts", {})), "usable": sum(v["usable"] for v in study8.get("verdicts", {}).values())}, "rows": rows, "counts": counts, "kinds": {k: {"name": v[0], "why": v[2]} for k, v in B.KINDS.items()},
-                 "classes": B.CLASSES, "engines": {k: {"name": e.name, "idea": e.idea, "h": e.horizon, "fails": e.fails} for k, e in E.ENGINES.items()}, "way": study["way"], "monitor": monitor, "unique": unique, "readiness": RD.WORDS, "size_words": R.SIZES, "begin": PT.EQUITY, "paper": {"rows": [x for x in record if x["plan"] in mains], "plans": shadow, "money": money, "whole": PT.unbroken(desk) and LG.unbroken(desk / "accounts"), "evenings": len(PT.log(desk / "evenings.jsonl"))}, "caught": caught, "reasons": LS.tally(ends) if len(ends) else [], "reason_words": LS.REASONS, "evidence_of": trades["made"], "promote": LS.PROMOTE,
+                 "classes": B.CLASSES, "engines": {k: {"name": e.name, "idea": e.idea, "h": e.horizon, "fails": e.fails} for k, e in E.ENGINES.items()}, "way": study["way"], "monitor": monitor, "unique": unique, "readiness": RD.WORDS, "size_words": R.SIZES, "begin": PT.EQUITY, "paper": {"rows": [x for x in record if x["plan"] in mains], "plans": shadow, "money": money, "whole": not trouble and not (wrong := [*PT.faults(desk), *LG.faults(desk / "accounts"), *SH.faults(desk / "shadow")]), "faults": list(dict.fromkeys([*trouble, *([] if trouble else wrong)]))[:6], "evenings": len(PT.log(desk / "evenings.jsonl")), "portfolio": DK.page(book_), "followed": followed}, "caught": caught, "reasons": LS.tally(ends) if len(ends) else [], "reason_words": LS.REASONS, "evidence_of": trades["made"], "promote": LS.PROMOTE,
                  "record": [r for r in judged if not r["score"].startswith("class observation")], "needed": F.ENOUGH, "evenings": 0 if picked is None else int(picked["as_of"].nunique()), "since": None if picked is None else str(picked["as_of"].min()), "whole": J.whole(lines)})
     (root / "board.json.tmp").write_text(json.dumps(out, allow_nan=False, separators=(",", ":")))
     os.replace(root / "board.json.tmp", root / "board.json")

@@ -28,7 +28,7 @@ def make(inputs, settings: dict, seeds: dict | None = None) -> dict:
     import numpy
     import pandas
     import pyarrow
-    code = {str(f.relative_to(ROOT)): digest(f) for d in ("src/barstore", "scripts") for f in sorted((ROOT / d).rglob("*.py"))}
+    code = {str(f.relative_to(ROOT)): digest(f) for f in sorted({Path(m.__file__).resolve() for m in list(sys.modules.values()) if getattr(m, "__file__", None)}) if f.is_relative_to(ROOT)}        # our code that this study loaded
     git = lambda *a: subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    return {"inputs": files(inputs), "code": hashlib.sha256(json.dumps(code, sort_keys=True).encode()).hexdigest()[:16], "commit": git("rev-parse", "HEAD"), "changed_since": bool(git("status", "--porcelain", "--", "src", "scripts")), "python": sys.version.split()[0], "machine": platform.machine(),
+    return {"inputs": files(inputs), "modules": code, "code": hashlib.sha256(json.dumps(code, sort_keys=True).encode()).hexdigest()[:16], "commit": git("rev-parse", "HEAD"), "changed_since": bool(git("status", "--porcelain", "--", "src", "scripts")), "python": sys.version.split()[0], "machine": platform.machine(),
             "packages": {m.__name__: m.__version__ for m in (numpy, pandas, pyarrow)}, "settings": settings, "seeds": seeds or {}}

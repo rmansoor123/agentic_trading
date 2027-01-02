@@ -524,6 +524,12 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         x = suit.shipped()
         return {"available": bool(x), **x}
 
+    @app.get("/api/lab/portfolio")
+    def portfolio_lab():
+        """Phase 9: momentum accounts, hedges and wave facts side by side, where the results came from, the thirteen hypotheses, and what the corrected wave outcomes changed."""
+        f = pathlib.Path(__file__).resolve().parents[2] / "src/barstore/trade/portfolio_study.json"
+        return {"available": True, **json.loads(f.read_text())} if f.exists() else {"available": False}
+
     @app.get("/api/lab/trades/groups")
     def trade_groups(h: int = Query(...), side: str = Query(...)):
         """The same by category and by market, sector, swings, trading and wave stage."""

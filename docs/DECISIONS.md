@@ -2010,3 +2010,17 @@ Evidence: `docs/PHASE_8_REPORT.md`, rules in `docs/research/2027-01-01-phase-7-1
 Verdict: no state made a strategy better beyond luck. Momentum as it is earned more than every version with conditions. Waves can be forecast in size, hardly in direction.
 Change: states, warnings and the reason for a rank are on the board; ranks use only evidence, readiness and engines. Study results are kept only when two runs agree in every byte, because three of about 180 runs went wrong for a cause not found.
 **Do not.** Switch strategies by market state, or read the nine good-looking combinations as findings. They were picked after the fact.
+
+## 2027-01-01 — Phase 8.1: books that survive a stop, waves judged only by what was seen
+
+Evidence: `docs/PHASE_8_1_REPORT.md`. Up to about 2,000 formations for each period and holding time had been called failures without having been seen to fail, mostly because they could not be bought.
+Verdict: no conclusion of Phase 8 changes; precision of the learned lists moves by at most 0.2 points.
+Change: an evening counts only once its line is in the log; the best ranks are always shown; records count only for their own versions (`trade/versions.py`); **no strategy is called validated by the program**.
+**Do not.** Take two equal runs for a right method. They only show that the run can be repeated.
+
+## 2027-01-01 — Phase 9: a better built portfolio did not earn more; 1 of 13 hypotheses holds
+
+Evidence: `docs/PHASE_9_REPORT.md`, rules in `docs/research/2027-01-01-phase-8-1-and-9-rules.md`.
+Verdict: cutting momentum by its own swings did harm; limits on sectors and beta cut falls, much of it by holding cash; the index hedge cost more than it gave; matched shorts stay open, for lack of partners. Wave facts forecast the size of a move better (21 sessions), and nothing made money from it.
+Change: every lead says how it fits its account; the accounts have risk, stress and old sell-offs; five frozen accounts are followed forward and judged from 60 evenings.
+**Do not.** Read a smaller fall as a better portfolio without comparing it with the same rules at the same average size.

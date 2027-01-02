@@ -44,10 +44,13 @@ def sure(net: np.ndarray, t: np.ndarray, h: int, draws: int = 2000, seed: int = 
     return float(mean + wide * (lo - mean)), float(mean + wide * (hi - mean))
 
 
-def record(seen: pd.DataFrame, events: pd.DataFrame, sessions: list[str], strategy: str) -> dict:
-    """The forward record of one strategy by opportunity, from what was written down: {strategy, seen, filled, unfilled, unresolved, open, completed, evenings (finished), known (share of ended opportunities with a result), cases, periods, by_opp, low, high, rows}."""
+def record(seen: pd.DataFrame, events: pd.DataFrame, sessions: list[str], strategy: str, versions: str | None = None) -> dict:
+    """The forward record of one strategy by opportunity, from what was written down: {strategy, seen, filled, unfilled, unresolved, open, completed, evenings (finished), known (share of ended opportunities with a result), cases, periods, by_opp, low, high, rows}.
+    versions: count only records made with these (trade/versions.py); one without a stamp is not counted then."""
     x = seen[seen["strategy"].eq(strategy)] if seen is not None and len(seen) else None
     out = {"strategy": strategy, "version": VERSION, "seen": 0, "filled": 0, "unfilled": 0, "unresolved": 0, "open": 0, "completed": 0, "evenings": 0, "known": None, "cases": 0.0, "periods": 0.0, "by_opp": None, "low": None, "high": None}
+    if x is not None and versions is not None:
+        x = x[x["versions"].eq(versions)] if "versions" in x else x.iloc[:0]
     if x is None or x.empty:
         return out
     at, last, h, p = {d: i for i, d in enumerate(sessions)}, len(sessions) - 1, int(x["h"].iloc[0]), x["main"].iloc[0]

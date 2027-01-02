@@ -61,3 +61,13 @@ def test_a_record_of_luck_is_rarely_validated():
         r = M.record(*written(net=0.0, seed=s), DAYS, S)
         got += r["low"] is not None and r["low"] > 0
     assert got <= 4
+
+
+def test_the_program_never_promotes():
+    """Phase 8.1: every line met, and still a paper candidate: a person decides."""
+    from barstore.alpha import board as B
+    from barstore.trade import promote as P
+    assert P.AUTOMATIC is False
+    past = {"strategy": "s", "proven": True, "early": {"n": 500, "net": .02}, "late": {"n": 500, "net": .02}}
+    say = lambda f: B.classify(True, True, False, "s", past, f)
+    assert say({"strategy": "s", "passed": True, "allowed": P.AUTOMATIC}) == B.PAPER and say({"strategy": "s", "passed": True}) == B.PAPER

@@ -170,7 +170,7 @@ def account(W, q: pd.DataFrame, x: pd.DataFrame, size: str = "equal"):
     return P.run(W, f, size, equity=EQUITY, first=int(q["t"].min()))
 
 
-FACTS = ["strategy", "main", "class", "order", "state", "yes", "no", "sector", "industry", "dollars", "vol_21", "si", "sd", "close", "report_in", "market", "ready", "regime", "group_regime", "form", "rank", "of", "usable", "recorded_at"]
+FACTS = ["strategy", "main", "class", "order", "state", "yes", "no", "sector", "industry", "dollars", "vol_21", "si", "sd", "close", "report_in", "market", "ready", "regime", "group_regime", "form", "rank", "of", "usable", "versions", "recorded_at"]
 AFTER = 40                                              # sessions after its time in which a changed price file may still correct an opportunity
 
 

@@ -89,7 +89,7 @@ def test_a_candidate_needs_two_engines_and_none_against():
 
 def test_nothing_is_validated_without_its_own_forward_record():
     e = {"strategy": "a", "early": {"n": 500, "net": .01}, "late": {"n": 500, "net": .01}, "proven": True}
-    f = {"strategy": "a", "passed": True}
+    f = {"strategy": "a", "passed": True, "allowed": True}
     c = lambda fits=True, near=True, hard=False, name="a", past=e, forward=f: B.classify(fits, near, hard, name, past, forward)
     assert c() == B.VALID and c(forward=None) == B.PAPER and c(past={**e, "proven": False}) == B.PAPER and c(forward={**f, "passed": False}) == B.PAPER == c(forward={"strategy": "a", "over": 25, "low": .001})
     assert c(hard=True) == c(near=False) == c(past=None) == B.RESEARCH and c(fits=False) == B.OBSERVE

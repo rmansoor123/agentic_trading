@@ -292,6 +292,8 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
         down = held < 0
         if down.any() and times:
             rate = (X.borrow_hard if hard else X.borrow_rate)(M.short[s, down], M.dollars[s, down])
+            if hard and v.part and down[S]:                                # the hard case is about the stocks: the index fund is always easy to borrow
+                rate[-1] = X.borrow_rate(M.short[s, S:], M.dollars[s, S:])[0]
             if thin is not None:
                 rate = np.where(np.nan_to_num(M.dollars[s, down]) < X.THIN, np.maximum(rate, thin), rate)
             borrowed = times * float((-held[down] * rate).sum()) / SESSIONS

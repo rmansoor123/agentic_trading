@@ -1,5 +1,5 @@
 """The 13 hypotheses of phase 9 (docs/research/2027-01-01-phase-8-1-and-9-rules.md). Each part writes OUT/NAME.json; `finish` corrects them together.
-    run_phase9.py PART DATA OUT      PART: accounts, hedges, waves, finish"""
+    run_phase9.py PART DATA OUT      PART: accounts, capacity, hedges, waves, finish"""
 import json
 import multiprocessing as mp
 import sys
@@ -184,6 +184,17 @@ def accounts(data, out):
     say({n: v for n, v in res["explain"].items()})
 
 
+def capacity(data, out):
+    """Described, not a hypothesis: the baseline with more money. An order is at most book/account.SHARE_OF_DAY of a day's trading and its cost grows with its size."""
+    q, W = facts(data)
+    M, _, f = market(data, q, W)
+    size = [200_000, 2_000_000, 20_000_000, 100_000_000, 500_000_000]
+    got = many(lambda e: A.run(M, BASE, equity=float(e)), size, 5)
+    res = {str(e): {p: {k: v for k, v in measure(got[e], f, *WHOLE[p]).items() if k in ("a_year", "sharpe", "fall", "costs", "exposure")} for p in PAIR} for e in size}
+    dump(out, "capacity", res)
+    say(res)
+
+
 SELLOFFS = {"autumn 2018": ("2018-09-20", "2018-12-24"), "virus 2020": ("2020-02-19", "2020-03-23"), "bear market 2022": ("2022-01-03", "2022-10-12"), "August 2024": ("2024-07-16", "2024-08-05"), "spring 2025": ("2025-02-19", "2025-04-08")}
 
 
@@ -351,4 +362,4 @@ def finish(data, out):
 
 if __name__ == "__main__":
     Path(sys.argv[3]).mkdir(parents=True, exist_ok=True)
-    {"accounts": accounts, "hedges": hedges, "waves": waves, "finish": finish}[sys.argv[1]](sys.argv[2], sys.argv[3])
+    {"accounts": accounts, "capacity": capacity, "hedges": hedges, "waves": waves, "finish": finish}[sys.argv[1]](sys.argv[2], sys.argv[3])

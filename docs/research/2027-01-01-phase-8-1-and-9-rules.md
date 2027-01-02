@@ -64,3 +64,8 @@ Five shadow accounts of $200,000, frozen now: baseline, volatility-adjusted, ris
 - "The largest forecast" (hypothesis 7) is the upper half of the 100. The holding times of hypothesis 9 are compared by result beyond the average stock, per session.
 - Hypotheses 7 to 11 are judged on single trades started every day, not on an account; an account follows only if one of them holds.
 - The waves of phase 8 were judged again (part A 2) before this commit; that result was known when the code of part C was written. Part C uses no outcome labels of phase 8, only its forecasts and states.
+
+## Changed after the first run
+
+- The hard case of part D had charged the S&P 500 fund the rate of a stock that is hard to borrow. Only stocks pay that now. No hypothesis uses the hard case; all 13 were decided before and are unchanged by it.
+- Partners for a matched short were found for 11% of the strongest stocks, and 4% to 7% of the buys had one at a time. So hypothesis 13 compares two accounts that are nearly the same: it says little about matched shorts. The conditions were not loosened afterwards.

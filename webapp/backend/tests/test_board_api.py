@@ -35,6 +35,14 @@ def test_regime_lab(tmp_path):
     assert d["available"] and len(d["verdicts"]) == 16 and len(d["cells"]) == 24 and set(d["waves"]) == {"5", "10", "21", "42", "63"}
 
 
+def test_portfolio_lab(tmp_path):
+    d = TestClient(create_app(data_dir=str(tmp_path))).get("/api/lab/portfolio").json()
+    assert d["available"] and len(d["verdicts"]) == 13 and {"baseline", "volatility-adjusted", "risk-constrained"} <= set(d["accounts"]) and set(d["fixed"]) == {"5", "10", "21", "42", "63"}
+    for x in d["explain"].values():                                          # the parts of every result add up to it
+        for p in ("early", "late"):
+            assert abs(sum(x[p]["parts"].values()) - x[p]["all"]) < 6e-4
+
+
 def test_the_shipped_evidence_belongs_to_the_plans_in_use():
     """If a number of a plan changes, its past results are no longer about it, and every class would fall to research: the study must be run again."""
     from barstore.trade import rules as R, study
