@@ -33,6 +33,12 @@ import pandas as pd
 from barstore.lab.engine import forward_returns
 
 
+def even_volume(df: pd.DataFrame) -> pd.Series:
+    """Volume in today's shares, for comparing days. `volume` is as traded; across a split it jumps without anybody trading more (lab/volume.py)."""
+    v = df["volume"].astype("float64")
+    return v * df["raw_close"] / df["split_close"] if {"raw_close", "split_close"} <= set(df.columns) else v
+
+
 def _g(df: pd.DataFrame, col: str):
     return df.groupby("ticker", sort=False)[col]
 
@@ -90,8 +96,9 @@ def build_panel(bars: pd.DataFrame, min_bars: int = 260) -> pd.DataFrame:
     df["_nrng"] = nrng
     df["range_contraction"] = (_g(df, "_nrng").transform(lambda s: s.rolling(5).mean())
                                / _g(df, "_nrng").transform(lambda s: s.rolling(20).mean()))
-    df["volume_dryup"] = (_g(df, "volume").transform(lambda s: s.rolling(5).mean())
-                          / _g(df, "volume").transform(lambda s: s.rolling(20).mean()))
+    df["_even"] = even_volume(df)
+    df["volume_dryup"] = (_g(df, "_even").transform(lambda s: s.rolling(5).mean())
+                          / _g(df, "_even").transform(lambda s: s.rolling(20).mean()))
 
     df["pct_52w"] = _g(df, "close").transform(
         lambda s: s.rolling(252).apply(lambda w: (w[-1] - w.min()) / (w.max() - w.min())
@@ -286,7 +293,8 @@ def add_professional(df: pd.DataFrame, bench: pd.DataFrame | None = None) -> pd.
     # ---- money flow ----
     tp = (df["high"] + df["low"] + df["close"]) / 3
     df["_tp"] = tp
-    flow = tp * df["volume"]
+    even = even_volume(df)
+    flow = tp * even
     dtp = g("_tp").diff()
     df["_posflow"] = flow.where(dtp > 0, 0.0)
     df["_negflow"] = flow.where(dtp < 0, 0.0)
@@ -296,17 +304,18 @@ def add_professional(df: pd.DataFrame, bench: pd.DataFrame | None = None) -> pd.
                                       np.where(pos > 0, 100.0, np.nan))
 
     rng = (df["high"] - df["low"]).replace(0, np.nan)
-    df["_mfv"] = (((df["close"] - df["low"]) - (df["high"] - df["close"])) / rng) * df["volume"]
+    df["_mfv"] = (((df["close"] - df["low"]) - (df["high"] - df["close"])) / rng) * even
+    df["_even"] = even
     df["chaikin_money_flow"] = (_roll(df, "_mfv", 20, "sum")
-                                / _roll(df, "volume", 20, "sum").replace(0, np.nan))
+                                / _roll(df, "_even", 20, "sum").replace(0, np.nan))
 
-    df["_upvol"] = df["volume"].where(ret > 0, 0.0)
-    df["_dnvol"] = df["volume"].where(ret < 0, 0.0)
+    df["_upvol"] = even.where(ret > 0, 0.0)
+    df["_dnvol"] = even.where(ret < 0, 0.0)
     df["up_down_volume_ratio"] = (_roll(df, "_upvol", 50, "sum")
                                   / _roll(df, "_dnvol", 50, "sum").replace(0, np.nan))
 
     # ---- liquidity ----
-    dollar = (df["close"] * df["volume"]).replace(0, np.nan)
+    dollar = (df["close"] * even).replace(0, np.nan)
     df["_amihud1"] = ret.abs() / dollar
     df["amihud"] = _roll(df, "_amihud1", 21, "mean") * 1e9
 

@@ -280,3 +280,18 @@ def test_after_the_open_nothing_is_written(tmp_path):
     (tmp_path / "plan.json").write_text(json.dumps({"as_of": "2026-12-31", "buys": [{"ticker": "AAA", "source": "Dip buy", "close": 20.0, "stop_pct": -.05, "target_pct": .1, "hold": 10, "exit_date": "2027-01-15", "why": [], "report_date": None}], "shorts": [], "left_out": []}))
     page = job.main(str(tmp_path), dt.datetime(2027, 1, 4, 14, 31, tzinfo=dt.timezone.utc))
     assert not page["recorded"] and ST.written(tmp_path) == []
+
+
+def test_a_stock_short_of_the_tested_conditions_does_not_borrow_the_test():
+    from barstore.registry import contract as C, evidence as E, plans as P
+    s = E.strategy("board.pullback.buy.5", "x", "board", "swing", 5, "buy", P.LEADER, [P.T("Every opportunity", P.LEADER, C.PROMISING, "study", worst=-.4)], "h", "r")
+    u = E.unripe(s)
+    assert s["history"] == C.PROMISING and len(s["tests"]) == 1                                     # the strategy itself is untouched
+    assert u["history"] == C.UNTESTED and not u["tests"] and u["context"][0]["differs"] == ["signal"] and u["eligibility"] == C.RESEARCH_ONLY
+
+
+def test_a_pair_has_no_company_name_but_a_row():
+    from barstore.registry import together as T
+    r = {"identity": {"id": "1", "ticker": "AAA/BBB", "strategy": "s", "name": None}, "classification": {"side": "pair", "horizon": 10}, "origin": {"module": "practice"}, "plan": {"entry": {"price": 1}, "exit": "x", "stop": None, "target": None, "trigger": None},
+         "lifecycle": {"state": "Ready"}, "evidence": {"history": "inconclusive", "families": {"sides": {}, "says": []}}, "market": {"industry": None, "sector": None}, "feasibility": {"borrow": None}, "ranking": {"qualities": None, "source_rank": None, "of": None}}
+    assert {x["ticker"] for x in T.by_stock([r], [], {}, {"s": "Pairs"})} == {"AAA", "BBB"}

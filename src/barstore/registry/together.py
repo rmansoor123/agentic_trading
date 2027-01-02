@@ -52,7 +52,7 @@ def by_stock(records: list[dict], passed: list[dict], mentions: dict[str, dict[s
         i, c, p = r["identity"], r["classification"], r["plan"]
         for t in i["ticker"].split("/"):
             rows.setdefault(t, []).append({"id": i["id"], "module": r["origin"]["module"], "strategy": i["strategy"], "name": names.get(i["strategy"], i["strategy"]), "side": c["side"], "h": c["horizon"], "state": r["lifecycle"]["state"], "history": r["evidence"]["history"], "family": family(i["strategy"], names.get(i["strategy"], "")), "entry": p["entry"]["price"], "trigger": p["trigger"], "stop": p["stop"], "target": p["target"], "exit": p["exit"], "rank": r["ranking"]["source_rank"], "of": r["ranking"]["of"]})
-    first = {r["identity"]["ticker"]: r for r in records}
+    first = {r["identity"]["ticker"]: r for r in records}                     # a pair has no name or industry of its own
     no: dict[str, list[dict]] = {}
     for x in passed:
         no.setdefault(x["ticker"], []).append({k: x[k] for k in ("module", "side", "source", "why")})

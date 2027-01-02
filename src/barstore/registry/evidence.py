@@ -35,6 +35,11 @@ def strategy(key: str, name: str, module: str, persona: str, h, side: str, plan:
             "eligibility": C.eligible(word, plan), "limits": left, "promotion": {"automatic": False, "history": []}, **more}
 
 
+def unripe(s: dict) -> dict:
+    """The same strategy for a stock that does not meet all its conditions tonight. The test was made only of stocks that did, so it says nothing about this one."""
+    return {**s, "history": C.UNTESTED, "history_words": C.CLASSES[C.UNTESTED][0], "tests": [], "context": [*({**t, "differs": ["signal"]} for t in s["tests"]), *s["context"]], "eligibility": C.RESEARCH_ONLY}
+
+
 def _written(journal: dict, days: dict[str, set]) -> dict[str, set]:
     """Source of the lead journal -> evenings on which it wrote something before the open."""
     out = {k: set(v) for k, v in days.items()}

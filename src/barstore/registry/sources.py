@@ -118,7 +118,7 @@ def board(data: Path, day: str) -> list[dict]:
             state = ("Invalidated", r.get("why_changed") or "Its reason is gone")
         elif state[0] == "Ready" and r["class"] == "paper":
             state = ("Selected for paper trading", "A simulated account asked for it at the next open") if (r.get("next_order") or {}).get("shares") else ("Paper eligible", "Its past cases paid after costs in both periods; no simulated account had room or wish for it")
-        out.append(lead("board", f"board.{r['kind']}.{r['side']}.{r['h']}", r["ticker"], r["side"], *state, own=r.get("id"), first=r.get("first"), rebuilt=bool(r.get("rebuilt")), rank=r.get("rank"), of=r.get("of"), rank_why=r.get("why_rank"), entry=p["entry"], stop=p["stop"], target=p["target"], stop_share=p["stop"] / p["entry"] - 1, h=r["h"], until=r.get("until"), good=r["for"], bad=[*r["against"], *r.get("why_not", [])],
+        out.append(lead("board", f"board.{r['kind']}.{r['side']}.{r['h']}", r["ticker"], r["side"], *state, own=r.get("id"), exact=bool(r["open"]), first=r.get("first"), rebuilt=bool(r.get("rebuilt")), rank=r.get("rank"), of=r.get("of"), rank_why=r.get("why_rank"), entry=p["entry"], stop=p["stop"], target=p["target"], stop_share=p["stop"] / p["entry"] - 1, h=r["h"], until=r.get("until"), good=r["for"], bad=[*r["against"], *r.get("why_not", [])],
                         engines=sorted(r["engines"]), wave=(f"{r['wave']['type']} wave of the board", r["wave"]["type"], r["wave"]["state"]) if r.get("wave") else None, report=(r.get("report") or {}).get("date") if isinstance(r.get("report"), dict) else r.get("report"), range=r.get("range"), shares=(r.get("next_order") or {}).get("shares")))
     return out
 

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts")]
 warnings.filterwarnings("ignore")
 from barstore.lab import execution as X, manifest  # noqa: E402
+from barstore.lab.testset import believable_reports, public_day  # noqa: E402
 from barstore.quant import study as Y  # noqa: E402
 from barstore.trade import follow as F, study as Z  # noqa: E402
 from barstore.trade.world import World  # noqa: E402
@@ -41,6 +42,12 @@ def in_period(day, k):
     return (day >= "2017-01-01") & (day <= "2020-12-31") if k == "early" else day >= "2021-01-01"
 
 
+def three_months(seven, q):
+    """Each stock's own return over 63 sessions. (The column s_63 is its sector's: the first run used it by mistake, docs/PHASE_10_REPORT.md.)"""
+    c, t, j = np.asarray(World.load(seven / "world")["last"], float), q["t"].to_numpy(int), q["j"].to_numpy(int)
+    return at(c, t, j) / at(c, t, j, 63) - 1
+
+
 def order(data, out):
     """A. The best fifth of the day's opportunities by several orders."""
     seven, res = Path(data, "lab/phase7"), {"sides": {}}
@@ -55,7 +62,7 @@ def order(data, out):
         net = z["net"].to_numpy(float)
         x = np.where(opened, net - z["avg"].to_numpy(float), 0.0)                      # not opened: nothing gained or lost
         x = np.where(opened & ~over, np.nan, x)
-        orders = {"board": q["order"], "momentum": side * q["momentum"], "strength": side * q["s_63"], "calm": -q["vol_21"], "wild": q["vol_21"], "dollars": q["dollars"]}
+        orders = {"board": q["order"], "momentum": side * q["momentum"], "strength": side * three_months(seven, q), "calm": -q["vol_21"], "wild": q["vol_21"], "dollars": q["dollars"]}
         ok = np.isfinite(x) & np.isfinite(pd.DataFrame(orders).to_numpy(float)).all(1)
         q, x, net, z = q[ok].reset_index(drop=True), x[ok], net[ok], z[ok].reset_index(drop=True)
         day = q["date"].to_numpy(str)
@@ -122,7 +129,7 @@ def at(M, t, j, back=0):
 def index(data, out):
     """B. Contribution to an index of the 500 largest."""
     seven = Path(data, "lab/phase7")
-    q = pd.read_parquet(seven / "all.parquet", columns=["date", "t", "j", "cap", "r_126", "s_63"])
+    q = pd.read_parquet(seven / "all.parquet", columns=["date", "t", "j", "cap", "r_126"])
     q = q[np.isfinite(q["cap"]) & (q["cap"] > 0)]
     q = q[q.groupby("date")["cap"].rank(ascending=False, method="first") <= 500].sort_values("date", kind="stable").reset_index(drop=True)
     W = World.load(seven / "world")
@@ -144,12 +151,12 @@ def index(data, out):
     good = u < T
     y = np.where(good, c[np.minimum(u, T - 1), j] / o[np.minimum(e, T - 1), j] - 1, np.nan)
     some = np.isfinite(y) & np.isfinite(contribution)
-    con = [q["cap"], q["r_126"], q["s_63"]]
+    con = [q["cap"], q["r_126"], ret(0, 63)]
     tests = {"contribution": contribution, "persistence": sum((p > 0).astype(float) for p in parts) + np.where(np.isfinite(parts[2]), 0, np.nan), "acceleration": parts[0] - (parts[1] + parts[2]) / 2}
     for k, f in tests.items():
         res[k] = {"left": inside(left(D, y, f, con, some)), "alone": inside(D.corr(D.rank(np.asarray(f, float), some & np.isfinite(f)), D.rank(y, some & np.isfinite(f)), some & np.isfinite(f)))}
         say(k, res[k])
-    for k, f in (("momentum", q["r_126"]), ("strength", q["s_63"]), ("size", q["cap"])):
+    for k, f in (("momentum", q["r_126"]), ("strength", ret(0, 63)), ("size", q["cap"])):
         f = np.asarray(f, float)
         res[f"alone_{k}"] = inside(D.corr(D.rank(f, some & np.isfinite(f)), D.rank(y, some & np.isfinite(f)), some & np.isfinite(f)))
     sizes = D.corr(D.rank(np.abs(contribution), some), D.rank(q["cap"].to_numpy(float), some), some)
@@ -166,7 +173,7 @@ def index(data, out):
 def early(data, out):
     """C. Large moves and their side, with three more pieces of knowledge; lists of 20."""
     seven, test = Path(data, "lab/phase7"), Path(data, "testset")
-    q = pd.read_parquet(seven / "all.parquet", columns=["date", "t", "j", "dollars", "vol_21", "momentum", "r_126", "s_63", "squeeze_move"]).sort_values(["date", "j"], kind="stable").reset_index(drop=True)
+    q = pd.read_parquet(seven / "all.parquet", columns=["date", "t", "j", "dollars", "vol_21", "r_126", "squeeze_move"]).sort_values(["date", "j"], kind="stable").reset_index(drop=True)
     W = World.load(seven / "world")
     c, o, t, j, T = np.asarray(W["last"], "float64"), np.asarray(W["open"], "float64"), q["t"].to_numpy(int), q["j"].to_numpy(int), W.T
     names, D = np.array(W.names), Y.Days(q["date"].to_numpy(str))
@@ -196,18 +203,34 @@ def early(data, out):
         own = np.where(fine, r, 0.0)
         n = s["count"].to_numpy(float) - fine
         m = np.where((ind >= 0) & (n >= 4), (s["sum"].to_numpy(float) - own) / np.maximum(n, 1), np.nan)
-        return D.rank(m, np.isfinite(m))
+        # its place among the day's industries, each counted once however many stocks it has
+        g = pd.DataFrame({"d": D.code, "i": ind, "m": (s["sum"] / s["count"]).to_numpy(float), "n": s["count"].to_numpy(float)})
+        g = g[(g["i"] >= 0) & (g["n"] >= 5) & np.isfinite(g["m"])].drop_duplicates(["d", "i"]).sort_values(["d", "m"])
+        out, sizes = np.full(len(r), np.nan), g.groupby("d").size()
+        edge = np.r_[0, np.cumsum(sizes.to_numpy())]
+        where = pd.Series(np.arange(len(sizes)), sizes.index)
+        at_, v = np.searchsorted(D.code, sizes.index.to_numpy()), g["m"].to_numpy()
+        for a, d in zip(at_, sizes.index):
+            b, k0 = np.searchsorted(D.code, d, side="right"), where[d]
+            out[a:b] = np.searchsorted(v[edge[k0]:edge[k0 + 1]], m[a:b]) / (edge[k0 + 1] - edge[k0])
+        return np.where(np.isfinite(m), out, np.nan)
     lead = group(r21) - group(was)
     say("industries", r5(np.isfinite(lead).mean()))
     # sales: growth over the year before, less the same of the quarter before; known from the day after filing
-    f = pd.read_parquet(test / "fundamentals/quarters.parquet", columns=["ticker", "quarter", "filed", "revenue"]).dropna().sort_values(["ticker", "quarter"])
+    f = pd.read_parquet(test / "fundamentals/quarters.parquet", columns=["ticker", "quarter", "filed", "revenue"]).dropna(subset=["ticker", "quarter", "revenue"]).sort_values(["ticker", "quarter"])
     f = f[f["ticker"].isin(names)].drop_duplicates(["ticker", "quarter"])
     g = f.groupby("ticker")
     at_q = pd.to_datetime(f["quarter"])
     year_ago = ((at_q - at_q.groupby(f["ticker"]).shift(4)).dt.days.between(330, 400)) & (g["revenue"].shift(4) > 0)
+
+    def told(x):                                                                       # the day the company reported, where known
+        e = pd.read_parquet(test / "earnings.parquet", columns=["ticker", "report_date", "period_end"]).dropna()
+        e, month = e[believable_reports(e)], lambda s: s.astype(str).str[:7]
+        day = e.assign(m=month(e["period_end"])).drop_duplicates(["ticker", "m"], keep="last").set_index(["ticker", "m"])["report_date"].astype(str).str[:10]
+        return pd.Series(day.reindex(pd.MultiIndex.from_arrays([x["ticker"], month(x["quarter"])])).to_numpy(), index=x.index)
     f["grow"] = np.where(year_ago, f["revenue"] / g["revenue"].shift(4) - 1, np.nan)
     f["faster"] = (f["grow"] - f.groupby("ticker")["grow"].shift(1)).where((at_q - at_q.groupby(f["ticker"]).shift(1)).dt.days.between(70, 120)).clip(-3, 3)
-    f["when"] = pd.to_datetime(f["filed"].astype(str).str[:10]) + pd.Timedelta(days=1)
+    f["when"] = pd.to_datetime(public_day(f["quarter"], f["filed"], told(f))) + pd.Timedelta(days=1)       # many filing dates are the last day of the quarter: not believable
     day = pd.to_datetime(q["date"])
     left_ = pd.DataFrame({"when": day, "ticker": names[j], "i": np.arange(len(q))}).sort_values("when", kind="stable")
     m = pd.merge_asof(left_, f[["ticker", "when", "faster"]].sort_values("when", kind="stable"), on="when", by="ticker", tolerance=pd.Timedelta(days=130))
@@ -231,7 +254,7 @@ def early(data, out):
     news = np.where((t >= start) & (usual[t, j] > 0), five[t, j] / (usual[t, j] * 5 / 63 + 1), np.nan)
     tone = np.where((t >= start) & (five[t, j] > 0), tone5[t, j] / np.maximum(five[t, j], 1), np.nan)
     say("news", r5(np.isfinite(news[t >= start]).mean()))
-    vol, mom, rs = q["vol_21"].to_numpy(float), q["momentum"].to_numpy(float), q["s_63"].to_numpy(float)
+    vol, mom, rs = q["vol_21"].to_numpy(float), q["r_126"].to_numpy(float), at(c, t, j) / at(c, t, j, 63) - 1
     res = {"tests": {}, "lists": {}}
     for k, size, sign, p in (("industry", np.abs(lead), lead, None), ("sales", np.abs(fast), fast, None), ("news", news, tone, NEWS)):
         res["tests"][k] = {"large": inside(left(D, large.astype(float), size, [vol, np.abs(mom), np.abs(rs)], some), p), "side": inside(left(D, first_up.astype(float), sign, [mom, rs, vol], some & large, 20), p), "known": r5(np.isfinite(size[some]).mean())}

@@ -289,7 +289,12 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     day, D = evening(data_dir, str(root), as_of)
     day = day[day.index.isin(D.pos)]
     quant = kept(root / "quant", as_of).reindex(day.index)
-    stamp, late = now.isoformat(timespec="seconds"), not in_time(as_of, now, PL.sessions_after(as_of, 1))
+
+    def clock():
+        """(time, too late?) at this moment. This run takes minutes: what was in time at its start may not be when it writes. Three minutes before the open nothing new is written any more."""
+        at = now + dt.timedelta(seconds=time.time() - t0)
+        return at.isoformat(timespec="seconds"), not in_time(as_of, at + dt.timedelta(minutes=3), PL.sessions_after(as_of, 1))
+    stamp, _ = clock()
     paths = {k: home / f"{k}.parquet" for k in ("leads", "picks", "ends", "moves")}
     had = {k: pd.read_parquet(p) if p.exists() else None for k, p in paths.items()}
     up = Path(data_dir, "earnings_upcoming.parquet")
@@ -360,6 +365,7 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     # written once, before the next open; a second run shows the same evening
     lines, f = home / "evenings.jsonl", home / f"engines/{as_of}.parquet"
     book, picked = had["leads"], had["picks"]
+    stamp, late = clock()
     if not late:
         if not f.exists():
             save(z[[*[f"{k}_{a}" for k in E.NAMES for a in E.OUT], "average", "count", *[f"learned_{h}" for h in F.HOLDS], *[f"large_{h}" for h in F.HOLDS], *[f"{c}_{u}_state" for c in CATS for u in ("up", "dn")]]].rename_axis("ticker").reset_index(), f)
@@ -378,11 +384,11 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     raw = (D.raw / D.c).where(D.o.notna()).ffill().bfill().to_numpy(float)
     code_ = J.sha("".join((ROOT / "src/barstore" / k).read_text() for k in CODE).encode())
     none_ = {"seen": pd.DataFrame(), "now": pd.DataFrame(), "events": None, "stand": pd.DataFrame(), "fresh": pd.DataFrame(columns=PT.EVENT), "tonight": q.iloc[:0].assign(id="", first="")}
-    pt = sound("The paper trades", lambda: PT.night(desk, W_, q[q["kind"].ne("watch")], as_of, stamp, late, raw, code_), none_)
+    pt = sound("The paper trades", lambda: PT.night(desk, W_, q[q["kind"].ne("watch")], as_of, *clock(), raw, code_), none_)
     written = pt["seen"][~pt["seen"]["reconstructed"].astype(bool)] if len(pt["seen"]) else pd.DataFrame(columns=LG.FACTS)
     if pt is not none_:                                                                    # without the journal nobody knows what is new
-        sound("The simulated accounts", lambda: LG.night(desk / "accounts", W_, written, as_of, stamp, late, raw, code_), None)
-    followed = sound("The frozen momentum accounts", lambda: shadows(data_dir, root, desk / "shadow", D, W_, lambda d: kept(root / "quant", d), z, sec, as_of, stamp, late), {})
+        sound("The simulated accounts", lambda: LG.night(desk / "accounts", W_, written, as_of, *clock(), raw, code_), None)
+    followed = sound("The frozen momentum accounts", lambda: shadows(data_dir, root, desk / "shadow", D, W_, lambda d: kept(root / "quant", d), z, sec, as_of, *clock()), {})
     place_ = lambda c: z[c].rank(pct=True)
     facts_of = pd.DataFrame({"sector": z.index.map(sec["sector"]), "industry": z.index.map(sec["industry"]), "dollars": z["dollars"].to_numpy(float), "vol_21": z["vol_21"].to_numpy(float), "report": report}, z.index)
     stress = root / "stress.parquet"

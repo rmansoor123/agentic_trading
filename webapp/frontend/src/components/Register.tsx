@@ -9,7 +9,8 @@ import { Badge, Card, Empty, ErrorBanner, Spinner } from './ui'
 const day = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 const TONE: Record<Hist, 'green' | 'red' | 'amber' | 'gray'> = { promising: 'green', inconclusive: 'amber', researched: 'amber', untested: 'gray', descriptive: 'gray', rejected: 'red' }
 export const MODULE: Record<string, string> = { plan: 'Morning plan', system: 'Trading system', practice: 'Practice trades', morning: 'Morning brief', strategies: 'Baseline rules', intel: 'Ranked setups', board: 'Board', predicted: 'Predicted', ideas: 'Ideas by style' }
-const sideBadge = (s: string) => <Badge tone={s === 'buy' ? 'green' : 'red'}>{s === 'buy' ? 'Buy' : 'Short'}</Badge>
+const SIDE: Record<string, string> = { buy: 'Buy', short: 'Short', pair: 'Pair' }
+const sideBadge = (s: string) => <Badge tone={s === 'buy' ? 'green' : s === 'pair' ? 'gray' : 'red'}>{SIDE[s] ?? s}</Badge>
 const price = (v: number | null | undefined) => (v == null ? '—' : usd(v, 2))
 
 /** What our tests say about the exact plan of a strategy, in the same words on every page. */
@@ -51,7 +52,7 @@ function Row({ r }: { r: Slim }) {
   const v = r.value
   return (
     <tr className="border-t border-gray-100 align-top">
-      <td className={tx}><Link to={`/research?ticker=${r.ticker}`} className="font-semibold text-indigo-700 hover:underline">{r.ticker}</Link><div className="max-w-[14rem] truncate text-gray-600">{r.name.split(' - ')[0]}</div></td>
+      <td className={tx}><Link to={`/research?ticker=${r.ticker}`} className="font-semibold text-indigo-700 hover:underline">{r.ticker}</Link><div className="max-w-[14rem] truncate text-gray-600">{(r.name ?? r.ticker).split(' - ')[0]}</div></td>
       <td className={tx}>{r.strategy_name}<div className="text-gray-600">{MODULE[r.module] ?? r.module}, {r.h} sessions</div></td>
       <td className={tx}><Stamp k={r.strategy} /><div className="mt-0.5 text-gray-600">{r.state}</div></td>
       <td className={td}>{price(r.trigger ?? r.entry)}<div className="text-gray-600">{r.trigger != null ? 'when it trades there' : r.entry != null ? 'last close' : ''}</div></td>
@@ -95,11 +96,11 @@ function Stock({ r }: { r: StockRow }) {
   const [open, setOpen] = useState(false)
   return (
     <li className="py-3">
-      <div className="flex flex-wrap items-center gap-2"><Link to={`/research?ticker=${r.ticker}`} className="font-semibold text-indigo-700 hover:underline">{r.ticker}</Link><span>{r.name.split(' - ')[0]}</span>{r.sides.map((s) => <span key={s}>{sideBadge(s)}</span>)}<span className="text-gray-600">{r.industry}</span>
+      <div className="flex flex-wrap items-center gap-2"><Link to={`/research?ticker=${r.ticker}`} className="font-semibold text-indigo-700 hover:underline">{r.ticker}</Link><span>{(r.name ?? r.ticker).split(' - ')[0]}</span>{r.sides.map((s) => <span key={s}>{sideBadge(s)}</span>)}<span className="text-gray-600">{r.industry}</span>
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="ml-auto font-medium text-indigo-700 hover:underline">{open ? 'Less' : 'Details'}</button></div>
       <p className="mt-1">{r.words}</p>
       {open && <div className="mt-2 space-y-3">
-        <div className="overflow-x-auto"><table className="w-full"><Head cols={[['From', true], ['Side', true], ['Held', true], ['Evidence', true], ['State', true], ['Entry'], ['Stop'], ['Target']]} /><tbody>{r.views.map((v) => <tr key={v.id} className="border-t border-gray-100"><td className={tx}>{MODULE[v.module] ?? v.module}: {v.name}</td><td className={tx}>{v.side === 'buy' ? 'Buy' : 'Short'}</td><td className={tx}>{v.h}</td><td className={tx}><Badge tone={TONE[v.history]}>{v.history}</Badge></td><td className={tx}>{v.state}</td><td className={td}>{price(v.trigger ?? v.entry)}</td><td className={td}>{price(v.stop)}</td><td className={td}>{price(v.target)}</td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full"><Head cols={[['From', true], ['Side', true], ['Held', true], ['Evidence', true], ['State', true], ['Entry'], ['Stop'], ['Target']]} /><tbody>{r.views.map((v) => <tr key={v.id} className="border-t border-gray-100"><td className={tx}>{MODULE[v.module] ?? v.module}: {v.name}</td><td className={tx}>{SIDE[v.side] ?? v.side}</td><td className={tx}>{v.h}</td><td className={tx}><Badge tone={TONE[v.history]}>{v.history}</Badge></td><td className={tx}>{v.state}</td><td className={td}>{price(v.trigger ?? v.entry)}</td><td className={td}>{price(v.stop)}</td><td className={td}>{price(v.target)}</td></tr>)}</tbody></table></div>
         <ul className="list-disc pl-5">{r.says.map((x) => <li key={x.family + x.says}>{x.family}: {x.says}</li>)}{Object.values(r.elsewhere).map((x) => <li key={x}>{x}</li>)}</ul>
         {r.borrow && <BorrowNote b={r.borrow} />}
         {r.passed_count > 0 && <p className="text-gray-600">Passed over {r.passed_count} times: {r.passed_over.map((x) => `${x.source} (${x.side}): ${x.why}`).join('; ')}</p>}
@@ -139,7 +140,7 @@ export function LookingBack() {
       </div>
       <Box title="Large moves we missed or caught" text={SPAN.filter((h) => d.big[h]).map((h) => `Over ${h} sessions a move counts from ${pct(d.big[h].least, 0)} and ${d.big[h].swings} times the stock's own swings.`).join(' ')}>
         <div className="grid gap-x-8 gap-y-3 lg:grid-cols-2">{SPAN.map((h) => <table key={h} className="w-full"><Head cols={[[`${h} sessions`, true], ['Up'], ['Down']]} /><tbody>{[...new Set(d.missed_counts.filter((x) => x.h === h).map((x) => x.where))].map((w) => <tr key={w} className="border-t border-gray-100"><td className={tx}>{w}</td>{['buy', 'short'].map((s) => <td key={s} className={td}>{d.missed_counts.find((x) => x.h === h && x.side === s && x.where === w)?.count ?? 0}</td>)}</tr>)}</tbody></table>)}</div>
-        <details className="mt-3"><summary className="cursor-pointer font-medium text-gray-900">The {d.missed.length} largest</summary><div className="mt-2 overflow-x-auto"><table className="w-full"><Head cols={[['Stock', true], ['Since', true], ['Move'], ['What we had', true]]} /><tbody>{d.missed.map((r) => <tr key={r.ticker + r.h + r.side} className="border-t border-gray-100"><td className={tx}>{r.ticker} <span className="text-gray-600">{r.name.split(' - ')[0]}</span></td><td className={tx}>{day(r.since)}</td><td className={td}>{signedPct(r.move, 0)}</td><td className={tx}>{r.where}{r.why && `: ${r.why}`}</td></tr>)}</tbody></table></div></details>
+        <details className="mt-3"><summary className="cursor-pointer font-medium text-gray-900">The {d.missed.length} largest</summary><div className="mt-2 overflow-x-auto"><table className="w-full"><Head cols={[['Stock', true], ['Since', true], ['Move'], ['What we had', true]]} /><tbody>{d.missed.map((r) => <tr key={r.ticker + r.h + r.side} className="border-t border-gray-100"><td className={tx}>{r.ticker} <span className="text-gray-600">{(r.name ?? r.ticker).split(' - ')[0]}</span></td><td className={tx}>{day(r.since)}</td><td className={td}>{signedPct(r.move, 0)}</td><td className={tx}>{r.where}{r.why && `: ${r.why}`}</td></tr>)}</tbody></table></div></details>
       </Box>
     </div>
   )

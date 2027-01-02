@@ -127,6 +127,7 @@ def changed(data) -> list[dict]:
 
 
 def faults(data) -> list[str]:
+    from barstore.opportunity.journal import opens_at
     h = home(data)
     out = commit.faults(h, TABLES)
     rec, ev = commit.read(h, "records"), commit.read(h, "events")
@@ -135,7 +136,7 @@ def faults(data) -> list[str]:
     if rec.duplicated(["id", "as_of"]).any():
         out.append("an opportunity is written twice on one evening")
     for r in rec.itertuples():
-        if r.recorded_at[:10] > PL.sessions_after(r.as_of, 1):
+        if r.recorded_at >= opens_at(r.as_of):
             out.append(f"{r.id} was written after the open it is for")
     at = now(ev)
     if lost := set(rec["id"]) - set(at):

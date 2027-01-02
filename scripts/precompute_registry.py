@@ -38,14 +38,15 @@ def build(data, day: str, stamp: str) -> dict:
             t["problem"] = f"{n} leads name a strategy the register does not know"
     leads = [x for x in leads if x["strategy"] not in unknown]
     k = SO.context(data, day, {t for x in leads for t in (x.get("legs") or [x["ticker"]])})
+    mine = lambda x: E.unripe(ev["strategies"][x["strategy"]]) if x.get("exact") is False else ev["strategies"][x["strategy"]]      # a stock that does not meet the tested conditions tonight
     who = {(s, x.get("h")): PE.who(ev["strategies"][s], TO.family(s, ev["strategies"][s]["name"]), x.get("h") if x.get("h") is not None else ev["strategies"][s]["horizon"] if isinstance(ev["strategies"][s]["horizon"], int) else None) for x in leads for s in [x["strategy"]]}
-    rec = [SO.record(x, day, stamp, ev["strategies"], k, who[(x["strategy"], x.get("h"))]) for x in leads]
+    rec = [SO.record(x, day, stamp, {x["strategy"]: mine(x)}, k, who[(x["strategy"], x.get("h"))]) for x in leads]
     crowd = collections.Counter((r["market"]["sector"], r["classification"]["side"]) for r in rec)
     doubt = doubtful(data)
-    for r in rec:
+    for x, r in zip(leads, rec):
         s, c = r["market"]["sector"], r["classification"]["side"]
         r["risk"]["concentration"] = s and {"sector": s, "others_same_side": crowd[(s, c)] - 1, "limit": SH.LIM.sector}
-        r["ranking"]["qualities"] = Q.look(r, ev["strategies"][r["identity"]["strategy"]], r["identity"]["ticker"] in doubt)
+        r["ranking"]["qualities"] = Q.look(r, mine(x), r["identity"]["ticker"] in doubt)
         r["ranking"]["version"] = Q.VERSION
     return {"evidence": ev, "records": rec, "every": [bool(x.get("every")) for x in leads], "taken": taken, "unknown": unknown, "context": k}
 
@@ -81,7 +82,12 @@ def main(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     rec, events, twice = ST.join(b["records"], b["every"], past, day, {x["strategy"] for x in past.values() if x["strategy"].startswith(good)}, last)
     if wrong := [(r["identity"]["id"], f) for r in rec for f in C.faults(r)]:
         raise ValueError(f"{len(wrong)} records are not whole, for example {wrong[:3]}")
+    at = now + dt.timedelta(seconds=time.time() - t0)                                                                # the work took time: the clock is read again at the writing
+    ok = ok and in_time(day, at + dt.timedelta(minutes=1), target)
     if day not in written and ok:
+        stamp = at.isoformat(timespec="seconds")
+        for r in rec:
+            r["time"]["recorded_at"] = stamp
         ST.write(data, day, ST.tables(rec, events, b["evidence"]), {"recorded_at": stamp, "for": target, "version": C.VERSION, "count": len(rec), "modules": {m: t["leads"] for m, t in b["taken"].items()}}, stamp)
         written.append(day)
     elif day in written:                                                                                             # what was written before the open is what the page shows

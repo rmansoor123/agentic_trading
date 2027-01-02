@@ -252,7 +252,7 @@ def pictures(folder: Path, url: str | None) -> list[str]:
     (folder / "screenshots").mkdir()
     out = []
     for r in dict.fromkeys(p.route for p in PG.PAGES):
-        if r == "ideas" or r == "live":                                                                # the user's own list and watchlist
+        if r in ("ideas", "live", "morning", "jobs"):                                                  # the user's own list, watchlist and the login of the data account: a picture cannot be cleaned
             continue
         f = folder / "screenshots" / f"{r or 'today'}.png"
         try:

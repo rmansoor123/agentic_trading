@@ -112,8 +112,9 @@ def short_interest_metrics(df: pd.DataFrame, si: pd.DataFrame, shares: float | N
                       on="key", direction="backward").set_index("row").reindex(out.index)
     si_now = j["short_interest"].astype("float64")
     prev = j["prev_short_interest"].astype("float64")
+    per = (out["raw_close"] / out["split_close"]).astype("float64") if {"raw_close", "split_close"} <= set(out) else 1.0       # shares is today's count
     with np.errstate(invalid="ignore", divide="ignore"):
-        out["si_pct_shares"] = si_now / shares if shares and shares > 0 else np.nan
+        out["si_pct_shares"] = si_now * per / shares if shares and shares > 0 else np.nan
         avg = out["avg_volume_20"] if "avg_volume_20" in out else \
             out["volume"].astype("float64").rolling(20, min_periods=20).mean()
         out["days_to_cover"] = (si_now / avg).where(avg > 0)

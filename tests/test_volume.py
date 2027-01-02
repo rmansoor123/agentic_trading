@@ -41,3 +41,15 @@ def test_a_split_is_no_rush_of_buyers():
     out = F.price_metrics(b)
     assert out["acc_dist_20"].dropna().eq(0).all()                                                  # the same trading every day
     assert np.allclose(out["avg_volume_20"].iloc[[90, 119]], [100, 1000])
+
+
+def test_the_panel_compares_days_in_one_kind_of_share():
+    from barstore import calibration as CA
+    n = 300
+    late, c = np.arange(n) >= 250, 100 + np.sin(np.arange(n))
+    b = pd.DataFrame({"ticker": "A", "date": [str(d.date()) for d in pd.bdate_range("2025-01-01", periods=n)], "open": c, "high": c + 1, "low": c - 1, "close": c, "volume": np.where(late, 1000.0, 100.0), "raw_close": c * np.where(late, 1, 10), "split_close": c})
+    spy = b[["date", "close"]].assign(ticker="SPY")
+    same = b.assign(volume=1000.0, raw_close=c)
+    x, y = (CA.add_professional(CA.build_panel(k), spy) for k in (b, same))
+    for k in ("volume_dryup", "money_flow_index", "chaikin_money_flow", "up_down_volume_ratio", "amihud"):
+        assert np.allclose(x[k], y[k], equal_nan=True), k
