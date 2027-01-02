@@ -80,3 +80,16 @@ Known before: the momentum account earned more on days with the S&P 500 below it
 ## Part E. Board
 
 Rank within comparable candidates: same side, same strategy and holding time. First by class of evidence, then by readiness, then by engine average; conditions move a rank only if their hypothesis is usable. Otherwise they are shown, with what they made in the past, and do not sort. Each lead says why it stands where it does. Nothing fills a list.
+
+## Addendum, still before any Phase 8 result
+
+What the parts above left open:
+- **Accounts on paper**: "buy" takes only buys whose past cases made money in both periods (class paper or validated); "buy all" takes every buy candidate, to see whether the classes help; "short" takes every short candidate, as a research track of its own. $200,000 each, 2% a position, strongest first.
+- **Range of a forward record**: the 95% range used for the past needs 24 months of cases. A forward record uses stretches of one holding time drawn again, widened as Student's t asks for with so few.
+- **Group of a stock**: its industry when five or more members are known, otherwise its sector. *Good*: recovery, emerging leadership, accelerating, established. *Weak*: lagging, emerging weakness, deteriorating.
+- **Quiet**: the width of the last 20 sessions against its half-year middle (`tight`), by place of the day. Top fifth or third for quiet means the lowest fifth or third of this width.
+- **One unit** in transitions: the usual daily swing times the root of 21 sessions. Waves: times the root of the holding time.
+- **Against the rest** (3 to 10): average result of an opportunity with the condition minus without it, months drawn again together in blocks longer than the holding time.
+- **Matched stocks** (1): at least five others of the same day, sector and thirds of swings and beta.
+- **Form of a stock**, the first that fits: breakout (short or micro wave igniting), pullback (top fifth over 126 sessions, above its 50-day average, lowest fifth over 5), reversal (lowest fifth over 63, top 40% over 21), consolidation (top third for quiet, within one daily swing times the root of 5 of its 20-day average), trending (on the same side of its 50-day average as that average moves, upper or lower 40% over 63), none clear.
+- **16**: states chosen each year need 200 or more finished cases that made money on average; with fewer, everything is traded. Strategies: the seven buying ones with holding times up to 63.

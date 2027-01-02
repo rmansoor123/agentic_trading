@@ -1,0 +1,1 @@
+"""The state of the market, of sectors and industries and of a stock, and how they turn. Every number was fixed before any result: docs/research/2027-01-01-phase-7-1-and-8-rules.md, part B. One code for the past and for tonight."""
