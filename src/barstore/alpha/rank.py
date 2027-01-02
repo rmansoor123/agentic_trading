@@ -45,11 +45,11 @@ def differs(x: dict, y: dict, better: bool) -> str:
 
 
 def shown(q: pd.DataFrame, n: int) -> pd.Series:
-    """What the page shows: the first n of each category and side, and the first n that are ready. Observations only on the watchlist."""
+    """What the page shows, by the rank it names (rank()): of each side, category and holding time the first n, and the first n that are ready. So nothing is shown while a better ranked one of its kind is not. A stock stands once in each such list and can
+    stand in several lists; those are different opportunities. Observations only on the watchlist."""
     on = pd.Series(False, q.index)
-    k = q.assign(_c=q["class"].map(CLASS)).sort_values(["_c", "order"], ascending=[True, False], kind="stable")
-    for (kind, _), g in k.groupby(["kind", "side"], sort=False):
-        g = g if kind == "watch" else g[g["class"].ne(B.OBSERVE)]
-        on[g.drop_duplicates("ticker").head(n).index] = True
-        on[g[g["ready"].eq("ready")].drop_duplicates("ticker").head(n).index] = True
+    for (_, kind, _), g in q.sort_values([*GROUP, "rank"], kind="stable").groupby(GROUP, sort=False):
+        g = (g if kind == "watch" else g[g["class"].ne(B.OBSERVE)]).drop_duplicates("ticker")
+        on[g.head(n).index] = True
+        on[g[g["ready"].eq("ready")].head(n).index] = True
     return on

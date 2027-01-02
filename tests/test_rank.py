@@ -1,4 +1,5 @@
 """The order of the board: compared only with its own kind, no mixed score, every place explained."""
+import numpy as np
 import pandas as pd
 
 from barstore.alpha import rank as K
@@ -29,9 +30,10 @@ def test_a_condition_counts_only_when_usable():
 def test_ready_ones_are_always_on_the_page_and_nothing_fills_it():
     far = [(f"F{i}", "paper", "too extended", .5 - i / 100) for i in range(8)]
     x = q(*far, ("R", "research", "ready", .0), ("O", "observation", "ready", .5))
+    x = K.rank(x)
     on = x[K.shown(x, 6)]["ticker"].tolist()
     assert on == [f"F{i}" for i in range(6)] + ["R"]
-    assert not K.shown(q(("O", "observation", "ready", .5)), 6).any()
+    assert not K.shown(K.rank(q(("O", "observation", "ready", .5))), 6).any()
 
 
 def test_views():
@@ -41,4 +43,20 @@ def test_views():
 
 def test_an_empty_evening():
     x = q(("A", "paper", "ready", .4)).iloc[:0]
-    assert K.rank(x).empty and not len(K.shown(x, 6))
+    assert K.rank(x).empty and not len(K.shown(K.rank(x), 6))
+
+
+def test_nothing_is_shown_while_a_better_rank_is_not():
+    """The audit's case: the engine order alone chose the page, so rank 2 was shown and rank 1 was not. And one holding time pushed out another."""
+    x = K.rank(q(("A", "paper", "ready", .1), ("B", "paper", "forming", .5)))
+    assert x.set_index("ticker")["rank"].to_dict() == {"A": 1, "B": 2}
+    assert x[K.shown(x, 1)]["ticker"].tolist() == ["A"]
+    r = np.random.default_rng(0)
+    rows = [(f"T{r.integers(40)}", str(r.choice(["paper", "research", "observation"])), str(r.choice(list(K.READY))), float(r.random()), str(r.choice(["buy", "short"])), str(r.choice(["leader", "emerging"])), int(r.choice([10, 21])), int(r.integers(-1, 2))) for _ in range(400)]
+    x = K.rank(q(*rows)).drop_duplicates(["ticker", *K.GROUP])
+    on = K.shown(x, 6)
+    for _, g in x[x["class"].ne("observation")].groupby(K.GROUP):
+        top = g.sort_values("rank").head(6)
+        assert on[top.index].all()
+        extra = g[on[g.index] & ~g.index.isin(top.index)]
+        assert extra["ready"].eq("ready").all()

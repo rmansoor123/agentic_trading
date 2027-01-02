@@ -14,6 +14,7 @@ from barstore.trade import follow as F, portfolio as PF, rules as R
 EVENINGS, TRADES, CASES, PERIODS, FALL, KNOWN = 60, 100, 30, 6, -.25, .95
 STUDENT = ((1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 60, 1e9), (12.71, 4.30, 3.18, 2.78, 2.57, 2.36, 2.23, 2.13, 2.09, 2.04, 2.00, 1.96))    # degrees of freedom -> 97.5% point
 PAST = "Its past gain is more than luck in both periods"
+AUTOMATIC = False                                       # no strategy is called validated by the program; the checks are shown, a person decides (Phase 8.1)
 VERSION = {"engine": R.ENGINE, "costs": hashlib.sha256(Path(X.__file__).read_bytes()).hexdigest()[:8], "checks": 1}
 
 

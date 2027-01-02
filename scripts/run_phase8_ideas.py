@@ -8,7 +8,7 @@ import pandas as pd
 
 from barstore.lab import evidence as V, execution as X
 from barstore.quant import model as L, study as Y
-from barstore.regime import groups as G, market as M, stock as S
+from barstore.regime import groups as G, market as M, outcome as OC, stock as S
 from barstore.regime.suit import CONDITION
 from barstore.trade import follow as F, portfolio as P, rules as R, study as Z
 from barstore.trade.world import World
@@ -241,7 +241,7 @@ def suit(root, seven, out, say):
 
 
 def touch(W, t, j, h, sd):
-    """From the next open on: first session (1..h) on which the price was one unit up, three quarters down, one unit down; best and worst in units; whether the whole time has passed with an entry."""
+    """As phase 8 judged it, kept to measure what its fault changed: a stock without a price after the entry became a wave that failed. Since phase 8.1 waves() uses regime/outcome.py. From the next open on: first session (1..h) on which the price was one unit up, three quarters down, one unit down; best and worst in units; whether the whole time has passed with an entry."""
     O, H, Lo = (np.asarray(W[k]) for k in ("open", "high", "low"))
     T, n = W.T, len(t)
     e = np.where(t + 1 < T, O[np.minimum(t + 1, T - 1), j], np.nan).astype("float32")
@@ -272,10 +272,12 @@ def waves(root, seven, out, say, h):
     st = np.asarray(W[f"{B.WAVE[h]}_up"])
     form, lit = st[t, j] == 1, st == 2
     start = form & (st[t - 1, j] != 1)
-    up, dn, far, best, worst, ok = touch(W, t, j, h, sd)
-    good = np.where(ok, (up > 0) & ((dn == 0) | (up < dn)), np.nan)                       # target before invalidation
-    moved = np.where(ok, (up > 0) | (far > 0), np.nan)
-    way = np.where(ok & (moved == 1) & (up != far), (up > 0) & ((far == 0) | (up < far)), np.nan)
+    y_ = OC.follow(W, t, j, h, sd)
+    up, dn, far, best, worst, ok = (y_[k] for k in ("up", "dn", "far", "best", "worst", "whole"))
+    good = OC.right(y_["how"])                                                           # target before invalidation
+    some = ((up > 0) | (far > 0)) & (y_["how"] != OC.NOT_OVER)
+    moved = np.where(some, 1.0, np.where(ok, 0.0, np.nan))
+    way = np.where(some & (up != far), (up > 0) & ((far == 0) | (up < far)), np.nan)
     k_ = np.vstack([np.zeros((1, W.N), "i4"), np.cumsum(lit, 0, dtype="i4")])
     end = np.minimum(t + h + 1, W.T)
     fire = np.where(ok, k_[end, j] - k_[t + 1, j] > 0, np.nan)
@@ -291,7 +293,7 @@ def waves(root, seven, out, say, h):
     names = ["month", "quarter", "half", "quiet", "buying", "ahead of the market", "ahead of its industry", "volume", "last day", "50-day average", "200-day average", "group 21", "group 63", "faster", "group good", "group weak", "market bullish", "market bearish", "market and group with it", "speed from a low start", "failed break taken back", "catalyst", "fresh report", "chance of a large move", "usual swing"]
     i = np.flatnonzero(start)
     yr = np.array([int(d[:4]) for d in day[i]])
-    targets = {"moves a unit either way": (moved, True), "up when it moves": (way, True), "ignites": (fire, True), "furthest up, units": (np.where(ok, best, np.nan), False), "sessions to the target": (np.where(ok & (up > 0), up / h, np.nan), False), "furthest against, units": (np.where(ok, worst, np.nan), False), "target before invalidation": (good, True)}
+    targets = {"moves a unit either way": (moved, True), "up when it moves": (way, True), "ignites": (fire, True), "furthest up, units": (np.where(ok, best, np.nan), False), "sessions to the target": (np.where((up > 0) & (y_["how"] != OC.NOT_OVER), up / h, np.nan), False), "furthest against, units": (np.where(ok, worst, np.nan), False), "target before invalidation": (good, True)}
     res, said = {"h": h, "wave": B.WAVE[h], "questions": {}, "n": {}}, {}
     Di = Y.Days(day[i])
     for n, (y, chance) in targets.items():
@@ -348,7 +350,11 @@ def waves(root, seven, out, say, h):
     fresh = (st[t, j] == 2) & (st[t - 1, j] != 2)
     u = sd * h ** .5
     res["left"] = {n: {p: {"n": int((m & w & ok).sum()), "gone": mean(((np.asarray(W["last"])[t, j] / low21[t, j] - 1) / u), m & w & ok), "left": mean(best, m & w & ok), "against": mean(worst, m & w & ok), "right": mean(good, m & w)} for p, w in periods(day).items()} for n, m in (("formation", start), ("ignition", fresh))}
-    say("missed", res["missed"], res["left"], res["controls"])
+    was = touch(W, t, j, h, sd)
+    was = np.where(was[5], (was[0] > 0) & ((was[1] == 0) | (was[0] < was[1])), np.nan)
+    res["outcomes"] = {p: {"formations": int((start & w).sum()), **{OC.WORDS[c]: int((start & w & (y_["how"] == c)).sum()) for c in OC.WORDS}, "before": {"right": int((was[start & w] == 1).sum()), "wrong": int((was[start & w] == 0).sum()), "no label": int(np.isnan(was[start & w]).sum())},
+                           "wrong before, no label now": int((start & w & (was == 0) & np.isnan(good)).sum()), "no label before, one now": int((start & w & np.isnan(was) & np.isfinite(good)).sum()), "another label": int((start & w & np.isfinite(was) & np.isfinite(good) & (was != good)).sum())} for p, w in periods(day).items()}
+    say("missed", res["missed"], res["left"], res["controls"], res["outcomes"])
     dump(out, f"waves_{h}", res)
 
 

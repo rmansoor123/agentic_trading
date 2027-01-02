@@ -93,7 +93,7 @@ def classify(fits: bool, near: bool, hard: bool, strategy: str, past: dict | Non
     if not near or hard or not past or past.get("strategy") != strategy or not paid(past):
         return RESEARCH
     f = forward if forward and forward.get("strategy") == strategy else {}
-    return VALID if past.get("proven") and f.get("passed") is True else PAPER
+    return VALID if past.get("proven") and f.get("passed") is True and f.get("allowed") is True else PAPER
 
 
 def state(stage: np.ndarray, far: np.ndarray, faster: np.ndarray) -> np.ndarray:

@@ -21,6 +21,7 @@ from barstore.lab import engine as E, execution as X
 NAMES, KEEP, SESSIONS, CALL = 100, 0.30, 252, 0.30
 WILD, REAL, BURST = (0.5, 2.0), 10.0, 3.0                             # a day's move that needs confirming; the largest rise believed; the trading that confirms it
 RELIEF = 1.25                                                         # held positions this far over a limit at a close are cut back to it from the next open on, as far as they can be sold
+STEP, AGAINST = 0.10, 2.0                                             # the size of the book moves only when it is this far off; a matched short is covered once it is this many units (its swing over the holding time) against us
 GROSS, SHARE_OF_DAY, DRIFT = 2.0, 0.01, 2.0                           # most gross value in equities; largest order as a share of a day's dollars; a kept name is cut back once it is twice its size
 
 
@@ -51,6 +52,9 @@ class Version:
     exact: bool = False                                               # staggered: the book holds `names` in all. Without it a part buys names // parts and at least `least`: with one name a day a book of 63 parts holds 63, whatever `names` says
     swings: bool = False                                              # (exact only) a position is sized by one over the usual daily swing, next to what the book holds, instead of evenly
     spread: bool = False                                              # (exact only) each new name comes from the sector furthest below its share of the scored names
+    part: float = 0.0                                                 # (exact only) this share of the beta of every buy is taken out: by its matched short (Market.pair) where there is one, otherwise by the S&P fund. The buys are never more than the equity
+    beta: float | None = None                                         # the whole book is cut back while the average beta of what it holds times its size is above this
+    recall: int = 0                                                   # matched shorts are called back after this many sessions (0: never)
     distinct: bool = False                                            # a part takes only names that no other part holds; otherwise a score that hardly changes buys the same few stocks day after day
 
 
@@ -74,6 +78,8 @@ class Market:
     sector: np.ndarray
     beta: np.ndarray
     down: np.ndarray | None = None                                    # its own order for shorts, NaN for a stock that may not be shorted; then `score` is for buys alone, and a place nobody qualifies for stays cash
+    dial: np.ndarray | None = None                                    # the size of the whole book wanted at each close, 0 to 1; followed in steps of STEP
+    pair: np.ndarray | None = None                                    # dates x stocks x choices: the stocks to sell short with a buy decided at that close, best first, -1 for none
     group: np.ndarray | None = None                                   # the sector the limits count, where `sector` does not hold it
 
 
@@ -173,15 +179,18 @@ def smoothed(score: np.ndarray, half: int) -> np.ndarray:
 def _checked(v: Version) -> None:
     if (v.swings or v.spread) and not v.exact or v.exact and (v.parts < 2 or v.both):
         raise ValueError("swings and spread need exact; exact is for a staggered account that only buys")
+    if v.part and not (v.exact and v.limits is not None and v.limits.net >= 1):
+        raise ValueError("a part hedge belongs to an exact account that buys, with limits that leave room for more bought than sold")
 
 
 def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, delay: int = 0, first: int = 0, last: int | None = None, log: list | None = None, hard: bool = False, lost_worth: float = 1.0,
-        thin: float | None = None) -> pd.DataFrame:
+        thin: float | None = None, state: dict | None = None) -> pd.DataFrame:
     """One row a session: equity, cash, long, short, hedge, held, traded, orders, waiting (orders not or not fully filled), fees, borrowed (cost), largest (name, share of equity), sector (largest gross share), at the close;
     filled_gross (gross value over equity right after new positions were opened, at the fill prices; none on a day without: a gap alone can carry old ones over the limit, but then nothing is added), call (margin call), stuck (share of equity in stocks without a price for GONE sessions).
     net: bought minus sold short as a share of equity, without the hedge; over: the largest exposure as a multiple of its limit at the close, breach: which one, if it is over 1 (only what is held already can do that), relief: it is cut back.
     `times`: costs and borrowing multiplied (0: none). `hard`: borrowing at the hard case. `thin`: this rate a year for stocks under $20M a day. `lost_worth`: what a long is worth once its prices stopped for GONE sessions without proof.
-    `log` collects (session, name, shares in adjusted units, price, cost)."""
+    `log` collects (session, name, shares in adjusted units, price, cost).
+    `state`: an account that goes on where it stood at the close of first - 1 (trade/shadow.py): units, goal, cash, owner, dial, entry, age, silent, count, call. Empty: it starts now. It is filled with how the account stands at the end."""
     _checked(v)
     T, N = M.close.shape
     last, S = T - 1 if last is None else last, N - 1
@@ -190,6 +199,11 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
     owner = np.zeros((v.parts, N)) if v.parts > 1 else None              # staggered: what each part holds
     queue: list[tuple[int, np.ndarray]] = []
     rows, call, seen = [], False, np.full(N, first)
+    dial, entry, age, count = 1.0, np.full(N, np.nan), np.zeros(N, int), 0                # size of the book; matched shorts: price at the decision and sessions since
+    if state:
+        units, goal, cash, dial, entry, age, count, call = (state[k].copy() if isinstance(state[k], np.ndarray) else state[k] for k in ("units", "goal", "cash", "dial", "entry", "age", "count", "call"))
+        owner, seen = None if owner is None else state["owner"].copy(), first - 1 - state["silent"]
+    both = v.both or v.part > 0                                        # is anything sold short?
     worth_ = np.ones(N)
     limits, group = v.limits, M.sector if M.group is None else M.group
     top = limits.gross if limits else GROSS
@@ -209,7 +223,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
             goal = queue.pop(0)[1].copy()
         if call:                                                       # cut back to what the account may carry
             g = float(np.abs(units * before).sum())
-            goal = units * min(1.0, max(cash + float((units * before).sum()), 0.0) * (top if v.both else 1.0) / max(g, 1e-9))
+            goal = units * min(1.0, max(cash + float((units * before).sum()), 0.0) * (top if both else 1.0) / max(g, 1e-9))
         want, filled = goal - units, np.nan
         k = np.flatnonzero(np.abs(want * before) > 1.0)                  # less than a dollar is rounding
         if len(k):
@@ -245,15 +259,15 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
                 by = np.bincount(group, np.abs(now[:S]), minlength=int(group.max()) + 1)
                 add = np.bincount(group[j], np.abs(new_[i] * at[i]), minlength=len(by))
                 new_[i] *= np.minimum(1.0, np.maximum(limits.sector * value - by, 0.0) / np.maximum(add, 1e-9))[group[j]]
-                if v.both:
+                if both:
                     new_[i] *= even(new_[i] * at[i], float(now[:S].sum()), value, limits)
             y = new_ * at
             need, f2 = float(np.abs(y).sum()), float(fee_of(y).sum())
             if need > 0:
-                room = (top * value - gross) / (need + top * f2) if v.both else cash / (need + f2)
+                room = (top * value - gross) / (need + top * f2) if both else cash / (need + f2)
                 y_share = np.floor(np.abs(new_) * min(1.0, max(room, 0.0)) / share + 1e-6) * share
                 new_ = np.sign(new_) * y_share
-                if limits is not None and v.both:                          # whole shares may have taken more from one side than from the other
+                if limits is not None and both:                          # whole shares may have taken more from one side than from the other
                     i = k < S
                     f = even(new_[i] * at[i], float((units * px)[:S].sum()), value - f2, limits)
                     new_[i] = np.where(f < 1, np.sign(new_[i]) * np.floor(np.abs(new_[i]) * f / share[i] + 1e-6) * share[i], new_[i])
@@ -285,19 +299,19 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
         value = cash + float(held.sum())
         g, st = np.abs(held[:S]), held[:S]
         by, all_ = np.bincount(group, g, minlength=int(group.max()) + 1), float(np.abs(held).sum())
-        call = bool(v.both and all_ > 0 and value < CALL * all_)
-        over = strain(st, group, value, limits, v.both) if limits is not None else None
+        call = bool(both and all_ > 0 and value < CALL * all_)
+        over = strain(st, group, value, limits, both) if limits is not None else None
         relief = over is not None and max(over.values()) > RELIEF
         rows.append((s, value, cash, float(st[st > 0].sum()), float(st[st < 0].sum()), float(held[S]), int((st > 0).sum()), int((st < 0).sum()), traded, orders, waiting, fees, borrowed, float(g.max() / value), float(by.max() / value), filled, call,
                      float(np.abs(held[silent]).sum() / value), float(st.sum() / value), max(over.values()) if over else np.nan, max(over, key=over.get) if over and max(over.values()) > 1 + 1e-9 else "", relief))
         if value <= 0.05 * equity:
             break                                                       # wiped out
-        if s >= last:
+        if s >= last and state is None:                                 # an account that goes on decides at its last close too
             continue
         if owner is None and (s - first) % v.every:
             if relief and value > 0 and not call:                         # between two decisions: cut back to the limits what prices carried over them; what cannot be sold stays and waits
                 cut_ = np.ones(N)
-                cut_[:S] = within(st, group, value, limits, v.both)
+                cut_[:S] = within(st, group, value, limits, both)
                 queue.append((s + 1 + delay, units * cut_))
             continue
         # the decision at this close
@@ -330,7 +344,7 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
                 stay = (now > 0) & (now <= DRIFT * each) if v.keep else np.zeros(len(j), bool)
                 new[j] = side * np.where(stay, side * units[j], whole(each, j))
         else:
-            p = (s - first) % v.parts
+            p = (s - first + count) % v.parts
             n = v.names * (p + 1) // v.parts - v.names * p // v.parts if v.exact else max(v.names // v.parts, v.least)
             if v.distinct:
                 there = (np.delete(owner, p, 0)[:, :S] != 0).any(0)
@@ -351,20 +365,55 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
                     mine[j] = side * whole(value / v.names * (calm[j] / calm[there].mean() if v.swings and len(j) else np.ones(len(j))), j)
                 else:
                     mine[j] = side * whole(value / v.parts / max(len(j) if low is None else n, 1), j)
+            if v.part and M.pair is not None:                                 # each buy brings its matched short, and both leave with their part
+                rest = np.delete(owner, p, 0)
+                taken = (rest != 0).any(0) | (mine != 0)
+                beta_ = np.clip(np.where(np.isfinite(M.beta[s]), M.beta[s], 1.0), .25, 3)
+                for i in a:
+                    q_ = next((int(x_) for x_ in M.pair[s, i] if x_ >= 0 and not taken[x_] and np.isfinite(O[x_]) and C[x_] > 0), -1)
+                    if q_ >= 0 and mine[i] > 0:
+                        taken[q_] = True
+                        mine[q_] = -whole(v.part * mine[i] * C[i] * beta_[i] / beta_[q_], q_)
+                        entry[q_], age[q_] = C[q_], 0
             owner[p] = mine
+            if v.part and M.pair is not None:
+                sold = np.flatnonzero((owner[:, :S] < 0).any(0))
+                age[sold] += 1
+                unit = np.nan_to_num(M.swing[s, sold], nan=.03) * v.parts ** .5
+                off = (C[sold] / entry[sold] - 1 >= AGAINST * unit) | ((age[sold] > v.recall) if v.recall else False)
+                owner[:, sold[off]] = 0.0
             new = owner.sum(0)
         if limits is not None:
-            new[:S] *= within(new[:S] * C[:S], group, value, limits, v.both)
-        if v.both:
+            new[:S] *= within(new[:S] * C[:S], group, value, limits, both)
+        if M.dial is not None or v.beta is not None:
+            want_ = 1.0 if M.dial is None or not np.isfinite(M.dial[s]) else float(np.clip(M.dial[s], 0, 1))
+            if v.beta is not None:
+                b_ = float((new[:S] * C[:S] * np.clip(np.where(np.isfinite(M.beta[s]), M.beta[s], 1.0), -1, 3)).sum()) / max(value, 1e-9)
+                want_ = min(want_, v.beta / b_) if b_ > v.beta else want_
+            if abs(want_ - dial) >= STEP or (want_ == 1.0 and dial > 1 - STEP):
+                dial = want_
+            new = new * dial
+        if v.part:
+            long_ = float((new[:S] * C[:S]).clip(min=0).sum())
+            if long_ > value > 0:
+                new *= value / long_
+                owner *= value / long_
+        if both:
             beta = np.clip(np.where(np.isfinite(M.beta[s]), M.beta[s], 1.0), -1, 3)
-            new[S] = -float((new[:S] * C[:S] * beta).sum()) / C[S]
+            if v.part:                                                 # what the matched shorts do not take out, the fund does
+                x_ = new[:S] * C[:S]
+                new[S] = -max(v.part * float((x_ * beta)[x_ > 0].sum()) + float((x_ * np.clip(beta, .25, 3))[x_ < 0].sum()), 0.0) / C[S]
+            else:
+                new[S] = -float((new[:S] * C[:S] * beta).sum()) / C[S]
         size_of = float(np.abs(new * C).sum())
-        most = (top if v.both else 1.0) * value
+        most = (top if both else 1.0) * value
         if size_of > most:                                             # never more than the account may carry
             new *= most / size_of
             if owner is not None:
                 owner *= most / size_of
         queue.append((s + 1 + delay, new))
+    if state is not None:
+        state |= {"units": units, "goal": queue[-1][1] if queue else goal, "cash": cash, "owner": owner, "dial": dial, "entry": entry, "age": age, "silent": s - seen, "count": count + s - first + 1, "call": call}
     out = pd.DataFrame(rows, columns=["s", "equity", "cash", "long", "short", "hedge", "longs", "shorts", "traded", "orders", "waiting", "fees", "borrowed", "largest", "sector", "filled_gross", "call", "stuck", "net", "over", "breach", "relief"])
     return out.assign(date=M.days[out["s"]]).set_index("date")
 
