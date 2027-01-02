@@ -287,7 +287,7 @@ elif what in ("board", "claims"):
         report = np.full(len(p), np.nan)
         report[o] = nxt - session[o]
         say("reports")
-        res, fits = {}, {s: B.candidate(base, s, report) for s in (1, -1)}
+        res, fits = {}, {s: B.candidate(base, s) & ~(np.asarray(report, float) <= B.SOON) for s in (1, -1)}      # the rule of phase 6 as it was, with the dates of reports nobody knew before (phase 6.1)
         for h in HOLDS:
             move = pd.read_parquet(Path(quant) / f"wave_scores_{h}.parquet", columns=["sid", "date", "move"])
             plan, z = pd.read_parquet(Path(out) / f"plans_{h}.parquet"), results(root, h, L.FIRST, cols=("ret", "avg", "mfe", "mae")).rename(columns={f"mfe_{h}": "mfe", f"mae_{h}": "mae"})

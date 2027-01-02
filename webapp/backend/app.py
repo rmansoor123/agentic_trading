@@ -497,11 +497,11 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
 
     @app.get("/api/board")
     def opportunity_board():
-        """Phase 6 (scripts/precompute_board.py): tonight's opportunities with their plans, the class of evidence behind each, and the forward test so far."""
-        from barstore.alpha import study
+        """Phases 6 and 7 (scripts/precompute_board.py): tonight's opportunities with their plans and readiness, the past of the very strategy each would be traded with, and the paper trades so far."""
+        from barstore.trade import study
         try:
             with open(os.path.join(data_dir, "opportunity", "board.json")) as f:
-                return {"available": True, "evidence": {k: {a: v[a] for a in ("plan", "held", "ex", "more", "proven")} for k, v in study.shipped()["evidence"].items() if not k.startswith("any")}, **json.load(f)}
+                return {"available": True, "evidence": study.shipped()["evidence"], "use": {k: study.shipped()["plans"][v] for k, v in study.shipped()["use"].items()}, **json.load(f)}
         except (FileNotFoundError, KeyError):
             return {"available": False}
 
@@ -510,6 +510,21 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         """What the four engines, their combinations, the categories of the board and the wave states were worth in the past."""
         from barstore.alpha import backlog, study
         return study.lab(backlog.BACKLOG)
+
+    @app.get("/api/lab/trades")
+    def trade_lab():
+        """Phase 7: what entries, stops, exits and sizes made of the same past opportunities, the sixteen hypotheses, and the corrections of phase 6.1."""
+        from barstore.trade import study
+        return study.lab()
+
+    @app.get("/api/lab/trades/groups")
+    def trade_groups(h: int = Query(...), side: str = Query(...)):
+        """The same by category and by market, sector, swings, trading and wave stage."""
+        from barstore.trade import study
+        x = study.cube(h, side)
+        if x is None:
+            raise HTTPException(404, "no such holding time or side")
+        return x
 
     @app.get("/api/lab/factors")
     def lab_factors():

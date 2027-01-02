@@ -15,6 +15,8 @@ The rule: bought at the open of the next market session. Each day the open comes
 | `intel/study.py` `trades`, `intel/forward.py` `results` | Ranked opportunities: study, lab and forward journal | call `simulate`, with a given entry level for orders at a breakout |
 | `book/account.py` `run` | Daily Book account, past and paper | an account of whole shares filled at the open, with order limits; costs from `E.costs`. Checks no stops: positions end by a new decision |
 | `alpha/plans.py` `follow`, `progress` | Opportunity board: past plans and the forward test | its own fast loop over 3.9 million stock-days and both sides; the same trades end on the same day at the same price as in the engine (tested) |
+| `trade/follow.py` `trade` | Trade management: past opportunities, paper trades and shadows on the board | its own loop, because entries can wait and stops can move; equal to a plain reading of the rules (tested), and a paper trade equals the study's trade (tested) |
+| `trade/portfolio.py` `run` | Trade management accounts | money for the trades of `trade/follow.py`; checks no stops |
 | `intel/answers.py` `follow` | wave research | largest moves after each day, not trades |
 | `plan.py` `trades` | Morning plan, sector and jump leads | calls `follow` |
 | `practice.py` `trades`, `stopped_return` | Practice shorts, stop study | calls `follow`, `walk` |

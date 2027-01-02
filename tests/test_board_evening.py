@@ -1,15 +1,15 @@
-"""The nightly board: one side a stock, plans followed by the tested rule, every ending written once, every large move counted."""
+"""The nightly board: one side a stock, the class of exactly the strategy that would be traded, every ending written once, every large move counted. How trades are followed: test_trade_follow.py, test_paper_trades.py."""
 import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import precompute_board as G  # noqa: E402
-from barstore.alpha import board as B, engines as E, lessons as LS, plans as P  # noqa: E402
+from barstore.alpha import board as B, engines as E, lessons as LS  # noqa: E402
 from barstore.quant import forward as F  # noqa: E402
+from barstore.trade import rules as R  # noqa: E402
 
 DAYS = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2027-01-04", periods=40)]
 GOOD = {"early": {"n": 500, "net": .01}, "late": {"n": 500, "net": .01}}
@@ -22,9 +22,16 @@ def evening(n=40, **k):
     return z.assign(e_age=np.nan, gap_big=np.nan, si=.01, dollars=5e8, vol_21=.02).assign(**k)
 
 
-def find(z, evidence=None, **k):
+def strategy(kind, side, h):
+    return R.strategy(kind, side, h, R.USUAL)
+
+
+TRADES = {"evidence": {}, "use": {f"{s}|{h}": "usual plan" for s in ("buy", "short") for h in F.HOLDS}}
+
+
+def find(z, evidence=None, forward=None, **k):
     n = len(z)
-    return G.leads(z, pd.Series(.02, z.index), {"evidence": evidence or {}, "way": "average"}, k.get("report", np.full(n, np.nan)), k.get("doubt", set()), {})
+    return G.leads(z, k.get("swing", pd.Series(.02, z.index)), {"way": "average"}, TRADES | {"evidence": evidence or {}}, k.get("report", np.full(n, np.nan)), k.get("doubt", set()), forward or {})
 
 
 def test_an_evening_with_nothing_is_an_empty_board():
@@ -44,62 +51,54 @@ def test_a_stock_that_fits_both_ways_is_on_one_side_or_on_none():
     assert set(q["ticker"]) == {"T0"} and set(q["side"]) == {"buy"} and set(q["class"]) == {B.OBSERVE}
 
 
+def past(kind, side, h, **k):
+    return {f"{kind}|{side}|{h}": {"strategy": strategy(kind, side, h), **GOOD, **k}}
+
+
 def test_the_class_follows_the_rules():
     a = np.zeros(40)
     a[:5] = .45
     z = evening(leader_dir=a, turn_dir=a)
-    e = {"leader|buy|42": {"plan": GOOD, "held": GOOD}}
+    e = past("leader", "buy", 42)
     assert set(find(z, e)["class"]) == {B.PAPER} and set(find(z)["class"]) == {B.RESEARCH}
-    q = find(z, e, doubt={"T0"}, report=np.r_[np.nan, 1.0, np.full(38, np.nan)]).set_index("ticker")["class"]
-    assert q["T0"] == q["T1"] == B.OBSERVE and q["T2"] == B.PAPER
+    q = find(z, e, doubt={"T0"}, report=np.r_[np.nan, 1.0, np.full(38, np.nan)]).set_index("ticker")
+    assert q.at["T0", "class"] == B.OBSERVE and not q.at["T0", "open"]
+    assert q.at["T1", "class"] == q.at["T2", "class"] == B.PAPER                  # a coming report changes the word on the page, not the class: the past did not know it
     hard = evening(leader_dir=-a, turn_dir=-a, si=.6)
-    assert set(find(hard, {"leader|short|42": {"plan": GOOD, "held": GOOD}})["class"]) == {B.RESEARCH}
+    q = find(hard, past("leader", "short", 42))
+    assert set(q["class"]) == {B.RESEARCH} and not q["open"].any()
 
 
-class Prices:
-    def __init__(self, path):
-        self.I, self.T, self.N = DAYS[:len(path)], len(path), 1
-        self.c = self.o = self.h = self.l = pd.DataFrame({"A": path}, self.I, dtype=float)
-        self.cols, self.pos, self.doubted = ["A"], {"A": 0}, np.zeros((self.T + 1, 1), int)
-        self.spy = pd.Series(100.0, self.I)
+def test_evidence_of_another_strategy_is_none():
+    a = np.zeros(40)
+    a[:5] = .45
+    z, e = evening(leader_dir=a, turn_dir=a), past("leader", "buy", 42, proven=True)
+    won = {strategy("leader", "buy", 42): {"strategy": strategy("leader", "buy", 42), "over": 25, "low": .001}}
+    assert set(find(z, e, won)["class"]) == {B.VALID}
+    other = {strategy("leader", "buy", 42): {"strategy": R.strategy("leader", "buy", 42, R.HELD), "over": 25, "low": .001}}
+    assert set(find(z, e, other)["class"]) == {B.PAPER}
+    e["leader|buy|42"]["strategy"] = R.strategy("leader", "buy", 42, R.HELD)
+    assert set(find(z, e, won)["class"]) == {B.RESEARCH}
 
 
-BOOK = pd.DataFrame([{"as_of": DAYS[0], "ticker": "A", "side": "buy", "kind": "leader", "h": 10, "swing": .02, "class": "paper", "stop": 95.0, "target": 109.0, "close": 100.0}])
+def test_a_stock_without_a_usual_swing_is_no_opportunity():
+    a = np.zeros(40)
+    a[:5] = .45
+    z = evening(leader_dir=a, turn_dir=a)
+    q = find(z, past("leader", "buy", 42), swing=pd.Series(np.r_[np.nan, np.full(39, .02)], z.index)).set_index("ticker")
+    assert not q.at["T0", "open"] and q.at["T1", "open"]
 
 
-def test_a_lead_is_followed_and_its_ending_is_written_once():
-    falls = [100, 100, 99, 90, 120, 120, 120, 120, 120, 120, 120, 120]
-    now, ends = G.follow(Prices(falls[:3]), BOOK, None, pd.DataFrame(), "x")
-    assert now["status"].item() == P.RUNNING and ends.empty
-    now, ends = G.follow(Prices(falls[:5]), BOOK, None, pd.DataFrame(), "x")
-    assert now["status"].item() == "stop" and now["ret"].item() == pytest.approx(-.10) and ends.empty      # why it ended is known when the time is over
-    now, ends = G.follow(Prices(falls), BOOK, None, pd.DataFrame(), "first")
-    assert ends["reason"].item() == "poor timing" and ends["known_on"].item() == "first"
-    again = G.follow(Prices(falls), BOOK, ends, pd.DataFrame(), "second")[1]
-    pd.testing.assert_frame_equal(again, ends)
-
-
-def test_a_doubtful_price_gives_no_ending():
-    D = Prices([100, 100, 99, 300, 300, 300, 300, 300, 300, 300, 300, 300])
-    D.doubted[4:] = 1
-    now, ends = G.follow(D, BOOK, None, pd.DataFrame(), "x")
-    assert now["ret"].isna().all() and "doubtful" in now["status"].item() and ends.empty
-
-
-def test_progress_and_the_study_agree_on_a_finished_plan():
-    r = np.random.default_rng(3)
-    c = 100 * np.exp(np.cumsum(r.normal(0, .02, (60, 30)), 0))
-    o = c * np.exp(r.normal(0, .01, c.shape))
-    w = {"open": o, "high": np.maximum(o, c) * 1.01, "low": np.minimum(o, c) * .99, "close": c}
-    sw = np.full(c.shape, .02)
-    for side in (1, -1):
-        t, j = np.full(30, 5), np.arange(30)
-        f = P.follow(w, sw, t, j, side, 21)
-        for k in range(30):
-            x = P.progress(w, .02, 5, k, side, 21)
-            assert (x["ret"] is None) == np.isnan(f["ret"][k])
-            if x["ret"] is not None:
-                assert x["ret"] == pytest.approx(f["ret"][k]) and x["days"] == f["days"][k] and x["status"] == P.WORDS[f["how"][k]]
+def test_why_a_finished_opportunity_ended_is_written_once():
+    from test_paper_trades import world
+    from barstore.trade import paper as PT
+    fall = [100, 100, 99, 90, 120, *[120] * 20]
+    seen = pd.DataFrame([{"id": "x", "ticker": "AAA", "kind": "leader", "class": "paper", "sd": .02, "h": 10, "t": 0, "side": 1, "dollars": 5e8, "vol_21": .02, "si": .01}])
+    go = lambda n, had=None, day="d": G.endings(w := world({"AAA": fall}, n), seen, PT.standing(w, seen, R.USUAL), had, day)
+    assert go(3).empty and go(5).empty                                       # stopped, but why is known when the time is over
+    ends = go(12)
+    assert ends["reason"].item() == "poor timing" and ends["status"].item() == "stop" and ends["net"].item() < ends["ret"].item() < 0
+    pd.testing.assert_frame_equal(go(13, ends, "later"), ends)
 
 
 def test_missed_moves_say_what_the_board_had_said():
@@ -113,11 +112,24 @@ def test_reasons():
     assert f("stop", ahead=.02) == "market" and f("time", ret=.03) == "slow" and f("time", ret=-.01) == "nothing happened"
 
 
-def test_a_halted_lead_has_no_ending_before_it_trades_again():
-    flat, nan = [100.0] * 9, float("nan")
-    path = [*flat, nan, nan]                                             # entry at 1, last day 10: halted since 9
-    now, ends = G.follow(Prices(path), BOOK, None, pd.DataFrame(), "x")
-    assert now["status"].item() == P.RUNNING and ends.empty
-    now, ends = G.follow(Prices([*path, nan, 97.0]), BOOK, None, pd.DataFrame(), "x")
-    assert ends["status"].item() == P.WORDS[P.TIME] and ends["ret"].item() == pytest.approx(-.03)
-    assert G.follow(Prices([*path, *[nan] * P.GONE]), BOOK, None, pd.DataFrame(), "x")[1]["ret"].item() == pytest.approx(0)
+def test_missed_moves_at_every_holding_time_and_on_the_page(tmp_path):
+    class D:
+        I, T, cols = pd.Index(DAYS), 40, ["AAA", "B-B", "CCC"]
+        c = o = pd.DataFrame(np.r_[np.full((5, 3), 100.0), np.full((35, 3), 200.0)], DAYS, ["AAA", "B-B", "CCC"])
+        doubted = np.zeros((41, 3), int)
+    (tmp_path / "engines").mkdir()
+    (tmp_path / "paper/evenings").mkdir(parents=True)
+    path = np.full((40, 3), 100.0)
+    path[-1] = 200.0
+    D.c, D.o = pd.DataFrame(path, DAYS, D.cols), pd.DataFrame(np.full((40, 3), 100.0), DAYS, D.cols)
+    for h in (5, 10, 21):
+        pd.DataFrame({"ticker": D.cols}).to_parquet(tmp_path / f"engines/{DAYS[-1 - h]}.parquet")
+    d = DAYS[-6]
+    pd.DataFrame({"id": [f"B-B-buy-leader-42-{d}", f"AAA-buy-leader-42-{d}"], "shown": [True, False]}).to_parquet(tmp_path / f"paper/evenings/{d}.parquet")
+    book = pd.DataFrame({"as_of": d, "side": "buy", "ticker": ["AAA", "B-B", "CCC"], "class": ["research", "paper", "observation"]})
+    m = G.misses(D, book, tmp_path, None, DAYS[-1])
+    assert set(m["h"]) == {5, 10, 21}
+    five = m[m["h"] == 5].set_index("ticker")
+    assert five["was"].to_dict() == {"AAA": "named", "B-B": "named", "CCC": "seen, not named"} and five["page"].to_dict() == {"AAA": "no", "B-B": "yes", "CCC": "no"}
+    assert m.loc[m["h"] == 10, "page"].isna().all()                          # that evening kept no page
+    assert len(G.misses(D, book, tmp_path, m, DAYS[-1])) == len(m)

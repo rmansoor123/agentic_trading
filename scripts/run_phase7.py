@@ -107,6 +107,23 @@ if __name__ == "__main__":
         opp.to_parquet(Path(out) / "opps.parquet", index=False)
         say("rows", len(q), "open", int(m.sum()), "opportunities", len(opp), "stocks", opp["sid"].nunique())
         print(opp.groupby(["kind", "h", "side"]).size().unstack())
+    elif what == "seed":
+        # the opportunities that were alive before the paper trades began, so that the first evening does not call them new: OUT, FILE, the first evening
+        out, dest, day = rest
+        if Path(dest).exists():
+            raise SystemExit("there is a seed already; it is never changed")
+        r = pd.read_parquet(Path(out) / "rows.parquet", columns=["key", "sid", "t", "j", "side", "kind", "h", "open", "date"])
+        W = World.load(Path(out) / "world")
+        r = r[r["open"] & r["kind"].ne("watch") & (r["date"] < day)].reset_index(drop=True)
+        r["first"] = QF.episodes(r["key"].to_numpy(), r["t"].to_numpy(), r["h"].to_numpy())
+        last, names = r.groupby(["key", "first"], as_index=False).last(), np.array(W.names)
+        t = W.day[day] if day in W.day else W.T
+        last = last[(t - last["first"] < last["h"]) & (t - last["t"] <= QF.GAP)]
+        x = pd.DataFrame({"ticker": names[last["j"]], "side": np.where(last["side"] > 0, "buy", "short"), "kind": last["kind"], "h": last["h"], "first": W.days[last["first"]], "seen": W.days[last["t"]]})
+        x.insert(0, "id", [f"{a}-{b}-{c}-{d}-{e}" for a, b, c, d, e in x[["ticker", "side", "kind", "h", "first"]].to_numpy()])
+        Path(dest).parent.mkdir(parents=True, exist_ok=True)
+        x[~x["ticker"].str.contains("~")].reset_index(drop=True).to_parquet(dest, index=False)
+        say("seed", len(x), "last session of the study", W.days[-1])
     elif what == "trades":
         import run_phase7_study as Z
         Z.trades(rest[0], int(rest[1]), int(rest[2]), say)

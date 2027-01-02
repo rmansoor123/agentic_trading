@@ -125,3 +125,17 @@ def year_by_year(nets: dict[str, np.ndarray], t: np.ndarray, out: np.ndarray, ye
 def shipped() -> dict:
     f = Path(__file__).with_name("study.json")
     return json.loads(f.read_text()) if f.exists() else {}
+
+
+def lab() -> dict:
+    """What the Trade Management Lab shows."""
+    from barstore.alpha import board as B
+    s = shipped()
+    return {"available": True, **s, "kinds": {k: v[0] for k, v in B.KINDS.items() if k != "watch"}} if s else {"available": False}
+
+
+@functools.lru_cache(maxsize=10)
+def cube(h: int, side: str) -> dict | None:
+    """Every plan in every group, for one holding time and side."""
+    f = Path(__file__).with_name("cube") / f"{int(h)}_{side}.json"
+    return json.loads(f.read_text()) if side in ("buy", "short") and f.exists() else None

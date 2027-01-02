@@ -1985,3 +1985,15 @@ Evidence: `docs/PHASE_6_REPORT.md`, rules in `docs/research/2027-01-01-phase-5-1
 Verdict: no validated candidate. With its plan every short category lost in both periods; nine of 13 buy categories made money, all of them less than the average stock since 2021.
 Change: the board uses the plain average of the engines, because the learned one did not earn its place. A lead becomes "validated" only when its past gain is beyond luck and 20 finished evenings of its forward test agree.
 **Do not.** Read "4 of 4 engines" as a better chance. It was tested and is not one.
+
+## 2027-01-01 — Phase 6.1: six faults repaired, one conclusion weaker
+
+Evidence: `docs/PHASE_6_1_REPORT.md`. Report dates nobody knew are out of the past; halted stocks have no invented price; limits hold at the fill; evidence belongs to one exact strategy; an idea counts once.
+Verdict: no conclusion turned around. Four of 12 buy categories made money in both periods, not nine of 13; every short category lost.
+
+## 2027-01-01 — Phase 7: the plan in use stays; 1 of 16 hypotheses holds
+
+Evidence: `docs/PHASE_7_REPORT.md`, rules in `docs/research/2027-01-01-phase-6-1-and-7-rules.md`. 22 plans on the same 669,764 opportunities, four sizes, waves, breakouts, reports, momentum accounts.
+Verdict: no entry, stop or exit beat the plan in use beyond luck. Waiting for an entry missed more than it saved for buys. Compression says how far a stock may move, not which way.
+Change: every new opportunity is written down with its order and nine shadow plans before the open. A first run of the momentum account was wrong and was withdrawn.
+**Do not.** Read "strengthening" or "ready" as a better chance. It was measured and is not one.

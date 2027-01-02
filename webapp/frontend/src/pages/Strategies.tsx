@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { OpportunityLab } from '../components/OpportunityLab'
 import { BookAccount, ConditionsLab, WavesLab } from '../components/Research'
 import { EnginesLabPage } from '../components/EnginesLab'
+import { TradesLab } from '../components/TradesLab'
 import { FactorsLab, EarlyWavesLab } from '../components/Predictions'
 import { useAsync } from '../lib/useAsync'
 import { Card, PageHeader, Spinner, ErrorBanner, Badge } from '../components/ui'
@@ -40,17 +41,17 @@ function CriteriaPanel() {
 
 export default function Strategies() {
   const strategies = useAsync(() => api.strategies(), [])
-  const [view, setView] = useState<'lab' | 'engines' | 'factors' | 'early' | 'waves' | 'conditions' | 'book' | 'baseline'>('lab')
+  const [view, setView] = useState<'lab' | 'trades' | 'engines' | 'factors' | 'early' | 'waves' | 'conditions' | 'book' | 'baseline'>('lab')
 
   return (
     <div>
       <PageHeader title="Strategies and lab" subtitle="Try mixes on past trades, and see what the research found about waves, conditions and the Daily Book as an account" />
       <div className="mb-4 flex flex-wrap gap-1 border-b border-gray-200">
-        {([['lab', 'Try a mix'], ['engines', 'Engines and board'], ['factors', 'Factors and models'], ['early', 'Early waves'], ['waves', 'Waves'], ['conditions', 'Conditions'], ['book', 'Daily Book account'], ['baseline', 'Baseline strategies']] as const).map(([v, label]) => (
+        {([['lab', 'Try a mix'], ['trades', 'Trade management'], ['engines', 'Engines and board'], ['factors', 'Factors and models'], ['early', 'Early waves'], ['waves', 'Waves'], ['conditions', 'Conditions'], ['book', 'Daily Book account'], ['baseline', 'Baseline strategies']] as const).map(([v, label]) => (
           <button key={v} onClick={() => setView(v)} aria-pressed={v === view} className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition ${v === view ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>{label}</button>
         ))}
       </div>
-      {view === 'lab' ? <OpportunityLab /> : view === 'engines' ? <EnginesLabPage /> : view === 'factors' ? <FactorsLab /> : view === 'early' ? <EarlyWavesLab /> : view === 'waves' ? <WavesLab /> : view === 'conditions' ? <ConditionsLab /> : view === 'book' ? <BookAccount /> : <>
+      {view === 'lab' ? <OpportunityLab /> : view === 'trades' ? <TradesLab /> : view === 'engines' ? <EnginesLabPage /> : view === 'factors' ? <FactorsLab /> : view === 'early' ? <EarlyWavesLab /> : view === 'waves' ? <WavesLab /> : view === 'conditions' ? <ConditionsLab /> : view === 'book' ? <BookAccount /> : <>
       <CriteriaPanel />
 
       {strategies.loading && <Spinner />}

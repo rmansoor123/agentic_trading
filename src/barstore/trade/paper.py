@@ -109,7 +109,9 @@ def news(say_: pd.DataFrame, had: pd.DataFrame | None) -> pd.DataFrame:
     differs = (old["session"].fillna("").to_numpy() != o["session"].fillna("").to_numpy()) | (np.abs(num(old["ret"]) - num(o["ret"])) > 1e-4)
     again = old[differs]
     other = [i for i, (a, b, w) in enumerate(x[key].to_numpy()) if w in LAST and (a, b) in ended and not k[i] in first.index]
-    again = pd.concat([again, x.iloc[other]])
+    now_over = set(map(tuple, x.loc[x["what"].isin(LAST), ["id", "plan"]].to_numpy()))
+    reopened = [i for i, (a, b, w) in enumerate(x[key].to_numpy()) if w == "opened" and (a, b) in ended and (a, b) not in now_over]        # written as over, and by these prices it is not
+    again = pd.concat([again, x.iloc[other], x.iloc[reopened].assign(what="still open", session=None, ret=np.nan)])
     if len(again):
         again = again.assign(note=[f"now: {w}, {s or 'no day'}, {'' if pd.isna(r) else f'{r:.4f}'}" for w, s, r in again[["what", "session", "ret"]].to_numpy()], what="corrected")
         told = set(map(tuple, had.loc[had["what"].eq("corrected"), ["id", "plan", "note"]].to_numpy()))
@@ -124,11 +126,6 @@ def fingerprint(x: pd.DataFrame) -> str:
 def read(folder: Path, first: str | None = None) -> pd.DataFrame | None:
     fs = sorted(Path(folder).glob("*.parquet"))
     return pd.concat([pd.read_parquet(f) for f in fs], ignore_index=True) if fs else None
-
-
-def whole(folder: Path, lines: list[dict]) -> bool:
-    """True when no file of events was changed or taken away since its fingerprint was written."""
-    return all(not x.get("events") or (Path(folder, f"{x['as_of']}.parquet").exists() and fingerprint(pd.read_parquet(Path(folder, f"{x['as_of']}.parquet"))) == x["events"]) for x in lines)
 
 
 def judge(seen: pd.DataFrame, events: pd.DataFrame, sessions: list[str], needed: int = 20) -> list[dict]:
@@ -173,3 +170,111 @@ def account(W, q: pd.DataFrame, x: pd.DataFrame, size: str = "equal"):
     f = pd.DataFrame({"j": a["j"], "side": a["side"], "at": a["at"], "px": a["px"], "out": a["out"], "px_out": a["px_out"], "at_open": a["at_open"], "half_at": a["half_at"], "half_px": a["half_px"], "away": (a["stop0"] / a["px"] - 1).abs(), "sd": a["sd"], "vol_21": a["vol_21"], "dollars": a["dollars"],
                       "sector": pd.factorize(a["sector"].fillna("Unknown"))[0], "order": a["order"], "fee": X.one_way(a["dollars"], a["vol_21"]), "rate": np.where(a["side"] < 0, X.borrow_rate(a["si"], a["dollars"]), 0.0)}).reset_index(drop=True)
     return P.run(W, f, size, equity=EQUITY, first=int(q["t"].min()))
+
+
+FACTS = ["strategy", "main", "class", "order", "state", "yes", "no", "sector", "industry", "dollars", "vol_21", "si", "sd", "close", "report_in", "market", "ready", "recorded_at"]
+AFTER = 40                                              # sessions after its time in which a changed price file may still correct an opportunity
+
+
+def _once(x: pd.DataFrame, f: Path) -> bool:
+    """Written once. True when it was written now."""
+    if f.exists():
+        return False
+    f.parent.mkdir(parents=True, exist_ok=True)
+    x.to_parquet(str(f) + ".tmp", index=False)
+    Path(str(f) + ".tmp").replace(f)
+    return True
+
+
+def log(path: Path) -> list[dict]:
+    return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+
+
+def unbroken(home: Path) -> bool:
+    """True when no line of the log and no file it speaks of was changed or taken away."""
+    path = Path(home) / "evenings.jsonl"
+    text = path.read_text().splitlines() if path.exists() else []
+    chain = all(json.loads(b)["before"] == hashlib.sha256(a.encode()).hexdigest()[:16] for a, b in zip(text, text[1:]))
+    return chain and all((f := Path(home, n, f"{x['as_of']}.parquet")).exists() and fingerprint(pd.read_parquet(f)) == x[n] for x in log(path) for n in ("seen", "evenings", "events") if x.get(n))
+
+
+def past(home: Path) -> pd.DataFrame | None:
+    """Every opportunity seen so far with the last evening on which it qualified. Those of the time before the paper trades are marked reconstructed: they were worked out later, and get no orders."""
+    f, rows, days = Path(home) / "seed.parquet", read(Path(home) / "seen"), read(Path(home) / "evenings")
+    seed = pd.read_parquet(f).assign(reconstructed=True) if f.exists() else None
+    x = [v for v in (seed, None if rows is None else rows.assign(reconstructed=False, seen=rows["first"])) if v is not None]
+    if not x:
+        return None
+    x = pd.concat(x, ignore_index=True)
+    if days is not None:
+        last = days[days["open"]].groupby("id")["as_of"].max()
+        later = x["id"].map(last)
+        x["seen"] = np.where(later.notna() & (later.fillna("") > x["seen"]), later, x["seen"])
+    return x
+
+
+def night(home: Path, W, q: pd.DataFrame, as_of: str, stamp: str, late: bool, raw: np.ndarray, code: str) -> dict:
+    """One evening of the paper trades. q: tonight's rows (KEY with side as a word, open, shown, FACTS without recorded_at). W ends on as_of. Writes, each once: seen/DAY (new opportunities), evenings/DAY (how each one alive stands), events/DAY, and a line with
+    their fingerprints. late: the next open has passed, so nothing new may be written down as if it had been known; what became of earlier ones still is. Returns seen, now (every one alive), events, stand (main plan), fresh (events of this evening)."""
+    from barstore.trade import readiness as G
+    home, t, side = Path(home), W.day[as_of], {"buy": 1, "short": -1}
+    done = (home / f"evenings/{as_of}.parquet").exists()
+    had = past(home)
+    tonight_ = identify(q[q["open"].astype(bool)], had, W.day, as_of) if q["open"].any() else q.iloc[:0].assign(id="", first="")
+    known = set() if had is None else set(had["id"])
+    new = tonight_[~tonight_["id"].isin(known)]
+    if not done and not late and len(new):
+        _once(new[["id", *KEY, "first", *[c for c in FACTS if c in new], ]].assign(recorded_at=stamp).reset_index(drop=True), home / f"seen/{as_of}.parquet")
+        had = past(home)
+    if had is None:
+        return {"seen": pd.DataFrame(), "now": pd.DataFrame(), "events": pd.DataFrame(columns=EVENT), "stand": pd.DataFrame(), "fresh": pd.DataFrame(columns=EVENT), "tonight": tonight_}
+    had = had[had["ticker"].isin(W.pos) & had["first"].isin(W.day)]
+    a = had.assign(t=had["first"].map(W.day).astype(int), s=had["side"].map(side))
+    # every opportunity whose time is not over, whether it still qualifies or not
+    live, rows = a[(t - a["t"] <= a["h"]) & (a["t"] <= t)], []
+    soon = q.drop_duplicates("ticker").set_index("ticker")["report_in"] if len(q) else pd.Series(dtype=float)
+    for (h, s), g in live.groupby(["h", "s"]):
+        j = np.array([W.pos[x] for x in g["ticker"]])
+        r = pd.DataFrame(G.look(W, g["t"].to_numpy(), np.full(len(g), t), j, int(s), int(h), g["ticker"].map(soon).to_numpy(float)), index=g.index)
+        r["why"] = [G.why(W, int(k.t), t, int(x), int(s), int(h), v) for k, x, v in zip(g.itertuples(), j, r.to_dict("records"))]
+        r["price"] = np.asarray(W["last"][t, j], float) * raw[t, j]
+        rows.append(pd.concat([g[["id", *KEY, "first", "reconstructed"]], r], axis=1))
+    now = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(columns=["id", *KEY, "first", "reconstructed", "state", "change", "gain", "far", "lean", "tired", "why", "price"])
+    on, page = set(tonight_["id"]), set(tonight_.loc[tonight_["shown"].astype(bool), "id"]) if len(tonight_) else set()
+    now["state"], now["change"] = [G.STATES[int(x)] for x in now["state"]], [G.CHANGES[int(x)] for x in now["change"]]
+    now["open"], now["shown"], now["as_of"] = now["id"].isin(on), now["id"].isin(page), as_of
+    # what the market made of the orders
+    book = a[~a["reconstructed"] & (t - a["t"] <= a["h"] + AFTER)]
+    old, fresh, stand = read(home / "events"), [], pd.DataFrame()
+    if len(book):
+        x = book[["id", "ticker", "h", "t", "dollars", "vol_21", "si", "main", "close"]].assign(side=book["s"])
+        shares = {i: max(int(EQUITY * EACH // c), 1) for i, c in zip(x["id"], x["close"])}
+        mains = {m: R.plan(m) for m in x["main"].unique()}
+        for m, p in mains.items():
+            if p.id != m:
+                raise ValueError(f"the plan {m} no longer has the numbers it was written with")
+        plans = {**mains, **{p.id: p for p in SHADOWS}}
+        for m, p in plans.items():
+            g = x if m not in mains else x if p in SHADOWS else x[x["main"] == m]
+            st = standing(W, g, p)
+            if m in mains:
+                stand = pd.concat([stand, st[st["id"].isin(x.loc[x["main"] == m, "id"])]], ignore_index=True)
+            first = g[g["t"] == t]
+            if len(first) and not late:
+                fresh.append(pd.DataFrame([(r.id, m, "order", as_of, float(r.close), shares[r.id], None, None, None, None, json.dumps(order(p, int(r.side), int(r.h), float(r.close), float(sd), shares[r.id], None)), as_of) for r, sd in zip(first.itertuples(), book.set_index("id").loc[first["id"], "sd"])], columns=EVENT))
+            fresh.append(say(W, st, p, shares, raw, as_of))
+        fresh = [v for v in fresh if len(v)]
+    mine = old[old["known_on"] < as_of] if old is not None else None
+    fresh = news(pd.concat(fresh, ignore_index=True), mine) if fresh else pd.DataFrame(columns=EVENT)
+    if not done:
+        for c in ("price", "cost", "ret", "net", "pnl"):
+            fresh[c] = pd.to_numeric(fresh[c], errors="coerce").astype(float)
+        fresh["session"] = fresh["session"].astype("object")
+        _once(now[["as_of", "id", "open", "shown", "state", "change", "gain", "far", "price", "why"]], home / f"evenings/{as_of}.parquet")
+        _once(fresh, home / f"events/{as_of}.parquet")
+        text = (home / "evenings.jsonl").read_text().splitlines() if (home / "evenings.jsonl").exists() else []
+        line = {"as_of": as_of, "recorded_at": stamp, "late": late, "new": 0 if late else len(new), "alive": len(now), "code": code, **{n: fingerprint(pd.read_parquet(f)) for n in ("seen", "evenings", "events") if (f := home / f"{n}/{as_of}.parquet").exists()}, "before": hashlib.sha256(text[-1].encode()).hexdigest()[:16] if text else None}
+        with open(home / "evenings.jsonl", "a") as f:
+            f.write(json.dumps(line) + "\n")
+    events = read(home / "events")
+    return {"seen": had, "now": now, "events": events, "stand": stand, "fresh": events[events["known_on"] == as_of], "tonight": tonight_}
