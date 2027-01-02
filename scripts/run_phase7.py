@@ -119,4 +119,4 @@ if __name__ == "__main__":
         getattr(I, what)(rest[0], h, side, say)
     else:
         import run_phase7_study as Z
-        getattr(Z, what)(rest[0], *[int(x) for x in rest[1:]], say)
+        getattr(Z, what)(rest[0], *[*[int(x) for x in rest[1:]], 0, 0][:2], say)
