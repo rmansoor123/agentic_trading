@@ -12,7 +12,7 @@ ZONE = 0.5                                              # the limit of a price-s
 THROUGH = 0.001                                         # a limit counts as filled only when the price went this far through it
 CANCEL = 0.75                                           # units against the signal at a close: a waiting order is withdrawn
 VALID = {5: 3, 10: 3, 21: 7, 42: 10, 63: 10}            # sessions an entry may wait
-GONE = 21                                               # sessions without a trade after which a proven ending is settled
+GONE = 10                                               # sessions without a trade after which a proven ending is settled, as in lab/engine.py
 
 ENTRIES = {
     "now": ("Immediate", "Next open, unless it opens more than 1.5 daily swings beyond the close"),

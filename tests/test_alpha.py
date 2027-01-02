@@ -83,19 +83,23 @@ def test_kinds_mirror_for_shorts():
 
 def test_a_candidate_needs_two_engines_and_none_against():
     z = day(4, turn_dir=[.4, .4, .4, .4], leader_dir=[.4, 0, .4, .4], catalyst_dir=[0, 0, -.4, 0])
-    assert B.candidate(z, 1, [np.nan, np.nan, np.nan, 1]).tolist() == [True, False, False, False]
-    assert not B.candidate(z, -1, [np.nan] * 4).any()
+    assert B.candidate(z, 1).tolist() == [True, False, False, True]
+    assert not B.candidate(z, -1).any()
 
 
 def test_nothing_is_validated_without_its_own_forward_record():
-    half = {"early": {"n": 500, "net": .01}, "late": {"n": 500, "net": .01}}
-    e = {"plan": half, "held": half, "proven": True}
-    assert B.classify(True, e, True, False) == B.PAPER
-    assert B.classify(True, e, True, False, {"over": 25, "by_evening": {"low": .001}}) == B.VALID
-    assert B.classify(True, {**e, "proven": False}, True, False, {"over": 25, "by_evening": {"low": .001}}) == B.PAPER
-    assert B.classify(True, e, True, True) == B.RESEARCH and B.classify(True, e, False, False) == B.RESEARCH and B.classify(False, e, True, False) == B.OBSERVE
-    thin = {"plan": {"early": {"n": 99, "net": .1}, "late": {"n": 500, "net": .1}}, "held": {}}
-    assert B.classify(True, thin, True, False) == B.RESEARCH
+    e = {"strategy": "a", "early": {"n": 500, "net": .01}, "late": {"n": 500, "net": .01}, "proven": True}
+    f = {"strategy": "a", "over": 25, "low": .001}
+    c = lambda fits=True, near=True, hard=False, name="a", past=e, forward=f: B.classify(fits, near, hard, name, past, forward)
+    assert c() == B.VALID and c(forward=None) == B.PAPER and c(past={**e, "proven": False}) == B.PAPER and c(forward={**f, "over": 19}) == B.PAPER
+    assert c(hard=True) == c(near=False) == c(past=None) == B.RESEARCH and c(fits=False) == B.OBSERVE
+    assert c(past={**e, "early": {"n": 99, "net": .1}}) == B.RESEARCH and c(past={**e, "late": {"n": 500, "net": -.1}}) == B.RESEARCH
+
+
+def test_evidence_of_another_plan_is_no_evidence():
+    e = {"strategy": "a", "early": {"n": 500, "net": .01}, "late": {"n": 500, "net": .01}, "proven": True}
+    assert B.classify(True, True, False, "b", e, {"strategy": "b", "over": 25, "low": .001}) == B.RESEARCH
+    assert B.classify(True, True, False, "a", e, {"strategy": "b", "over": 25, "low": .001}) == B.PAPER
 
 
 def test_every_stage_has_one_state():

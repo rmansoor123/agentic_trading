@@ -48,6 +48,7 @@ class Version:
     names: int = NAMES                                                # a side
     least: int = 5                                                    # names a part buys, whatever its share of `names`
     limits: Limits | None = None
+    swings: bool = False                                              # a part is shared out by one over the usual daily swing instead of evenly
     distinct: bool = False                                            # a part takes only names that no other part holds; otherwise a score that hardly changes buys the same few stocks day after day
 
 
@@ -316,7 +317,11 @@ def run(M: Market, v: Version, equity: float = 200_000.0, times: float = 1.0, de
             b = b[~barred[b]]
             mine = np.zeros(N)
             for side, j in ((1, a), (-1, b if v.both else b[:0])):
-                mine[j] = side * whole(value / v.parts / max(len(j) if low is None else n, 1), j)
+                even_ = np.ones(len(j))
+                if v.swings and len(j):
+                    even_ = 1 / np.maximum(np.nan_to_num(M.swing[s, j], nan=.03), .004)
+                    even_ = even_ / even_.mean()
+                mine[j] = side * whole(value / v.parts / max(len(j) if low is None else n, 1) * even_, j)
             owner[p] = mine
             new = owner.sum(0)
         if limits is not None:

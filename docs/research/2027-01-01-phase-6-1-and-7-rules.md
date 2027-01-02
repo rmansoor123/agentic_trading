@@ -73,6 +73,18 @@ Change against the day it was first seen: strengthening (engine average up 10 pl
 
 Every open opportunity is written down before the next open with its strategy and all shadow plans. Each event is one line that is never changed, chained by fingerprints: seen, order, filled or not, stop moved, part sold, closed. Prices of a fill come from the daily bar after the fact, by the same follower as the studies. If a later price file would give another answer, a correction is added and the first line stays. Only the main plan uses the accounts' capital. Shadows are counted apart.
 
+## Settled while building, before the result it concerns
+
+- Hypothesis 4 uses the entry "delayed confirmation" (first of three sessions that closes half a daily swing further). Fixed waits of one, two and three sessions are exploratory.
+- Hypothesis 6: the 50 strongest of the momentum family each day, as in the account, held 63 sessions.
+- Hypothesis 8 and 9: a rise or fall is the sign of the move on the report beyond the market. It "still holds" when at least half of the move from the evening before the report is left at the close of the fifth session.
+- Hypothesis 10: each wave that begins to form is bought at once, or only if and when it ignites, both until the same day. No ignition: nothing bought, zero. Both sides together.
+- Hypothesis 11: waves first seen in formation, ignition or acceleration, both sides together.
+- Hypothesis 12: the size of the move over 10 sessions divided by the stock's own usual swing, against the place for compression.
+- Hypothesis 16: both accounts brought to the same daily swing in each period; the difference of their daily returns.
+- A proven ending is settled 10 sessions after the last price, as everywhere else in the project.
+- "Watchlist" rows are not trades and are left out.
+
 ## Changes after a result
 
 None yet.

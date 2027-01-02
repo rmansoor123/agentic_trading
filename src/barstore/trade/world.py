@@ -102,3 +102,25 @@ class World:
                 raise KeyError(name)
         self._kept[key] = out
         return out
+
+
+def plain(w: dict[str, np.ndarray], sd: np.ndarray, lost: np.ndarray | None = None, doubted: np.ndarray | None = None) -> World:
+    """A world from prices alone (sessions x stocks, NaN where not traded), for plans that read no engine. sd: usual daily swing."""
+    a = {k: np.asarray(w[k], "float32") for k in ("open", "high", "low", "close")}
+    T, N = a["close"].shape
+    a["volume"] = np.asarray(w.get("volume", np.ones((T, N))), "float32")
+    on = np.isfinite(a["open"]) & np.isfinite(a["close"])
+    for k in ("open", "high", "low", "close", "volume"):
+        a[k] = np.where(on, a[k], np.nan).astype("float32")
+    c = pd.DataFrame(a["close"])
+    a |= {"sd": np.asarray(sd, "float32"), "last": c.ffill().to_numpy("float32"), "hi20": pd.DataFrame(a["high"]).rolling(20, min_periods=1).max().to_numpy("float32"), "lo20": pd.DataFrame(a["low"]).rolling(20, min_periods=1).min().to_numpy("float32")}
+    for n in (10, 20, 50):
+        a[f"ma{n}"] = c.rolling(n, min_periods=1).mean().to_numpy("float32")
+    a["lean"], a["catalyst"] = np.zeros((T, N), "int8"), np.zeros((T, N), "float32")
+    for cat in CATS:
+        a[f"{cat}_up"] = a[f"{cat}_dn"] = np.zeros((T, N), "int8")
+    a["next_open"], a["ends"] = O.next_open(a["open"]), np.where(on.any(0), T - 1 - on[::-1].argmax(0), -1).astype("int32")
+    a["lost"], a["doubted"] = np.zeros(N, bool) if lost is None else np.asarray(lost, bool), np.zeros((T + 1, N), "int32") if doubted is None else np.asarray(doubted, "int32")
+    for k in ("avg_o", "avg_c", "spy_o", "spy_c"):
+        a[k] = np.asarray(w.get(k, np.ones(T)), float)
+    return World(np.arange(T).astype(str), [str(i) for i in range(N)], a)

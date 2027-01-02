@@ -65,10 +65,11 @@ def test_results_wait_for_the_whole_time_and_stay_as_first_written(monkeypatch):
 def test_nothing_is_said_before_enough_evenings_are_over():
     days = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2027-01-04", periods=40)]
     p = pd.DataFrame([{"as_of": d, "score": "ridge", "h": 5, "side": "buy", "place": 1, "ticker": "A", "persona": "swing", "cost": .002, "cost_hard": .002, "available": ""} for d in days[:30]])
-    res = pd.DataFrame([{"as_of": d, "ticker": "A", "h": 5, "ret": .01, "avg": .004, "state": 0, "known_on": d} for d in days[:30]])
-    early = F.judge(p, res, days[:20])[0]
+    res = pd.DataFrame([{"as_of": d, "ticker": "A", "h": 5, "ret": .01, "state": 0, "known_on": d} for d in days[:30]])
+    bench = pd.DataFrame([{"as_of": d, "h": 5, "settled": 101, "total": .01 + 100 * .006, "complete": True, "version": 1} for d in days[:30]])      # the other hundred made .006 each
+    early = F.judge(p, res, days[:20], bench[bench["as_of"] < days[15]])[0]
     assert early["over"] == 15 and "net" not in early and early["waiting"] == 15
-    late = F.judge(p, res, days)[0]
+    late = F.judge(p, res, days, bench)[0]
     assert late["over"] == 30 and late["net"] == pytest.approx(.008) and late["ex"] == pytest.approx(.002)
-    lost = F.judge(p, res.assign(ret=np.where(res["as_of"] == days[0], np.nan, res["ret"])), days)[0]
+    lost = F.judge(p, res.assign(ret=np.where(res["as_of"] == days[0], np.nan, res["ret"])), days, bench)[0]
     assert lost["unresolved"] == 1 and lost["done"] == 29

@@ -34,14 +34,14 @@ row = lambda r, h=5, t="T0": r[(r["ticker"] == t) & (r["h"] == h)]
 # 1 what cannot be believed is not a trade
 def test_a_doubtful_price_gives_no_return_in_the_forward_test():
     r = F.results(Prices(8, doubt=4), ROWS, None, "x")
-    assert row(r)["state"].item() == O.DOUBT and np.isnan(row(r)["ret"].item()) and np.isnan(row(r)["avg"].item())
+    assert row(r)["state"].item() == O.DOUBT and np.isnan(row(r)["ret"].item())
     assert row(r, t="T1")["ret"].notna().all()
 
 
 def test_the_judge_does_not_count_a_doubtful_return_even_if_a_file_holds_one():
     p = pd.DataFrame([{"as_of": d, "score": "ridge", "h": 5, "side": "buy", "place": 1, "ticker": "A", "persona": "swing", "cost": 0.0, "cost_hard": 0.0, "available": ""} for d in DAYS[:30]])
-    res = pd.DataFrame([{"as_of": d, "ticker": "A", "h": 5, "ret": 9.0 if i == 0 else .01, "avg": .0, "state": O.DOUBT if i == 0 else O.OK, "known_on": d} for i, d in enumerate(DAYS[:30])])
-    r = F.judge(p, res, DAYS)[0]
+    res = pd.DataFrame([{"as_of": d, "ticker": "A", "h": 5, "ret": 9.0 if i == 0 else .01, "state": O.DOUBT if i == 0 else O.OK, "known_on": d} for i, d in enumerate(DAYS[:30])])
+    r = F.judge(p, res, DAYS, pd.DataFrame([{"as_of": d, "h": 5, "settled": 30, "total": .3, "complete": True, "version": 1} for d in DAYS[:30]]))[0]
     assert r["done"] == 29 and r["unresolved"] == 1 and r["net"] == pytest.approx(.01)
 
 
