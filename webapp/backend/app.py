@@ -517,6 +517,13 @@ def create_app(data_dir: str | None = None, dist_dir: str | None = None) -> Fast
         from barstore.trade import study
         return study.lab()
 
+    @app.get("/api/lab/regimes")
+    def regime_lab():
+        """Phase 8: which market, group and stock conditions helped which strategy, what the learned wave lists were worth, and the sixteen ideas written down before the results."""
+        from barstore.regime import suit
+        x = suit.shipped()
+        return {"available": bool(x), **x}
+
     @app.get("/api/lab/trades/groups")
     def trade_groups(h: int = Query(...), side: str = Query(...)):
         """The same by category and by market, sector, swings, trading and wave stage."""

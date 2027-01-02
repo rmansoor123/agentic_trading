@@ -80,4 +80,5 @@ if __name__ == "__main__":
         regimes(root, seven, out)
     else:
         import run_phase8_ideas as I
+        I.SEVEN_ = seven
         getattr(I, what)(root, seven, out, say, *more)

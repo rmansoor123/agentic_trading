@@ -9,9 +9,11 @@ import pandas as pd
 from barstore.lab import evidence as V, execution as X
 from barstore.quant import model as L, study as Y
 from barstore.regime import groups as G, market as M, stock as S
+from barstore.regime.suit import CONDITION
 from barstore.trade import follow as F, portfolio as P, rules as R, study as Z
 from barstore.trade.world import World
-from run_phase7_ideas import WHOLE, alike, compare, cut3, dump, everybody, frame, periods
+import run_phase7_ideas as I7
+from run_phase7_ideas import WHOLE, alike, compare, cut3, dump, frame, periods
 
 PLAN, HELD = R.USUAL, R.HELD
 SEVEN = (("momentum", 63), ("leader", 42), ("pullback", 5), ("breakout", 10), ("emerging", 21), ("emerging", 63), ("reversal", 10), ("catalyst", 10))
@@ -52,8 +54,24 @@ def mean(x, m=None):
     return None if not np.isfinite(x).any() else round(float(np.nanmean(x)), 5)
 
 
+def sound(q: pd.DataFrame, folder) -> pd.DataFrame:
+    """One run once read an empty date that no other run saw. So every table proves itself: each row's date is that of its session, as text and as array."""
+    days = pd.read_csv(Path(folder) / "world/days.csv", header=None, dtype=str)[0].to_numpy(str)
+    want = days[q["t"].to_numpy(int)]
+    if not (q["date"].to_numpy(str) == want).all():
+        raise SystemExit("a table was not read as it was written")
+    return q.assign(date=pd.Series(want, q.index, dtype=object))
+
+
+SEVEN_ = None
+
+
 def rows(out, *cols):
-    return pd.read_parquet(Path(out) / "rows.parquet", columns=["date", "t", "j", *cols])
+    return sound(pd.read_parquet(Path(out) / "rows.parquet", columns=["date", "t", "j", *cols]), SEVEN_)
+
+
+def everybody(seven, *cols):
+    return sound(I7.everybody(seven, *cols), seven)
 
 
 def at(W, r, q, *cols):
@@ -68,7 +86,7 @@ def at(W, r, q, *cols):
 
 def load(seven, kind, h, side=1):
     q = pd.read_parquet(Path(seven) / "opps.parquet")
-    q = q[q["kind"].ne("watch")]
+    q = sound(q[q["kind"].ne("watch")], seven)
     q = q[(q["h"] == h) & (q["side"] == side)].reset_index(drop=True)
     return q if kind is None else q[q["kind"].eq(kind)].reset_index(drop=True)
 
@@ -127,7 +145,7 @@ def turns(root, seven, out, say):
         i, w = g["i"].to_numpy(), {p: (g["t"] >= (W.day["2017-01-03"] if p == "early" else W.day["2021-01-04"])).to_numpy() & (g["t"] <= (W.day["2020-12-31"] if p == "early" else W.T)).to_numpy() for p in Z.PAIR}
         pick = np.zeros(len(q), bool)
         pick[i] = True
-        match = alike(W, q, D, pick, h)[0]
+        match = alike(W, q, D, pick, h, held)[0]
         cost = held["cost"].to_numpy(float)
         t, j, after = g["t"].to_numpy(), g["j"].to_numpy(), g["after"].to_numpy()
         full = t + S.WAIT + 21 < W.T
@@ -154,16 +172,6 @@ def turns(root, seven, out, say):
     say({k: res[k] for k in "12"})
 
 
-CONDITION = {                                           # hypothesis -> (strategy, holding times, side, words, what must hold)
-    "3": ("momentum", (63,), 1, "Bullish market, forming or confirmed", lambda a: np.isin(a["market"], M.BULL) | np.isin(a["firm"], M.BULL)),
-    "4": ("pullback", (5,), 1, "Its group is established or accelerating", lambda a: np.isin(a["group"], G.LEADING)),
-    "5": ("breakout", (10,), 1, "Quiet before, and ahead of the market", lambda a: (a["quiet_before"] >= 2 / 3) & (a["ahead"] > 0)),
-    "6": ("emerging", (21, 63), 1, "Its strength accelerates and its group is turning up", lambda a: a["faster"] & np.isin(a["group"], (G.RECOVERY, G.EMERGING, G.ACCELERATING))),
-    "7": ("pullback", (5,), 1, "Market in a range or unclear", lambda a: np.isin(a["market"], (M.RANGE, M.UNCLEAR))),
-    "8": ("reversal", (10,), 1, "Ahead of the market over a month, above its 50-day average", lambda a: (a["ahead_21"] > 0) & (a["d_50"] > 0)),
-    "9": ("catalyst", (10,), 1, "Surprise and move both up, group not weak", lambda a: (a["e_beat"] > 0) & (a["e_move"] > 0) & ~np.isin(a["group"], G.WEAK)),
-    "10": (None, (21, 42, 63), -1, "Bearish market or weak group", lambda a: np.isin(a["market"], M.BEAR) | np.isin(a["group"], G.WEAK)),
-}
 COLS = ("market", "firm", "group", "ahead", "ahead_21", "faster", "quiet", "buying", "d_50", "form")
 
 
@@ -287,7 +295,7 @@ def waves(root, seven, out, say, h):
     res, said = {"h": h, "wave": B.WAVE[h], "questions": {}, "n": {}}, {}
     Di = Y.Days(day[i])
     for n, (y, chance) in targets.items():
-        s, w = L.forward(X_[i], y[i], t[i], yr, h, chance)
+        s, w = L.forward(X_[i], y[i], t[i], yr, h, chance, first=2018)
         said[n] = s
         k = Y.skill(Di, s.astype(float), y[i], h)
         top = np.argsort(-np.abs(w["next"][:-1]))[:6]

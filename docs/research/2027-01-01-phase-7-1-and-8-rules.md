@@ -95,3 +95,7 @@ What the parts above left open:
 - **16**: states chosen each year need 200 or more finished cases that made money on average; with fewer, everything is traded. Strategies: the seven buying ones with holding times up to 63.
 - **The seven buying strategies** of 16: momentum 63, sector leader 42, pullback 5, breakout 10, emerging wave 21 and 63, reversal 10, catalyst 10.
 - **Wave lists**: the 10 and 20 best among the formations that began that day (70 to 150 on a usual day). A wave counts as missed when a move of 1.5 units begins and no formation began in the ten sessions before.
+
+## Note after the first run
+
+- Learned waves (11, 12) are judged from 2018, not 2017: company facts start in 2017, so there was nothing to learn from before. This was forced by the data, not chosen by result.

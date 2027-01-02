@@ -30,6 +30,11 @@ def test_trade_lab(tmp_path):
     assert c.get("/api/lab/trades/groups?h=7&side=buy").status_code == 404 and c.get("/api/lab/trades/groups?h=63&side=../x").status_code == 404
 
 
+def test_regime_lab(tmp_path):
+    d = TestClient(create_app(data_dir=str(tmp_path))).get("/api/lab/regimes").json()
+    assert d["available"] and len(d["verdicts"]) == 16 and len(d["cells"]) == 24 and set(d["waves"]) == {"5", "10", "21", "42", "63"}
+
+
 def test_the_shipped_evidence_belongs_to_the_plans_in_use():
     """If a number of a plan changes, its past results are no longer about it, and every class would fall to research: the study must be run again."""
     from barstore.trade import rules as R, study

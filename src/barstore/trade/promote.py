@@ -13,6 +13,7 @@ from barstore.trade import follow as F, portfolio as PF, rules as R
 
 EVENINGS, TRADES, CASES, PERIODS, FALL, KNOWN = 60, 100, 30, 6, -.25, .95
 STUDENT = ((1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 60, 1e9), (12.71, 4.30, 3.18, 2.78, 2.57, 2.36, 2.23, 2.13, 2.09, 2.04, 2.00, 1.96))    # degrees of freedom -> 97.5% point
+PAST = "Its past gain is more than luck in both periods"
 VERSION = {"engine": R.ENGINE, "costs": hashlib.sha256(Path(X.__file__).read_bytes()).hexdigest()[:8], "checks": 1}
 
 
@@ -89,7 +90,7 @@ def checks(past: dict | None, r: dict, m: dict | None = None) -> list[dict]:
     at_least = lambda what, v, need, show=str: {"what": what, "needed": f"at least {show(need)}", "have": "nothing yet" if v is None else show(v), "ok": v is not None and v >= need}
     pct = lambda v: f"{100 * v:.1f}%"
     above = lambda what, v, need, words, show=pct: {"what": what, "needed": words, "have": "nothing yet" if v is None else show(v), "ok": v is not None and need is not None and v > need}
-    return [{"what": "Its past gain is more than luck in both periods", "needed": "yes", "have": "yes" if past.get("proven") else "no", "ok": bool(past.get("proven"))},
+    return [{"what": PAST, "needed": "yes", "have": "yes" if past.get("proven") else "no", "ok": bool(past.get("proven"))},
             at_least("Finished evenings", r["evenings"], EVENINGS), at_least("Completed trades", r["completed"], TRADES), at_least("Independent cases", r["cases"], CASES, lambda v: f"{v:g}"), at_least("Holding times one after another", r["periods"], PERIODS, lambda v: f"{v:g}"),
             above("Lowest likely average for each opportunity, after costs", r["low"], 0.0, "above zero"), above("Ahead of the average stock, a trade", m.get("ahead"), 0.0, "above zero"), above("Its account, a year after costs", m.get("a_year"), 0.0, "above zero"),
             at_least("Largest fall of its account", m.get("fall"), FALL, lambda v: f"{100 * v:.0f}%"), above("Return for its risk", m.get("sharpe"), m.get("same_sharpe"), "better than the S&P 500 fund held at the same size", lambda v: f"{v:.2f}"), at_least("Ended opportunities with a result", r["known"], KNOWN, lambda v: f"{100 * n(v):.0f}%")]
@@ -101,4 +102,4 @@ def passed(c: list[dict]) -> bool:
 
 def nearly(past: dict | None, r: dict) -> bool:
     """Do all lines hold that need no account? Only then is it worth working one out."""
-    return all(x["ok"] for x in checks(past, r) if x["what"] in ("Its past gain is more than luck in both periods", "Finished evenings", "Completed trades", "Independent cases", "Holding times one after another"))
+    return all(x["ok"] for x in checks(past, r) if x["what"] in (PAST, "Finished evenings", "Completed trades", "Independent cases", "Holding times one after another"))

@@ -375,9 +375,9 @@ def _call(n):
     return _job(n)
 
 
-def alike(W, q, D, pick, h):
+def alike(W, q, D, pick, h, z=None):
     """Return of each row held to the end minus that of at least five others of its day, sector and thirds of swings and beta that were not picked."""
-    z = Z.table(W, q, h, 1, R.HELD)["ret"].to_numpy(float)
+    z = (Z.table(W, q, h, 1, R.HELD) if z is None else z)["ret"].to_numpy(float)
     third = lambda c: np.nan_to_num(np.floor((D.rank(q[c].to_numpy(float), np.isfinite(q[c].to_numpy(float))) / np.bincount(D.code, minlength=D.n)[D.code] + .5) * 2.999), nan=1).astype(int)
     key = ((D.code.astype("int64") * 50 + pd.factorize(q["sector"].fillna("Unknown"))[0]) * 9) + third("vol_21") * 3 + third("beta")
     _, g = np.unique(key, return_inverse=True)

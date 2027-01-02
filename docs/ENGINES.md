@@ -17,6 +17,7 @@ The rule: bought at the open of the next market session. Each day the open comes
 | `alpha/plans.py` `follow`, `progress` | Opportunity board: past plans and the forward test | its own fast loop over 3.9 million stock-days and both sides; the same trades end on the same day at the same price as in the engine (tested) |
 | `trade/follow.py` `trade` | Trade management: past opportunities, paper trades and shadows on the board | its own loop, because entries can wait and stops can move; equal to a plain reading of the rules (tested), and a paper trade equals the study's trade (tested) |
 | `trade/portfolio.py` `run` | Trade management accounts | money for the trades of `trade/follow.py`; checks no stops |
+| `trade/ledger.py` `night` | paper accounts of the board | an account book that is only added to; fills and exits come from `trade/follow.py`, and it agrees with `trade/portfolio.py` (tested) |
 | `intel/answers.py` `follow` | wave research | largest moves after each day, not trades |
 | `plan.py` `trades` | Morning plan, sector and jump leads | calls `follow` |
 | `practice.py` `trades`, `stopped_return` | Practice shorts, stop study | calls `follow`, `walk` |

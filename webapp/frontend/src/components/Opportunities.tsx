@@ -214,18 +214,19 @@ const TABS = [['board', 'Board'], ['ranked', 'Setups, ranked'], ['predicted', 'P
 
 export function Opportunities() {
   const { data: d, loading, error } = useAsync(() => api.intel(), []), [tab, setTab] = useState<(typeof TABS)[number][0]>('board')
-  if (loading) return <Spinner />
-  if (error) return <ErrorBanner message={error} />
-  if (!d?.available) return <Empty message="Not built yet. It is made every night after the lead journal." />
+  const tabs = <div className="mb-4 flex flex-wrap gap-2">{TABS.map(([k, l]) => <button key={k} aria-pressed={k === tab} onClick={() => setTab(k)} className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${k === tab ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 shadow-sm hover:text-gray-900'}`}>{l}</button>)}</div>
+  // the board and the predictions have files of their own and do not wait for this one
+  if (tab === 'board' || tab === 'predicted') return <div>{tabs}{tab === 'board' ? <OpportunityBoard /> : <Predicted />}</div>
+  if (loading || error || !d?.available) return <div>{tabs}{loading ? <Spinner /> : error ? <ErrorBanner message={error} /> : <Empty message="Not built yet. It is made every night after the lead journal." />}</div>
   const buys = d.rows.filter((r) => r.side === 'buy').length
   return (
     <div>
-      {tab !== 'board' && <Card className="mb-4 p-5 text-sm text-gray-700">
+      <Card className="mb-4 p-5 text-sm text-gray-700">
         <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold text-gray-900">{buys} buys and {d.rows.length - buys} shorts to research for {day(d.trade_date)}</h2><Badge tone={TONE[d.market.state]}>{Cap(d.market.state)} market</Badge></div>
         <p className="mt-1 max-w-3xl">From {d.looked.toLocaleString()} setups after the close of {day(d.as_of)}. {d.rows.some((r) => r.grade === 'supported') ? 'Setups that beat the average stock in both test periods come first.' : 'None of these setups has beaten the average stock dependably after costs, so treat them as candidates to research, not as proven trades.'} All of them are followed from here on.</p>
-      </Card>}
-      <div className="mb-4 flex flex-wrap gap-2">{TABS.map(([k, l]) => <button key={k} aria-pressed={k === tab} onClick={() => setTab(k)} className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${k === tab ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 shadow-sm hover:text-gray-900'}`}>{l}</button>)}</div>
-      {tab === 'board' ? <OpportunityBoard /> : tab === 'ranked' ? <Ranked d={d} /> : tab === 'predicted' ? <Predicted /> : tab === 'forming' ? <FormingNow d={d} /> : tab === 'market' ? <MarketView d={d} /> : tab === 'strategies' ? <StrategiesView d={d} /> : <Evidence d={d} />}
+      </Card>
+      {tabs}
+      {tab === 'ranked' ? <Ranked d={d} /> : tab === 'forming' ? <FormingNow d={d} /> : tab === 'market' ? <MarketView d={d} /> : tab === 'strategies' ? <StrategiesView d={d} /> : <Evidence d={d} />}
     </div>
   )
 }

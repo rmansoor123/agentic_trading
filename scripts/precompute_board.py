@@ -1,7 +1,9 @@
-"""The opportunity board, every evening after the predictions. No API calls. Rules: src/barstore/alpha/, docs/research/2027-01-01-phase-5-1-and-6-rules.md, 2027-01-01-phase-6-1-and-7-rules.md.
+"""The opportunity board, every evening after the predictions. No API calls. Rules: src/barstore/alpha/, docs/research/2027-01-01-phase-5-1-and-6-rules.md, 2027-01-01-phase-6-1-and-7-rules.md, 2027-01-01-phase-7-1-and-8-rules.md.
   data/opportunity/board/engines/DAY.parquet    what the four engines and their combinations said about every stock, written once, before the next open
   data/opportunity/board/{leads,picks,ends,moves}.parquet, evenings.jsonl    the leads with their plans; the lists followed in the forward test; how leads ended; large moves and whether the board had them
   data/opportunity/board/paper/{seen,evenings,events}/DAY.parquet, evenings.jsonl    the paper trades (trade/paper.py): new opportunities, how each one alive stands, what became of the orders. Each written once
+  data/opportunity/board/paper/accounts/        the book of the simulated accounts (trade/ledger.py): only ever added to
+  data/opportunity/board/regimes/DAY.parquet    each stock's form, strength, turns and group as known that evening (regime/tonight.py)
   data/opportunity/board/reports/DAY.parquet    the dates on which companies were expected to report, as known that evening
   data/opportunity/board.json                   the page
 
@@ -13,6 +15,7 @@ import json
 import os
 import sys
 import time
+import traceback
 import warnings
 from pathlib import Path
 
@@ -23,11 +26,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from barstore import news_store, plan as PL  # noqa: E402
-from barstore.alpha import board as B, engines as E, fusion as U, lessons as LS, plans as P, study as SD  # noqa: E402
+from barstore.alpha import board as B, engines as E, fusion as U, lessons as LS, plans as P, rank as K, study as SD  # noqa: E402
 from barstore.intel import answers as A, forward as J, lifecycle as W  # noqa: E402
 from barstore.lab import doubts, execution as X  # noqa: E402
 from barstore.quant import factors as Q, forward as F, model as L, study as Y, waves as V  # noqa: E402
-from barstore.trade import follow as TF, paper as PT, portfolio as PF, qualify as QF, ranges as RG, readiness as RD, rules as R, study as TS  # noqa: E402
+from barstore.regime import stock as GS, suit as SU, tonight as GT  # noqa: E402
+from barstore.trade import follow as TF, ledger as LG, paper as PT, portfolio as PF, promote as PM, qualify as QF, ranges as RG, readiness as RD, rules as R, study as TS  # noqa: E402
 from barstore.trade.world import World  # noqa: E402
 from precompute_intel import NEWS_DAYS, catalysts, named, sessions_between  # noqa: E402
 from precompute_journal import RECENT, clean, evening  # noqa: E402
@@ -35,8 +39,10 @@ from precompute_quant import kept, save  # noqa: E402
 
 SHOWN, LEAST = 6, 50                                    # opportunities shown for each category and side; cases before a past average is shown
 CATS = ("micro", "short", "medium")
-CODE = ("alpha/engines.py", "alpha/fusion.py", "alpha/board.py", "alpha/plans.py", "opportunity/outcomes.py", "intel/lifecycle.py", "lab/execution.py", "trade/rules.py", "trade/follow.py", "trade/qualify.py", "trade/readiness.py", "trade/paper.py", "trade/world.py")
-ORDER = {B.VALID: 0, B.PAPER: 1, B.RESEARCH: 2, B.OBSERVE: 3}
+CODE = ("alpha/engines.py", "alpha/fusion.py", "alpha/board.py", "alpha/plans.py", "opportunity/outcomes.py", "intel/lifecycle.py", "lab/execution.py", "trade/rules.py", "trade/follow.py", "trade/qualify.py", "trade/readiness.py", "trade/paper.py", "trade/world.py",
+        "trade/ledger.py", "trade/portfolio.py", "trade/promote.py", "alpha/rank.py", "regime/market.py", "regime/groups.py", "regime/stock.py", "regime/suit.py", "regime/tonight.py")
+ORDER = K.CLASS
+FACTS = ("ahead", "ahead_21", "own", "faster", "quiet", "buying", "half", "month", "quarter")          # of regime/stock.py, shown with a lead
 
 
 def look(D, day: pd.DataFrame, quant: pd.DataFrame, study: dict) -> tuple[pd.DataFrame, dict, pd.Series, World]:
@@ -186,20 +192,57 @@ def words(r: dict, z: pd.Series, seen: dict, i: int, group: dict, agree: list, d
     return yes, no
 
 
-def ready(W, t: str, side: int, h: int, report_in: float) -> str:
-    """The readiness of a stock that is on the page without being a new or running opportunity."""
-    i = np.array([W.T - 1])
-    return RD.STATES[int(RD.look(W, i, i, np.array([W.pos[t]]), side, h, np.array([report_in]))["state"][0])]
-
-
-def why_not(r: dict, e: dict | None, cover: float, hard: bool, doubt: bool) -> list[str]:
-    """What keeps a lead from the next class."""
+def why_not(r: dict, e: dict | None, cover: float, hard: bool, doubt: bool, checks: list[dict]) -> list[str]:
+    """What keeps a lead from the next class. checks: trade/promote.py, for its exact strategy."""
     c = r["class"]
     if c == B.OBSERVE:
         return [x for x, m in (("A price day of the last three months is doubtful", doubt), ("fewer than two engines are strong for it", r["yes"] < 2), ("an engine is strong against it", r["no"] > 0), ("too few facts are known", cover < B.COVER)) if m]
     if c == B.RESEARCH:
         return [x for x, m in (("past cases of this very strategy did not make money after costs in both periods", not B.paid(e)), ("it has already run", not r["near"]), ("its shares are probably hard to borrow", hard)) if m]
-    return ["its past gains could be luck" if not (e or {}).get("proven") else "", "its forward test has no 20 finished evenings yet"] if c == B.PAPER else []
+    if c != B.PAPER:
+        return []
+    luck, rest = [x for x in checks if x["what"] == PM.PAST], [x for x in checks if x["what"] != PM.PAST]
+    return [x for x, m in (("its past gain could be luck", not all(x["ok"] for x in luck)), (f"its paper trades meet {sum(x['ok'] for x in rest)} of the {len(rest)} lines needed", not all(x["ok"] for x in rest))) if m]
+
+
+def promotion(trades: dict, seen: pd.DataFrame | None, events: pd.DataFrame | None, world: World, strategies: list[str]) -> dict[str, list[dict]]:
+    """{strategy: the checklist for `validated`}, from what was written down before tonight. Its account is worked out only when every other line is met."""
+    past, out, none = {e["strategy"]: e for e in trades["evidence"].values()}, {}, pd.DataFrame(columns=PT.EVENT)
+    for y in dict.fromkeys(strategies):
+        rec, m = PM.record(seen, none if events is None else events, list(world.days), y), None
+        if PM.nearly(past.get(y), rec):
+            x = seen[seen["strategy"].eq(y)].assign(t=lambda v: v["first"].map(world.day), word=lambda v: v["side"], side=lambda v: v["side"].map(LG.SIDE))
+            st = PT.standing(world, x, R.plan(x["main"].iloc[0])).merge(x[["id", "order", "sector", "dollars", "vol_21", "si", "sd"]], on="id")
+            m = PM.money(world, st, pd.Series(world["spy_c"], world.days).pct_change())
+        out[y] = PM.checks(past.get(y), rec, m)
+    return out
+
+
+def standing_now(q: pd.DataFrame, had: pd.DataFrame | None, world: World, as_of: str) -> list[str]:
+    """How ready each of tonight's rows is, judged from the evening it was first seen."""
+    t, out = world.day[as_of], np.zeros(len(q), int)
+    first = PT.identify(q, had[had["ticker"].isin(world.pos) & had["first"].isin(world.day)] if had is not None else None, world.day, as_of)["first"].map(world.day).to_numpy(int)
+    for (h, w), i in q.reset_index(drop=True).groupby(["h", "side"]).indices.items():
+        g = q.iloc[i]
+        out[i] = RD.look(world, first[i], np.full(len(i), t), np.array([world.pos[x] for x in g["ticker"]]), LG.SIDE[w], int(h), g["report_in"].to_numpy(float))["state"]
+    return [RD.STATES[k] for k in out]
+
+
+def instructions(events: pd.DataFrame | None) -> dict[tuple, dict]:
+    """{(opportunity, plan): the order as it was written down on its first evening}."""
+    x = events[events["what"].eq("order")].drop_duplicates(["id", "plan"]) if events is not None else []
+    return {(r["id"], r["plan"]): {**json.loads(r["note"]), "until": None, "shares": int(r["shares"]), "written": r["session"], "signal": r["price"]} for r in x.to_dict("records")} if len(x) else {}
+
+
+def turning(reg: dict, z: pd.DataFrame, study: dict, names: pd.Series) -> list[dict]:
+    """Stocks that began to turn tonight, strongest engines first, with what became of past ones. Each is a thing to watch, not a trade: none of these turns has beaten like stocks in the past."""
+    s, out = reg["stocks"], []
+    for k, (name, now_) in {**{n: (v[0], v[2]) for n, v in GS.TURNS.items()}, "group": ("Weak group to emerging", "")}.items():
+        g, old = s[s[f"turn_{k}"].eq(0)], study.get("turns", {}).get(k)
+        g = g.assign(_o=z["average"].reindex(g.index)).sort_values("_o", ascending=False, kind="stable")
+        out.append({"turn": k, "name": name, "confirmed_by": now_, "count": len(g), "stocks": [{"ticker": t, "name": names.get(t), "group": r["group_name"], **{c: float(r[c]) for c in ("half", "month", "ahead")}} for t, r in g.head(SHOWN + 2).iterrows()],
+                    "past": old and {p: {c: old[p][c] for c in ("cases", "confirmed", "lead", "matched")} for p in ("early", "late")}})
+    return out
 
 
 def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
@@ -211,16 +254,29 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
         return None
     home = root / "board"
     (home / "engines").mkdir(parents=True, exist_ok=True)
-    js = lambda p: json.loads(Path(p).read_text())
-    signals = js(Path(data_dir, "strategy_signals.json"))
-    as_of, intel = signals["as_of"], js(root / "intel.json")
+    missing: list[str] = []
+
+    def js(p, what):
+        try:
+            return json.loads(Path(p).read_text())
+        except (OSError, ValueError):
+            missing.append(what)
+            return {}
+    signals, intel = js(Path(data_dir, "strategy_signals.json"), "the named strategies"), js(root / "intel.json", "the state of industries")
+    as_of = signals.get("as_of") or max(p.stem for p in (root / "quant/scores").glob("*.parquet"))
+    if intel and intel.get("as_of", as_of) != as_of:
+        missing.append(f"the state of industries (it is from {intel['as_of']})")
+        intel = {}
     day, D = evening(data_dir, str(root), as_of)
     day = day[day.index.isin(D.pos)]
     quant = kept(root / "quant", as_of).reindex(day.index)
     stamp, late = now.isoformat(timespec="seconds"), not in_time(as_of, now, PL.sessions_after(as_of, 1))
     paths = {k: home / f"{k}.parquet" for k in ("leads", "picks", "ends", "moves")}
     had = {k: pd.read_parquet(p) if p.exists() else None for k, p in paths.items()}
-    up = pd.read_parquet(Path(data_dir, "earnings_upcoming.parquet"), columns=["ticker", "report_date", "timing"])
+    up = Path(data_dir, "earnings_upcoming.parquet")
+    if not up.exists():
+        missing.append("the coming earnings reports")
+    up = pd.read_parquet(up, columns=["ticker", "report_date", "timing"]) if up.exists() else pd.DataFrame({"ticker": [], "report_date": [], "timing": []}, dtype=object)
     up = up[up["report_date"].astype(str).str[:10] > as_of].sort_values("report_date").drop_duplicates("ticker")
     upcoming = {r["ticker"]: {"date": str(r["report_date"])[:10], "timing": r["timing"]} for r in up.to_dict("records")}
     end = (pd.Timestamp(as_of) + pd.Timedelta(days=100)).strftime("%Y-%m-%d")
@@ -234,9 +290,10 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     sessions, res = list(D.I), pd.read_parquet(root / "quant/results.parquet") if (root / "quant/results.parquet").exists() else pd.DataFrame()
     bench = pd.read_parquet(root / "quant/bench.parquet") if (root / "quant/bench.parquet").exists() else None
     desk, seen_, events_ = home / "paper", PT.read(home / "paper/seen"), PT.read(home / "paper/events")
-    before = [] if events_ is None else PT.judge(seen_, events_[events_["known_on"] < as_of], sessions, F.ENOUGH)     # as it stood before tonight: a second run must give the same classes
     mains = {m.id for m in (main_plan(trades, w, h) for w in ("buy", "short") for h in F.HOLDS)}
-    by = {r["strategy"]: r for r in before if r["plan"] in mains}
+    lists_ = [R.strategy(k, w, h, main_plan(trades, w, h)) for k, v in B.KINDS.items() for h in v[1] for w in ("buy", "short")]
+    checks = promotion(trades, seen_, None if events_ is None else events_[events_["known_on"] < as_of], W_, lists_)            # as it stood before tonight: a second run must give the same classes
+    by = {y: {"strategy": y, "passed": PM.passed(c)} for y, c in checks.items()}
     q = leads(z, swing, study, trades, report, doubt, by)
     price = dict(zip(D.cols, D.raw.iloc[-1].astype(float)))
     one, rate, rate_hard = (pd.Series(f, z.index) for f in (X.one_way(z["dollars"], z["vol_21"]), X.borrow_rate(z["si"], z["dollars"]), X.borrow_hard(z["si"], z["dollars"])))
@@ -250,14 +307,26 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     q["industry"], q["sector"] = q["ticker"].map(sec["industry"]), q["ticker"].map(sec["sector"])
     for k in ("dollars", "vol_21", "si"):
         q[k] = q["ticker"].map(z[k]).astype(float)
-    q["sd"], q["market"] = q["swing"], intel["market"]["state"]
-    show = []
-    for (k, w), g in q.assign(rank_=q["class"].map(ORDER)).sort_values(["rank_", "order"], ascending=[True, False]).groupby(["kind", "side"], sort=False):
-        if k != "watch":
-            g = g[g["class"].ne(B.OBSERVE)]
-        show.append(g.drop_duplicates("ticker").head(SHOWN))
-    show = pd.concat(show) if show else q.iloc[:0]
-    q["shown"] = q.index.isin(show.index)
+    # the regimes of tonight. The board is there without them, and says so
+    study8, reg = SU.shipped(), None
+    try:
+        reg = GT.read(D, z, swing)
+    except Exception:                                                                  # noqa: BLE001: whatever is wrong with this layer must not take the opportunities away
+        traceback.print_exc()
+        missing.append("market, group and stock regimes")
+    mk = intel["market"] if intel else {"state": reg["market"]["state"] if reg else "not known", "since": as_of, "sessions": reg["market"]["sessions"] if reg else 0}
+    q["sd"], q["market"] = q["swing"], mk["state"]
+    q["ready"] = standing_now(q, PT.past(home / "paper"), W_, as_of)
+    conditions = [[] for _ in range(len(q))]
+    if reg:
+        facts_ = reg["stocks"].to_dict("index")
+        conditions = [SU.meets(study8, x.kind, x.side, int(x.h), facts_[x.ticker]) for x in q.itertuples()]
+        q["regime"], q["group_regime"], q["form"] = reg["market"]["state"], q["ticker"].map(reg["stocks"]["group_name"]), [GS.FORMS[int(facts_[t]["form"])] for t in q["ticker"]]
+    q["usable"] = [0 if not (u := [c["met"] for c in v if c["usable"]]) else 1 if all(u) else -1 for v in conditions]
+    pos = K.rank(q)[["rank", "of", "above", "below", "why"]].rename(columns={"why": "why_rank"})
+    q = q.join(pos)
+    q["shown"] = K.shown(q, SHOWN)
+    show, met = q[q["shown"]], {(x.ticker, x.side, x.kind, x.h): c for x, c in zip(q.itertuples(), conditions)}
     # written once, before the next open; a second run shows the same evening
     lines, f = home / "evenings.jsonl", home / f"engines/{as_of}.parquet"
     book, picked = had["leads"], had["picks"]
@@ -272,10 +341,14 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
             save(picked, paths["picks"])
             J.note(lines, {"as_of": as_of, "stocks": len(z), "leads": len(q), **{c: int(q["class"].eq(c).sum()) for c in ORDER}, "code": {k: J.sha((ROOT / "src/barstore" / k).read_bytes()) for k in CODE}, "study": J.sha((ROOT / "src/barstore/alpha/study.json").read_bytes()),
                            "engines": J.sha(f.read_bytes()), "list": J.sha(new.drop(columns=["recorded_at"]).to_json().encode()), "prices": J.versions(D, None)["prices"]}, stamp)
+        if reg:
+            PT._once(reg["stocks"].rename_axis("ticker").reset_index(), home / f"regimes/{as_of}.parquet")
         PT._once(up.loc[up["ticker"].isin(z.index), ["ticker", "report_date", "timing"]].astype(str).reset_index(drop=True), home / f"reports/{as_of}.parquet")
     judged = F.judge(picked, res, sessions, bench) if picked is not None and len(picked) else []
     raw = (D.raw / D.c).where(D.o.notna()).ffill().bfill().to_numpy(float)
     pt = PT.night(desk, W_, q[q["kind"].ne("watch")], as_of, stamp, late, raw, J.sha("".join((ROOT / "src/barstore" / k).read_text() for k in CODE).encode()))
+    written = pt["seen"][~pt["seen"]["reconstructed"].astype(bool)] if len(pt["seen"]) else pd.DataFrame(columns=LG.FACTS)
+    LG.night(desk / "accounts", W_, written, as_of, stamp, late, raw, J.sha("".join((ROOT / "src/barstore" / k).read_text() for k in CODE).encode()))
     record = PT.judge(pt["seen"][~pt["seen"]["reconstructed"]] if len(pt["seen"]) else None, pt["events"], sessions, F.ENOUGH) if pt["events"] is not None else []
     stand, ends = pt["stand"], endings(W_, pt["seen"], pt["stand"], had["ends"], as_of)
     moves = misses(D, book if book is not None else pd.DataFrame(columns=["as_of", "side", "ticker", "class"]), home, had["moves"], as_of)
@@ -284,8 +357,8 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
             save(x, paths[k])
     # the page
     from barstore.system import rulebook
-    who = named(signals, {(r["n"], r["side"]): r["grade"] for r in rulebook.RESULTS["rows"]})
-    group = {g["name"]: g["state"] for g in [*intel["industries"], *intel["sectors"]]}
+    who = named(signals, {(r["n"], r["side"]): r["grade"] for r in rulebook.RESULTS["rows"]}) if signals else {}
+    group = {g["name"]: g["state"] for g in [*intel["industries"], *intel["sectors"]]} if intel else {}
     cases = root / "alike.parquet"
     now_ = z.assign(**{f"{c}_up_size": z[f"{c}_up_size"] for c in W.CATEGORIES})
     like = A.similar(now_, sorted(set(show["ticker"])), pd.read_parquet(cases)) if cases.exists() and len(show) else {}
@@ -302,6 +375,8 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     trade = {x["id"]: x for x in stand.to_dict("records")} if len(stand) else {}
     first_close = pt["seen"].set_index("id")["close"].to_dict() if len(pt["seen"]) and "close" in pt["seen"] else {}
     made = pt["events"][pt["events"]["what"].eq("opened")].set_index(["id", "plan"])["price"].to_dict() if pt["events"] is not None else {}
+    given = instructions(pt["events"])
+    filled = pt["events"][pt["events"]["what"].eq("opened")].set_index(["id", "plan"])["session"].to_dict() if pt["events"] is not None else {}
     third = q[q["open"]].groupby(["h", "side"])["vol_21"].rank(pct=True).clip(upper=.999).mul(3).apply(np.floor)
     third = dict(zip(zip(q.loc[third.index, "ticker"], q.loc[third.index, "side"], q.loc[third.index, "h"]), third))
     also = q.groupby(["ticker", "side"])["kind"].agg(lambda x: list(dict.fromkeys(x))).to_dict()
@@ -314,19 +389,25 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
         since_ = one_.get("first")
         wish = pd.DataFrame({"side": [s], "vol_21": [a["vol_21"]], "away": [float(P.distances(float(swing[t]), h)[0])]})
         agree, differ = [x for x in mine if x["side"] == r["side"]], [x for x in mine if x["side"] != r["side"]]
-        yes, no = words(r, a, seen, at[t], group, agree, differ, intel["market"]["state"])
+        yes, no = words(r, a, seen, at[t], group, agree, differ, mk["state"])
         u, cat = "up" if s > 0 else "dn", B.WAVE[h]
+        f8 = reg["stocks"].loc[t] if reg else None
+        like8 = SU.past(study8, r["kind"], r["side"], h, reg["market"]["state"], f8["group_name"]) if reg else []
+        no += [f"Lost money in both past periods when {'the market was' if c['what'] == 'market' else 'its group was'} {c['state']}, as now" for c in like8 if c["poor"]]
+        was_, next_ = given.get((one_.get("id"), r["main"])), PT.order(plan_, s, h, price[t], float(swing[t]), max(int(PT.EQUITY * PT.EACH // price[t]), 1), PL.sessions_after(as_of, 1))
         like_ = like.get(t)
         story = catalysts(t, sec["name"].get(t), day.loc[t].to_dict(), sessions, upcoming, news.iloc[tags.get(t, [])].sort_values("at", ascending=False))
         rows.append({k: r[k] for k in ("ticker", "side", "kind", "h", "class", "place", "close", "industry", "near")} | {
             "name": sec["name"].get(t), "sector": sec["sector"].get(t), "group": group.get(r["industry"]), "persona": Y.PERSONA[h], "also": [k for k in also[(t, r["side"])] if k != r["kind"]],
             "wave": {"type": B.TYPES[h], "state": B.STATES[int(r["state"])], "sessions": int(a[f"{cat}_{u}_days"]), "travelled": float(a[f"{cat}_{u}_size"])},
             "engines": {k: {"place": 50 + 100 * s * float(np.nan_to_num(a[f"{k}_dir"])), "cover": float(a[f"{k}_cover"]), "run": int(s * a[f"{k}_run"]), "gain": 100 * s * float(np.nan_to_num(a[f"{k}_gain"]))} for k in E.NAMES},
-            "large": 100 * float(a[f"large_{h}"]), "cover": float(U.coverage(z.loc[[t]])[0]), "for": yes, "against": no, "why_not": [x for x in why_not(r, e, float(U.coverage(z.loc[[t]])[0]), there[t] == X.WORDS[X.HARD], t in doubt) if x],
+            "large": 100 * float(a[f"large_{h}"]), "cover": float(U.coverage(z.loc[[t]])[0]), "for": yes, "against": no, "why_not": [x for x in why_not(r, e, float(U.coverage(z.loc[[t]])[0]), there[t] == X.WORDS[X.HARD], t in doubt, checks.get(r["strategy"], [])) if x],
             "plan": P.tonight(price[t], float(swing[t]), s, h, fee(t, r["side"], h)) | ({"borrow": float(rate[t]), "borrow_hard": float(rate_hard[t]), "available": there[t]} if s < 0 else {}), "dollars": float(a["dollars"]), "swing": float(swing[t]), "id": one_.get("id"), "first": since_, "rebuilt": bool(mind.get("reconstructed", False)), "until": PL.sessions_after(since_ or as_of, h), "strategy": r["strategy"], "open": bool(r["open"]),
-            "ready": mind.get("state") or ready(W_, t, s, h, r["report_in"]), "change": mind.get("change", "new"), "why_changed": mind.get("why"), "order": PT.order(plan_, s, h, price[t], float(swing[t]), max(int(PT.EQUITY * PT.EACH // price[t]), 1), PL.sessions_after(as_of, 1)) | {"words": plan_.words()},
+            "ready": mind.get("state") or r["ready"], "change": mind.get("change", "new"), "why_changed": mind.get("why"), "order": (next_ if was_ is None else was_ | {"until": PL.sessions_after(was_["written"], 1)}) | {"words": plan_.words(), "original": was_ is not None}, "next_order": next_,
+            "view": K.view(mind.get("state") or r["ready"], r["kind"]), "rank": int(r["rank"]), "of": int(r["of"]), "why_rank": r["why_rank"], "conditions": met[me], "like_now": like8,
+            "regime": f8 is not None and {"group": f8["group_name"], "form": GS.FORMS[int(f8["form"])], "turns": [n for n in (*GS.TURNS, "group") if np.isfinite(f8[f"turn_{n}"])], **{k: bool(f8[k]) if k == "faster" else float(f8[k]) for k in FACTS}} or None,
             "sizes": {k: round(float(PF.wish(k, wish, PF.Limits())[0]), 4) for k in R.SIZES}, "range": RG.tonight(trades, r["kind"], r["side"], h, third.get((t, r["side"], h)), float(swing[t]), price[t]),
-            "paper": None if tr is None or since_ == as_of else {"status": TF.ENTRY[tr["entry"]] if tr["entry"] != TF.OPENED else TF.EXIT[tr["how"]], "signal": first_close.get(one_["id"]), "fill": made.get((one_["id"], r["main"])), "ret": None if tr["entry"] != TF.OPENED or not np.isfinite(tr["ret"]) else float(tr["ret"]), "days": int(tr["days"])},
+            "paper": None if tr is None or since_ == as_of else {"status": TF.ENTRY[tr["entry"]] if tr["entry"] != TF.OPENED else TF.EXIT[tr["how"]], "signal": first_close.get(one_["id"]), "session": filled.get((one_["id"], r["main"])), "fill": made.get((one_["id"], r["main"])), "ret": None if tr["entry"] != TF.OPENED or not np.isfinite(tr["ret"]) else float(tr["ret"]), "days": int(tr["days"])},
             "catalysts": story, "report": upcoming.get(t, {}).get("date"), "strategies": [x["name"] for x in agree[:4]], "alike": like_ and {"cases": like_["cases"], "h": (k_ := "21" if h <= 21 else "63"), **like_["holds"][k_], "closest": like_["closest"][:3]},
             "forward": (fr := now_by.get(r["strategy"])) and {k: fr.get(k) for k in ("evenings", "over", "seen", "opened", "open", "closed", "expired", "no_result", "net", "low", "high")}})
     alive_ = pt["now"]
@@ -344,19 +425,13 @@ def run(data_dir: str, now: dt.datetime | None = None) -> dict | None:
     unique = {w: {"stocks": int(o.loc[o["side"] == w, "ticker"].nunique()), "records": int((o["side"] == w).sum())} for w in ("buy", "short")} | {"stocks": int(o["ticker"].nunique()), "records": len(o)}
     total = lambda rows_: {k: sum(x[k] for x in rows_) for k in ("seen", "opened", "open", "closed", "expired", "no_result")}
     shadow = [{"plan": R.plan(m).words(), "main": m in mains, "side": w, **total(g)} for m in dict.fromkeys([*mains, *[x["plan"] for x in record]]) for w in ("buy", "short") if (g := [x for x in record if x["plan"] == m and x["side"] == w])]
-    money = {}
-    for w, s_ in (("buy", 1), ("short", -1)):                                # two accounts: a shadow never uses their money
-        if len(stand) and (stand["side"] == s_).any():
-            x = stand[stand["side"] == s_]
-            d = PT.account(W_, pt["seen"][pt["seen"]["id"].isin(x["id"])].assign(t=lambda v: v["first"].map(W_.day)), x)
-            if d is not None and len(d):
-                spy = W_["spy_c"]
-                money[w] = {"start": str(d.index[0]), "equity": round(float(d["equity"].iloc[-1])), "fall": round(float((d["equity"] / d["equity"].cummax() - 1).min()), 5), "held": int(d["held"].iloc[-1]), "spy": round(float(PT.EQUITY * spy[-1] / spy[W_.day[str(d.index[0])]]))}
+    money = LG.summary(desk / "accounts")
     m = moves[moves["today"] == as_of] if len(moves) else moves
     caught = [{"h": int(h), "side": w, "moves": len(g), **{k: int(g["was"].eq(v).sum()) for k, v in (("named", "named"), ("wrong", "named the other way"), ("seen", "seen, not named"))}, "page": None if g["page"].isna().all() else int(g["page"].eq("yes").sum())} for (h, w), g in m.groupby(["h", "side"])] if len(m) else []
     counts = {k: {w: {c: int(((q["kind"] == k) & (q["side"] == w) & (q["class"] == c)).sum()) for c in ORDER} for w in ("buy", "short")} for k in B.KINDS}
-    out = clean({"as_of": as_of, "trade_date": PL.sessions_after(as_of, 1), "updated": stamp, "stocks": len(z), "market": {k: intel["market"][k] for k in ("state", "since", "sessions")}, "rows": rows, "counts": counts, "kinds": {k: {"name": v[0], "why": v[2]} for k, v in B.KINDS.items()},
-                 "classes": B.CLASSES, "engines": {k: {"name": e.name, "idea": e.idea, "h": e.horizon, "fails": e.fails} for k, e in E.ENGINES.items()}, "way": study["way"], "monitor": monitor, "unique": unique, "readiness": RD.WORDS, "size_words": R.SIZES, "begin": PT.EQUITY, "paper": {"rows": [x for x in record if x["plan"] in mains], "plans": shadow, "money": money, "whole": PT.unbroken(desk), "evenings": len(PT.log(desk / "evenings.jsonl"))}, "caught": caught, "reasons": LS.tally(ends) if len(ends) else [], "reason_words": LS.REASONS, "evidence_of": trades["made"], "promote": LS.PROMOTE,
+    out = clean({"as_of": as_of, "trade_date": PL.sessions_after(as_of, 1), "updated": stamp, "stocks": len(z), "missing": missing, "market": {k: mk[k] for k in ("state", "since", "sessions")}, "regime": reg and {k: reg[k] for k in ("market", "industries", "sectors")}, "turning": turning(reg, z, study8, sec["name"]) if reg else [], "checks": {y: c for y, c in checks.items() if y in {x["strategy"] for x in rows}}, "views": K.VIEWS,
+                 "conditions_found": {"tested": len(study8.get("verdicts", {})), "usable": sum(v["usable"] for v in study8.get("verdicts", {}).values())}, "rows": rows, "counts": counts, "kinds": {k: {"name": v[0], "why": v[2]} for k, v in B.KINDS.items()},
+                 "classes": B.CLASSES, "engines": {k: {"name": e.name, "idea": e.idea, "h": e.horizon, "fails": e.fails} for k, e in E.ENGINES.items()}, "way": study["way"], "monitor": monitor, "unique": unique, "readiness": RD.WORDS, "size_words": R.SIZES, "begin": PT.EQUITY, "paper": {"rows": [x for x in record if x["plan"] in mains], "plans": shadow, "money": money, "whole": PT.unbroken(desk) and LG.unbroken(desk / "accounts"), "evenings": len(PT.log(desk / "evenings.jsonl"))}, "caught": caught, "reasons": LS.tally(ends) if len(ends) else [], "reason_words": LS.REASONS, "evidence_of": trades["made"], "promote": LS.PROMOTE,
                  "record": [r for r in judged if not r["score"].startswith("class observation")], "needed": F.ENOUGH, "evenings": 0 if picked is None else int(picked["as_of"].nunique()), "since": None if picked is None else str(picked["as_of"].min()), "whole": J.whole(lines)})
     (root / "board.json.tmp").write_text(json.dumps(out, allow_nan=False, separators=(",", ":")))
     os.replace(root / "board.json.tmp", root / "board.json")

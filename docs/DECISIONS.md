@@ -1997,3 +1997,16 @@ Evidence: `docs/PHASE_7_REPORT.md`, rules in `docs/research/2027-01-01-phase-6-1
 Verdict: no entry, stop or exit beat the plan in use beyond luck. Waiting for an entry missed more than it saved for buys. Compression says how far a stock may move, not which way.
 Change: every new opportunity is written down with its order and nine shadow plans before the open. A first run of the momentum account was wrong and was withdrawn.
 **Do not.** Read "strengthening" or "ready" as a better chance. It was measured and is not one.
+
+## 2027-01-01 — Phase 7.1: no result without a trusted price, no conclusion changed
+
+Evidence: `docs/PHASE_7_1_REPORT.md`. 1,339 exits at doubtful prices removed; 103 of 640 account results moved by more than a point a year, none from gain to loss or back.
+Change: paper accounts are an account book that is only added to; "validated" needs ten checks, among them 60 finished evenings and 100 trades; the first order of an idea stays as written.
+**Do not.** Read a short account that lost less after the correction as better. Its money was tied up, not earning.
+
+## 2027-01-01 — Phase 8: market states describe, they do not choose; 0 of 16 hypotheses hold
+
+Evidence: `docs/PHASE_8_REPORT.md`, rules in `docs/research/2027-01-01-phase-7-1-and-8-rules.md`. 24 strategies in every market, group and stock state, five kinds of turn, breakouts, learned waves, six momentum accounts.
+Verdict: no state made a strategy better beyond luck. Momentum as it is earned more than every version with conditions. Waves can be forecast in size, hardly in direction.
+Change: states, warnings and the reason for a rank are on the board; ranks use only evidence, readiness and engines. Study results are kept only when two runs agree in every byte, because three of about 180 runs went wrong for a cause not found.
+**Do not.** Switch strategies by market state, or read the nine good-looking combinations as findings. They were picked after the fact.
