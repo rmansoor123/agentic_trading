@@ -1,5 +1,7 @@
 # Phase 6.1: six corrections before managing trades (2027-01-01)
 
+> **Corrected on 2027-01-02.** Dollars traded, company size and ratios to price were wrong before share splits. The studies were repeated; the numbers that count now are in the result files and there. See `docs/PHASE_9_1_REPORT.md`, section 1. The text below is as it was written.
+
 Rules: `docs/research/2027-01-01-phase-6-1-and-7-rules.md`, part A. Both test periods, 2017 to 2020 and 2021 to 2026, had been looked at before.
 
 ## The answer

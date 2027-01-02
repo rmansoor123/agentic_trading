@@ -1,5 +1,7 @@
 # Phase 5, first version (2027-01-01)
 
+> **Corrected on 2027-01-02.** Dollars traded, company size and ratios to price were wrong before share splits. The studies were repeated; the numbers that count now are in the result files and there. See `docs/PHASE_9_1_REPORT.md`, section 1. The text below is as it was written.
+
 Request: `docs/research/2027-01-01-user-phase-4-1-and-5.md`, parts B, C and D. Rules, written before any result: `docs/research/2027-01-01-phase-4-1-and-5-rules.md` (changes after a result are listed at its end). Phase 4.1 passed its gate first: `docs/PHASE_4_1_REPORT.md`.
 Models learn on all years before the one they predict. Results are shown for 2017 to 2020 and 2021 to 2026. Earlier phases looked at both, so agreement shows consistency, not proof. Only the forward journal is independent.
 

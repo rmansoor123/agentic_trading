@@ -101,9 +101,15 @@ def latest(data, day: str) -> dict[str, dict]:
     return _kept[k]
 
 
+def _missed(have: list) -> list:
+    """Sessions between the first and the last evening that were not kept. Lost for good: nobody sells them to us."""
+    from barstore.registry import fresh
+    return fresh._gaps(have)
+
+
 def coverage(data) -> dict:
     have = days(data)
     from barstore.schwab import snapshots
     st = snapshots.report(str(data))
-    return {"evenings": len(have), "first": have[0] if have else None, "last": have[-1] if have else None, "stocks": st.get("underlyings"), "missed": st.get("missed"), "taken": "once a day, about 35 minutes before the close (the day's volume is then not complete)", "open_contracts": "as of the morning of that day", "needed": ENOUGH, "testable": len(have) >= ENOUGH,
+    return {"evenings": len(have), "first": have[0] if have else None, "last": have[-1] if have else None, "stocks": st.get("underlyings"), "missed": _missed(have), "taken": "once a day, about 35 minutes before the close (the day's volume is then not complete)", "open_contracts": "as of the morning of that day", "needed": ENOUGH, "testable": len(have) >= ENOUGH,
             "fields": [{"key": k, "name": a, "state": b} for k, (a, b) in FIELDS.items()], "never": "No statement about dealers, institutions or who started a trade: the chains do not show it."}

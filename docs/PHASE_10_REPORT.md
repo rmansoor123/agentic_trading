@@ -5,7 +5,7 @@ Request: `docs/research/2027-01-02-user-phase-9-1-and-10.md`. Gap assessment: `d
 ## The answer
 
 - **Every opportunity now has one identity, one plan, its evidence and its history**, whichever page found it. On the evening of Dec 31: 869 opportunities in 418 stocks from 8 modules; 77 stocks named by several, 19 as buy and as short.
-- **No strategy is validated.** Of 219 exact plans, @@COUNTS@@.
+- **No strategy is validated.** Of 219 exact plans, 21 were never tested as they are, 118 are inconclusive and 62 rejected.
 - **1 of 13 new hypotheses held, and it is about size, not side**: when sales growth changes pace, a large move is likelier than the stock's usual swings say.
 - **The board's order does not pick better opportunities** than taking all of them.
 - **The older results were too kind.** A data fault made later winners look larger. Corrected, the momentum account made 14.1% a year since 2021, not 16.9%, against 13.4% for the S&P 500.
@@ -50,7 +50,17 @@ States: Discovered, Watchlist, Forming, Qualified, Waiting for trigger, Ready, T
 
 ## 3. A strategy and its evidence
 
-@@CLASSES@@
+| Word | Meaning | Plans |
+|---|---|---|
+| Descriptive | Names no trade | 14 |
+| Untested | This exact plan was never tested | 21 |
+| Researched | Tested, but before costs or only on companies that still trade | 4 |
+| Promising | Made money after costs in both periods, beyond luck, all tries counted | 0 |
+| Inconclusive | Could be luck either way | 118 |
+| Rejected | Lost, or did worse than the average stock, in both periods | 62 |
+| Validated | A person judged the forward record sufficient | 0 |
+
+Followed forward: 123 on paper, 18 without orders.
 
 "Passed", "proven" and "tested" are gone from the pages where they meant less than they said. In the strategy library "Passed our tests" is now "Signal held up, before costs".
 
@@ -88,15 +98,40 @@ One opportunity can fit several. Each kind has its needs, what is missing, its b
 
 Both periods had been looked at before, so this is development evidence. Corrected together (Holm). Data with the repaired volume, two equal runs.
 
-@@HYP@@
+| | Question | 2017 to 2020 | 2021 to 2026 | |
+|---|---|---|---|---|
+| 1 | The board's order picks better buys than all eligible | -0.05% (-0.39 to +0.33) | +0.21% (-0.09 to +0.50) | did not hold |
+| 2 | The board's order picks better shorts than all eligible | -0.13% (-0.35 to +0.07) | -0.06% (-0.36 to +0.22) | did not hold |
+| 3 | It picks better buys than momentum does | -0.34% (-0.76 to +0.12) | +0.08% (-0.45 to +0.61) | did not hold |
+| 4 | It picks better shorts than momentum does | -0.15% (-0.92 to +0.51) | -0.50% (-1.14 to +0.12) | did not hold |
+| 5 | Contribution to the index tells more than size, momentum and strength | +0.000 (-0.010 to +0.010) | +0.002 (-0.011 to +0.014) | did not hold |
+| 6 | Persistent contributors go on | -0.008 (-0.016 to +0.001) | -0.013 (-0.022 to -0.003) | did not hold |
+| 7 | Accelerating contributors go on | -0.022 (-0.054 to +0.009) | +0.009 (-0.016 to +0.036) | did not hold |
+| 8 | An industry changing places announces large moves | +0.014 (+0.005 to +0.022) | +0.004 (-0.002 to +0.010) | did not hold |
+| 9 | An industry moving up announces the side | -0.035 (-0.058 to -0.014) | -0.011 (-0.033 to +0.012) | did not hold |
+| 10 | Sales changing pace announce large moves | +0.063 (+0.053 to +0.072) | +0.066 (+0.054 to +0.078) | **held** |
+| 11 | Sales speeding up announce the side | -0.030 (-0.058 to -0.000) | -0.033 (-0.054 to -0.013) | did not hold |
+| 12 | Much news announces large moves | +0.007 (+0.001 to +0.012) | -0.024 (-0.033 to -0.014) | did not hold |
+| 13 | The tone of news announces the side | -0.024 (-0.060 to +0.006) | -0.004 (-0.016 to +0.007) | did not hold |
 
-**The first run of this study was wrong and is kept in the ledger.** It used the faulty volume, and an independent review of the code found three faults of mine: "three-month strength" was the strength of the stock's sector, filing dates that cannot be true were believed, and industries were ranked by stocks instead of by industries. All were repaired because they broke the written rules, not because of a result. The one hypothesis that holds also held in the first run.
+1 to 4: difference a trade after costs. The others: rank correlation with what size, momentum, strength or swings leave unexplained.
+
+**The first run of this study was wrong and is kept in the ledger.** It used the faulty volume, and an independent review of the code found three faults of mine: "three-month strength" was the strength of the stock's sector, filing dates that cannot be true were believed, and industries were ranked by stocks instead of by industries. All were repaired because they broke the written rules, not because of a result. The one hypothesis that holds was as clear in the first run (+0.059 and +0.066).
 
 ### Ranking
 
 Best fifth of each day, 21 sessions, after costs, against the average stock:
 
-@@RANK@@
+| Picked by | Buys 2017 to 2020 | Buys 2021 to 2026 | Shorts 2017 to 2020 | Shorts 2021 to 2026 |
+|---|---|---|---|---|
+| Everything on the board | -0.26% | -0.31% | -0.66% | -0.39% |
+| Random | -0.56% to -0.02% | -0.50% to -0.07% | -0.84% to -0.46% | -0.55% to -0.24% |
+| The board's order | -0.31% | -0.10% | -0.79% | -0.45% |
+| Momentum | +0.03% | -0.18% | -0.64% | +0.06% |
+| Three-month strength | -0.17% | -0.26% | -0.75% | -0.32% |
+| Calm stocks | -0.51% | -0.17% | -0.26% | -0.44% |
+| Most traded | +0.09% | -0.06% | -0.40% | -0.09% |
+| Wild stocks | -0.00% | -0.40% | -0.84% | -0.20% |
 
 Random is the range of 200 blind picks. Expected net value by fifth of the order is on the page; the best fifth of buys gained +0.2% a trade since 2021 and was level with the average stock.
 
@@ -104,7 +139,12 @@ Random is the range of 200 blind picks. Expected net value by fifth of the order
 
 Lists of 20 a day for a close 20% away within 21 sessions, 2021 to 2026:
 
-@@LISTS@@
+| Built from | Right (any stock: 16%) | Went up first | As buys, after costs | As shorts | Found of all large moves |
+|---|---|---|---|---|---|
+| swings | 63% | 47% | -2.9% | +2.2% | 4.9% |
+| swings, momentum, strength | 67% | 48% | -1.6% | +1.0% | 5.2% |
+| with compression | 54% | 51% | +0.0% | -0.6% | 4.2% |
+| with industry, sales, news | 53% | 51% | -0.3% | -0.3% | 4.1% |
 
 Large moves can be announced, their side cannot. The lists of wild stocks lost as buys since 2021 and lost as shorts before, so neither side is a strategy. A list of 20 finds about one in twenty of all large moves.
 
@@ -116,13 +156,24 @@ Contribution follows the stock's return (rank correlation 0.87) and its weight (
 
 ### Options
 
-Schwab gives no history, so all starts with our first evening: 5 evenings since December 22, one missed (December 29), 530 stocks. Shown: put/call by volume and open contracts, their change, implied volatility and its change, expected move, skew, term structure. "Unusual volume" waits for 20 evenings. **No test was made.** One question is written down for after 60 evenings. Nothing is said about dealers, institutions or who started a trade.
+Schwab gives no history, so all starts with our first evening: 5 evenings since December 22, two missed (December 23 and 29), 530 stocks. Shown: put/call by volume and open contracts, their change, implied volatility and its change, expected move, skew, term structure. "Unusual volume" waits for 20 evenings. **No test was made.** One question is written down for after 60 evenings. Nothing is said about dealers, institutions or who started a trade.
 
 ## 7. Waves
 
 Seven definitions are written side by side in `registry/waves.py`; none was changed. Ten forecasts are kept apart:
 
-@@FORE@@
+| Forecast | State | |
+|---|---|---|
+| Chance of a large move, either way | supported | The one forecast that held in both periods. It follows the stock's usual swings closely and says nothing about the side. |
+| Chance to rise | experimental | Shown on the predicted lists. Right about as often as a coin. |
+| Chance to fall | experimental | The other side of the chance to rise, with the same weakness. |
+| Chance that a forming wave breaks out | supported | Breakouts are found more often than by chance. Buying them did not beat the average stock. |
+| Size of the expected move | supported | From the stock's own swings; shown as its usual move over the holding time. |
+| How much of the wave is left | not available | Only the spread of how past cases at the same stage ended is shown. It is not a forecast for the stock. |
+| How long it will last | not available | Never tested as a forecast. Holding times are fixed by the strategies, not estimated. |
+| How far it may go against the trade | experimental | The worst day by day of past cases, and the stock's own worst of a year. Gaps can be larger. |
+| Chance that it goes on | not available | Being in a later stage was tested as a reason to buy; no setup beat the average stock dependably in both periods. |
+| Chance that it ends | not available | Leaving a wave when it looked exhausted was tested against holding on and did not help in both periods. |
 
 ## 8. Looking back
 
@@ -139,11 +190,11 @@ Every output carries the session it belongs to and one word: current, waiting, s
 ## 10. Audit export
 
 ```
-cd /Users/ranakhan/ClaudeCodeTest/Agentic_Trading
+cd Agentic_Trading
 BARSTORE_DATA_DIR=./data .venv/bin/python scripts/export_audit.py
 ```
 
-About 40 seconds. Writes `/Users/ranakhan/ClaudeCodeTest/audit_exports/DATE/TIME-SESSION/`, outside the public repository, sends nothing anywhere, never overwrites. `--shots` adds pictures, without the four pages that show personal lists. For a schedule, the same line can go into a job before the open, at noon and after the close.
+About 40 seconds. Writes `../audit_exports/DATE/TIME-SESSION/`, outside the public repository, sends nothing anywhere, never overwrites. `--shots` adds pictures, without the four pages that show personal lists. For a schedule, the same line can go into a job before the open, at noon and after the close.
 
 @@EXPORT@@
 
@@ -151,7 +202,7 @@ Left out, and listed in its README: keys, tokens, the broker login, the user's o
 
 ## 11. Tests
 
-@@TESTS@@
+2,917 tests pass, 2 are skipped; the page build has no type errors. New: register, evidence, freshness, volume before splits, audit export, missed evenings and late jobs, short risk, looking back. An independent review of the code found eight faults; all are repaired and most have a test.
 
 ## 12. Limits
 

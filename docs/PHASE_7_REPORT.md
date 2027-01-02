@@ -1,5 +1,7 @@
 # Phase 7: managing trades (2027-01-01)
 
+> **Corrected on 2027-01-02.** Dollars traded, company size and ratios to price were wrong before share splits. The studies were repeated; the numbers that count now are in the result files and there. See `docs/PHASE_9_1_REPORT.md`, section 1. The text below is as it was written.
+
 Rules and 16 hypotheses: `docs/research/2027-01-01-phase-6-1-and-7-rules.md`, committed before the first result. Four changes made after a result are listed there.
 Periods: 2017 to 2020 and 2021 to 2026, after costs and borrowing. Both had been looked at before, so **only the paper trades can confirm anything**. "±" and brackets are 95% ranges.
 

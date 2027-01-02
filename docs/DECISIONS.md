@@ -2024,3 +2024,23 @@ Evidence: `docs/PHASE_9_REPORT.md`, rules in `docs/research/2027-01-01-phase-8-1
 Verdict: cutting momentum by its own swings did harm; limits on sectors and beta cut falls, much of it by holding cash; the index hedge cost more than it gave; matched shorts stay open, for lack of partners. Wave facts forecast the size of a move better (21 sessions), and nothing made money from it.
 Change: every lead says how it fits its account; the accounts have risk, stress and old sell-offs; five frozen accounts are followed forward and judged from 60 evenings.
 **Do not.** Read a smaller fall as a better portfolio without comparing it with the same rules at the same average size.
+
+## 2027-01-02 — Volume and share counts were wrong before splits: results of Phases 1 to 9 corrected
+
+Evidence: `docs/PHASE_9_1_REPORT.md`. The vendor restates old volume and share counts for later splits, but not old prices; we multiplied the two. Later winners looked larger, later failures smaller.
+Verdict: no conclusion turns around, and most good news got smaller. Momentum since 2021: 14.1% a year, not 16.9%; S&P 500 13.4%. Pullback buys for 5 sessions no longer made money in both periods and leave the paper accounts. Phase 9: 2 of 13 hold instead of 1, both about the size of moves.
+Change: `lab/volume.py` is the only way from volume to dollars. Not repeated: Phases 2 to 4, the Daily Book's account, the practice short lists; their evidence says so.
+**Do not.** Multiply a vendor's volume or share count by a price before asking whether both are of the same kind of share.
+
+## 2027-01-02 — Phase 9.1: the forward record holds only what was decided in time, and a test counts only for its own plan
+
+Evidence: `docs/PHASE_9_1_REPORT.md`, sections 2 to 4.
+Change: missed evenings stay missed; the clock is read at each writing; twelve parts of a plan must be equal before a test counts; borrowing is a guess and unknown is never treated as available; the program never says live or validated.
+**Do not.** Fill a missed evening afterwards, or quote a test of a similar plan as evidence.
+
+## 2027-01-02 — Phase 10: one register; 1 of 13 hypotheses holds, about size
+
+Evidence: `docs/PHASE_10_REPORT.md`, rules in `docs/research/2027-01-02-phase-10-rules.md`.
+Verdict: sales growth that changes pace announces large moves beyond the usual swings, not their side. The order of the board picks no better opportunities than taking all. Contribution to the index, its persistence and speed tell nothing beyond size, momentum and strength. More facts made the lists of early waves less precise. Options: not tested, five evenings.
+Change: every module's output goes into one register with identity, plan, evidence and history; no total score.
+**Do not.** Add the new facts to the ranking, or read a likely large move as a buy.

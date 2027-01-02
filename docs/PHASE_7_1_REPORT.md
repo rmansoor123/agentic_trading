@@ -1,5 +1,7 @@
 # Phase 7.1: corrections to Phase 7 (2027-01-01)
 
+> **Corrected on 2027-01-02.** Dollars traded, company size and ratios to price were wrong before share splits. The studies were repeated; the numbers that count now are in the result files and there. See `docs/PHASE_9_1_REPORT.md`, section 1. The text below is as it was written.
+
 Rules: `docs/research/2027-01-01-phase-7-1-and-8-rules.md`, part A, committed before the reruns.
 Everything affected was run again on the same 669,764 opportunities.
 

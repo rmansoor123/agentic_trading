@@ -37,3 +37,5 @@ The rule: bought at the open of the next market session. Each day the open comes
 What still differs on purpose, and says so: screens that follow single picks (plan, practice, ideas) show results **before** costs; strategy tests show them **after** costs, with the return before costs beside it.
 
 Since Phase 4.1, costs, borrowing and what happens at a fill come from `lab/execution.py` for all of them. Phase 5 adds no engine: `scripts/run_quant.py` and `scripts/precompute_quant.py` use the same prices, costs and `book/account.py`.
+
+Phase 10 adds no engine. `registry/review.py` measures earlier leads from the next open with the costs of `lab/execution.py`; the register reads what each module wrote and measures nothing. Dollars traded and company size come from `lab/volume.py` everywhere.

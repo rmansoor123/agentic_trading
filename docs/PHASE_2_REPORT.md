@@ -1,5 +1,7 @@
 # Phase 2 (first version 2026-12-30, reviewed and corrected 2026-12-31)
 
+> **Corrected on 2027-01-02.** Dollars traded, company size and ratios to price were wrong before share splits. Not every number here was repeated. See `docs/PHASE_9_1_REPORT.md`, section 1. The text below is as it was written.
+
 The user's instruction, word for word: `docs/research/2026-12-30-user-phase-2-instruction.md`. Page: **Research and journal**.
 
 ## The review of 2026-12-31

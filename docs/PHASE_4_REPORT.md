@@ -1,5 +1,7 @@
 # Phase 4, first version (2027-01-01)
 
+> **Corrected on 2027-01-02.** Dollars traded, company size and ratios to price were wrong before share splits. Not every number here was repeated. See `docs/PHASE_9_1_REPORT.md`, section 1. The text below is as it was written.
+
 > **Corrected on the same day by Phase 4.1** (`docs/PHASE_4_1_REPORT.md`). The conclusions stand, several numbers below do not, above all the Daily Book since 2022. Read the numbers there.
 
 Request: `docs/research/2027-01-01-user-phase-4-mvp.md`. Rules, written before any result: `docs/research/2027-01-01-phase-4-rules.md` (changes after a result are listed at its end).

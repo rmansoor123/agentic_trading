@@ -1,5 +1,7 @@
 # Phase 8: market states, strategy fit and waves (2027-01-01)
 
+> **Corrected on 2027-01-02.** Dollars traded, company size and ratios to price were wrong before share splits. The studies were repeated; the numbers that count now are in the result files and there. See `docs/PHASE_9_1_REPORT.md`, section 1. The text below is as it was written.
+
 Request: `docs/research/2027-01-01-user-phase-7-1-and-8.md`. Rules and 16 hypotheses: `docs/research/2027-01-01-phase-7-1-and-8-rules.md`, committed before the first result.
 Corrections to Phase 7: `docs/PHASE_7_1_REPORT.md`.
 Periods: 2017 to 2020 and 2021 to 2026, after costs and borrowing; learned waves start in 2018, because company facts start in 2017. Both periods had been looked at before, so **only the paper trades can confirm anything**.

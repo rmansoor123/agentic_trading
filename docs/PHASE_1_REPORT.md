@@ -1,5 +1,7 @@
 # Phase 1: is the testing trustworthy? (2026-12-30, after the user's review)
 
+> **Corrected on 2027-01-02.** Dollars traded, company size and ratios to price were wrong before share splits. The studies were repeated; the numbers that count now are in the result files and there. See `docs/PHASE_9_1_REPORT.md`, section 1. The text below is as it was written.
+
 **Closed at the user's request with open items, listed below.** The user's two review messages are in `docs/research/2026-12-30-user-phase-1-review.md`. An earlier version of this report called the phase finished too soon.
 
 ## The user's points, one by one

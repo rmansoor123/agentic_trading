@@ -1,5 +1,7 @@
 # Phase 9: portfolio, risk and where an edge could come from (2027-01-01)
 
+> **Corrected on 2027-01-02.** Dollars traded, company size and ratios to price were wrong before share splits. The studies were repeated; the numbers that count now are in the result files and there. See `docs/PHASE_9_1_REPORT.md`, section 1. The text below is as it was written.
+
 Request: `docs/research/2027-01-01-user-phase-8-1-and-9.md`. Rules and 13 hypotheses: `docs/research/2027-01-01-phase-8-1-and-9-rules.md`, committed before the first result. Corrections to Phase 8: `docs/PHASE_8_1_REPORT.md`.
 Periods: 2017 to 2020 and 2021 to 2026, after costs and borrowing. Both had been looked at before, so **this is development evidence; only the accounts followed from now on can confirm it**.
 

@@ -18,7 +18,28 @@ Found because the ten largest companies came out as 62% of the index in 2017. No
 
 ### What it changes in the results
 
-@@RESULTS@@
+| | Before | Corrected |
+|---|---|---|
+| Momentum account since 2021, a year | 16.9%, worst fall -43.7% (2017 to 2020: 24.5%) | 14.1%, worst fall -46.4% (2017 to 2020: 20.8%) |
+| The same with limits on sector and market | 16.5%, worst fall -34.1% (2017 to 2020: 19.4%) | 15.4%, worst fall -35.2% (2017 to 2020: 17.0%) |
+| The same with an index hedge | 10.7%, worst fall -46.4% (2017 to 2020: 18.8%) | 8.2%, worst fall -48.6% (2017 to 2020: 15.4%) |
+| Existing long and short account | 10.1%, worst fall -39.0% (2017 to 2020: 3.8%) | 13.9%, worst fall -32.8% (2017 to 2020: 5.3%) |
+| S&P 500 over the same years | 13.4% a year since 2021, 15.7% before | 13.4% a year since 2021, 15.7% before |
+| Phase 1, 40 rules | 19 rejected, 18 inconclusive, 3 cannot be judged | 18 rejected, 18 inconclusive, 3 cannot be judged, 1 ahead before counting the 86 tries |
+| Phase 5, 8 ideas | 0 held | 0 held |
+| Phase 6, 12 ideas | 0 held | 0 held; still no learned weights |
+| Phase 7, 16 ideas | 1 held: compression announces the size of a move | the same |
+| Phase 8, 16 ideas | 0 held | 0 held |
+| Phase 9, 13 ideas | 1 held: wave facts order the size of moves, 21 sessions | 2 held: also over 63 sessions |
+| Board, pullback buys for 5 sessions | made money in both periods | lost since 2021; no longer followed on paper |
+| Board, kinds that made money after costs in both periods | leaders 42, momentum 63, emerging 63, pullback 5 sessions, all buys | the first three. No short did |
+| Leader dip, against the market | +0.2 points, 5,427 trades | +0.2 points (-0.5 to +0.9), 5,315 trades |
+| Sector leaders, against the market | +0.4 points | +0.1 points (-1.2 to +1.6) |
+| Jumps of 10% sold short | -0.2 points | +0.4 points (-1.2 to +2.0), worst trade lost 6.3 times its stake |
+
+**No result became proof, and momentum lost most of its lead.** Since 2021 it was 0.8 points a year ahead of the S&P 500 with almost twice the fall, and it was not shown to be more than luck (hypothesis 3 of Phase 9).
+
+The results of Phases 5 to 10 were computed twice from the raw prices, in two separate folders; all 285 files agree in content. Phase 1 and the three older lists were computed once. The older reports keep their numbers and carry a note at the top. Orders written on December 31 under the old evidence stay as they were written, among them pullback buys for Monday.
 
 ### Measured before the correction and not repeated
 

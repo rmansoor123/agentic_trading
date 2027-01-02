@@ -1,5 +1,7 @@
 # Phase 4.1: repairs, and what they changed (2027-01-01)
 
+> **Corrected on 2027-01-02.** Dollars traded, company size and ratios to price were wrong before share splits. Not every number here was repeated. See `docs/PHASE_9_1_REPORT.md`, section 1. The text below is as it was written.
+
 Request: `docs/research/2027-01-01-user-phase-4-1-and-5.md`, part A. Rules and acceptance gate, written before any result: `docs/research/2027-01-01-phase-4-1-and-5-rules.md` (four changes made after seeing a result are listed at its end). No threshold was changed to get a better result.
 
 ## The answer

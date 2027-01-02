@@ -1,5 +1,7 @@
 # Phase 3, first version (2026-12-31)
 
+> **Corrected on 2027-01-02.** Dollars traded, company size and ratios to price were wrong before share splits. Not every number here was repeated. See `docs/PHASE_9_1_REPORT.md`, section 1. The text below is as it was written.
+
 Request: `docs/research/2026-12-31-user-phase-3-mvp.md`. Code: `src/barstore/intel/`, `scripts/run_intel_study.py` (study), `scripts/precompute_intel.py` (every night after the lead journal, about 20 seconds, no API calls).
 Pages: **All ideas → Ranked opportunities** and **Strategies and lab → Lab**.
 
