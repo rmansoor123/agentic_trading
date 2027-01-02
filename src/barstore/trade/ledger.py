@@ -2,15 +2,14 @@
   entries/DAY.parquet    what happened, in order: start · decided · passed over · filled · not filled · half sold · sold · borrowing · unresolved · resolved · corrected
   holdings/DAY.parquet   what is held after the close, and what it is worth
   equity/DAY.parquet     cash, positions, gains, costs and equity of every session since the evening before
-  evenings.jsonl         one line an evening with the fingerprints of its files and of the line before
+  candidates/DAY.parquet every opportunity the account could have bought that evening, its rank on the board, its place in the account's own order, and what was done with it and why (from rule version 2 on)
+  evenings.jsonl         one line an evening with the fingerprints of its files and of the line before. Only what it speaks of was written (trade/commit.py)
 Cash and holdings are added up from the entries, never worked out again from opportunities: a position is followed until it ends, however old the opportunity is.
 Time: at a close the number of shares is decided and written down. At the next open they are bought, or fewer if the limits no longer allow as many at the real price. Exits follow trade/follow.py from the fill as it was written.
 Value: shares x the price on the ticket at the fill x the change of the adjusted price since, so splits and dividends need no entry of their own. No trade today: the last close, marked stale. No trusted price: the value stands still, marked unresolved; never a gain or a loss.
 A later price file changes no entry. What it would have changed is a correction of its own on the evening it is found. A result that becomes doubtful gives back a gain and keeps a loss. Nothing here can reach a broker."""
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,15 +17,17 @@ import numpy as np
 import pandas as pd
 
 from barstore.lab import execution as X
-from barstore.trade import follow as F, paper as PT, portfolio as PF, rules as R
+from barstore.trade import commit as C, follow as F, paper as PT, portfolio as PF, rules as R
 
-VERSION, EACH, LOOK_BACK = 1, .02, 40                                                       # of this book's rules; share of equity a position; sessions after an exit in which a changed price file is still compared
+VERSION, EACH, LOOK_BACK = 2, .02, 40                                                       # of this book's rules; share of equity a position; sessions after an exit in which a changed price file is still compared
 ACCOUNTS = {                                                                               # name -> (side, classes of evidence it may buy, words)
     "buy": ("buy", ("paper", "validated"), "Buys whose past cases made money after costs in both periods"),
     "buy all": ("buy", ("paper", "validated", "research"), "Every buy candidate, to see whether the classes help"),
     "short": ("short", ("paper", "validated", "research"), "Short candidates, a research track of its own"),
 }
 SIDE = {"buy": 1, "short": -1}
+TABLES = ("entries", "holdings", "equity", "candidates")
+CHOICE = ["account", "place", "id", "ticker", "side", "kind", "h", "class", "ready", "usable", "order", "rank", "of", "what", "note", "version", "known_on"]
 # session: when it happened; booked: the session in which this book took it in (later when it was only known later)
 ENTRY = ["account", "what", "session", "booked", "id", "ticker", "side", "plan", "shares", "price", "cash", "gain", "fee", "note", "late", "version", "known_on"]
 FACTS = ["id", "ticker", "side", "h", "first", "main", "class", "order", "sector", "dollars", "vol_21", "si", "sd"]
@@ -46,23 +47,56 @@ class Holding:
 
 
 def _read(home, n) -> pd.DataFrame:
-    fs = sorted(Path(home, n).glob("*.parquet"))
-    return pd.concat([pd.read_parquet(f) for f in fs], ignore_index=True) if fs else pd.DataFrame(columns=ENTRY if n == "entries" else None)
+    x = C.read(Path(home), n)
+    return pd.DataFrame(columns={"entries": ENTRY, "candidates": CHOICE}.get(n)) if x is None else x
 
 
-entries, holdings, equity = (lambda home, n=n: _read(home, n) for n in ("entries", "holdings", "equity"))
+entries, holdings, equity, candidates = (lambda home, n=n: _read(home, n) for n in TABLES)
 
 
 def log(home) -> list[dict]:
-    return PT.log(Path(home) / "evenings.jsonl")
+    return C.log(Path(home))
+
+
+def faults(home) -> list[str]:
+    """Everything that does not add up, in words: the files and the log, and then the money, evening by evening, worked out again from the entries alone."""
+    home = Path(home)
+    out = C.faults(home, TABLES)
+    if any(not x.startswith("left behind") for x in out):
+        return out
+    e, h, q = entries(home), holdings(home), equity(home)
+    lines, own = ({k: g for k, g in x.groupby(["account", "known_on"])} if len(x) else {} for x in (q, h))
+    for a in e["account"].unique():
+        mine, b = {k: g.to_dict("records") for k, g in e[e["account"] == a].groupby("known_on")}, Book(a, e.iloc[:0], {}, None, None, "", PF.Limits())
+        for day in [x["as_of"] for x in log(home)]:
+            try:
+                for r in mine.get(day, []):
+                    b._apply(r)
+            except C.Broken as x:
+                return [*out, f"{a}, {day}: {x}"]
+            z, w = lines.get((a, day), q.iloc[:0]), own.get((a, day), h.iloc[:0])
+            if z.empty:
+                out.append(f"{a}, {day}: no line of its equity")
+                continue
+            z = z.iloc[-1]
+            near = lambda x, y: abs(float(x) - float(y)) < .02
+            for what, have, want in (("cash", z["cash"], b.cash), ("realized result", z["realized"], b.realized), ("costs", z["fees"], b.fees), ("borrowing", z["borrowed"], b.borrowed), ("positions", z["held"], len(b.held)), ("value of positions", z["long"] + z["short"], w["value"].sum()),
+                                     ("equity", z["equity"], b.cash + w["value"].sum()), ("equity against its parts", z["equity"], z["start"] + b.realized + z["unrealized"] - b.fees - b.borrowed + b.corrected)):
+                if not near(have, want):
+                    out.append(f"{a}, {day}: {what} is {float(have):,.2f}, the entries say {float(want):,.2f}")
+            if sorted(zip(w["id"], w["shares"])) != sorted((i, x.shares) for i, x in b.held.items()):
+                out.append(f"{a}, {day}: the positions are not those of the entries")
+    return out
 
 
 def unbroken(home) -> bool:
-    """True when no line and no file it speaks of was changed or taken away."""
-    path = Path(home) / "evenings.jsonl"
-    text = path.read_text().splitlines() if path.exists() else []
-    chain = all(json.loads(b)["before"] == hashlib.sha256(a.encode()).hexdigest()[:16] for a, b in zip(text, text[1:]))
-    return chain and all((f := Path(home, n, f"{x['as_of']}.parquet")).exists() and PT.fingerprint(pd.read_parquet(f)) == x[n] for x in log(home) for n in ("entries", "holdings", "equity") if x.get(n))
+    return not faults(home)
+
+
+def in_order(x: pd.DataFrame) -> pd.DataFrame:
+    """The order in which an account asks for its candidates. Rule version 2: as the board ranks them (class of evidence, a usable condition, readiness, place by its engines), across strategies and holding times; then ticker, shorter holding time first."""
+    from barstore.alpha import rank as K
+    return x.assign(_c=x["class"].map(K.CLASS), _u=-pd.to_numeric(x["usable"], errors="coerce").fillna(0), _r=x["ready"].map(K.READY).fillna(9), _o=-pd.to_numeric(x["order"], errors="coerce").fillna(-9)).sort_values(["_c", "_u", "_r", "_o", "ticker", "h", "id"], kind="stable").drop(columns=["_c", "_u", "_r", "_o"])
 
 
 class Book:
@@ -71,6 +105,7 @@ class Book:
     def __init__(self, name: str, old: pd.DataFrame, facts: dict[str, dict], W, raw, as_of: str, L: PF.Limits):
         self.name, self.facts, self.W, self.raw, self.as_of, self.L, self.new = name, facts, W, raw, as_of, L, []
         self.cash = self.realized = self.fees = self.borrowed = self.corrected = 0.0
+        self.begun, self.known, self.choice = False, set(), []
         self.held: dict[str, Holding] = {}
         self.over: dict[str, dict] = {}                                                    # id -> the holding as it was, the session it ended, what it made, what was corrected since
         self.orders: dict[str, dict] = {}
@@ -79,9 +114,15 @@ class Book:
 
     def _apply(self, e: dict) -> None:
         w, i = e["what"], e["id"]
+        wrong = {"start": self.begun, "decided": i in self.known, "filled": i not in self.orders, "not filled": i not in self.orders, "half sold": i not in self.held or self.held[i].half > 0, "sold": i not in self.held, "unresolved": i not in self.held, "resolved": i not in self.held}.get(w, False)
+        if wrong or (w != "start" and not self.begun):
+            raise C.Broken(f"'{w}' of {i or self.name} is written twice or out of order")
+        self.begun = True
+        if w == "decided":
+            self.known.add(i)
         self.cash += e["cash"]
         if w == "corrected":
-            self.corrected += e["cash"]
+            self.corrected += e["cash"] if i not in self.held else 0.0                    # of a holding it is part of its open gain from now on
             if i in self.held:
                 self.held[i].basis = e["price"]
             elif i in self.over:
@@ -217,24 +258,32 @@ class Book:
         value = self.cash + sum(worth.values())
         ask, take = self.room(value, worth)
         have = {self.facts[i]["ticker"] for i in self.held}
-        for f in mine.sort_values(["order", "ticker", "h", "id"], ascending=[False, True, True, True]).to_dict("records"):
-            i, j, e = f["id"], W.pos[f["ticker"]], R.plan(f["main"]).entry
-            x = {k: v[0] for k, v in F.enter(W, np.array([W.day[f["first"]]]), np.array([j]), SIDE[f["side"]], int(f["h"]), e).items()}
-            if x["how"] != F.WAITING or not (e in ("now", "price") or x["decided"] == t):
-                continue
-            px = float(W["last"][t, j]) * float(self.raw[t, j])
-            if f["ticker"] in have:
-                self.put("passed over", t, i, price=px, note="already holds or orders this stock")
-                continue
-            each = min(EACH, self.L.name if f["side"] == "buy" else self.L.short) * value
-            most, why = ask(i)
-            n = int(max(min(each, most), 0) / px + 1e-9)
-            if n < 1 or n * px < .25 * each:
-                self.put("passed over", t, i, price=px, note=why if most < each else "one share costs more than the position")
-                continue
-            self.put("decided", t, i, n, px, note="" if most >= each else why)
-            have.add(f["ticker"])
-            take(i, n * px)
+        for place, f in enumerate(in_order(mine).to_dict("records"), 1):
+            n_new = len(self.new)
+            self.choice.append(c_ := {k: f.get(k) for k in CHOICE} | {"account": self.name, "place": place, "what": "no order", "note": "its plan gives no order for the next open", "version": VERSION, "known_on": self.as_of})
+            self._ask(t, f, have, value, ask, take)
+            if len(self.new) > n_new:
+                c_ |= {"what": self.new[-1]["what"], "note": self.new[-1]["note"]}
+
+    def _ask(self, t: int, f: dict, have: set, value: float, ask, take) -> None:
+        W = self.W
+        i, j, e = f["id"], W.pos[f["ticker"]], R.plan(f["main"]).entry
+        x = {k: v[0] for k, v in F.enter(W, np.array([W.day[f["first"]]]), np.array([j]), SIDE[f["side"]], int(f["h"]), e).items()}
+        if x["how"] != F.WAITING or not (e in ("now", "price") or x["decided"] == t):
+            return
+        px = float(W["last"][t, j]) * float(self.raw[t, j])
+        if f["ticker"] in have:
+            self.put("passed over", t, i, price=px, note="already holds or orders this stock")
+            return
+        each = min(EACH, self.L.name if f["side"] == "buy" else self.L.short) * value
+        most, why = ask(i)
+        n = int(max(min(each, most), 0) / px + 1e-9)
+        if n < 1 or n * px < .25 * each:
+            self.put("passed over", t, i, price=px, note=why if most < each else "one share costs more than the position")
+            return
+        self.put("decided", t, i, n, px, note="" if most >= each else why)
+        have.add(f["ticker"])
+        take(i, n * px)
 
     def compare(self, t: int) -> None:
         """What tonight's price file would have changed in what is already written."""
@@ -280,14 +329,25 @@ class Book:
 def night(home, W, seen: pd.DataFrame, as_of: str, stamp: str, late: bool, raw: np.ndarray, code: str = "", start: float = PT.EQUITY, L: PF.Limits = PF.Limits()) -> bool:
     """Adds one evening. W ends on as_of. seen: every opportunity written down so far (FACTS), new ones with first == as_of. late: the next open has passed, so nothing is decided. raw: what an adjusted price of a session must be multiplied with to be the price on the ticket.
     False when the evening is already written; then nothing changes."""
-    home, done, t = Path(home), log(home), W.day[as_of]
-    if done and done[-1]["as_of"] >= as_of:
-        return False
+    home = Path(home)
+    with C.only_one(home):
+        done = log(home)
+        if done and done[-1]["as_of"] >= as_of:
+            return False
+        left = C.set_aside(home, TABLES, stamp)
+        if bad := faults(home):
+            raise C.Broken("the account book does not add up, so nothing was added: " + "; ".join(bad[:3]))
+        return _night(home, W, seen, as_of, stamp, late, raw, code, start, L, done, left)
+
+
+def _night(home: Path, W, seen: pd.DataFrame, as_of: str, stamp: str, late: bool, raw: np.ndarray, code: str, start: float, L: PF.Limits, done: list[dict], left: list[str]) -> bool:
+    t = W.day[as_of]
     begin = W.day[done[-1]["as_of"]] + 1 if done else t
     seen = seen[seen["ticker"].isin(W.pos) & seen["first"].isin(W.day)].drop_duplicates("id") if len(seen) else pd.DataFrame(columns=FACTS)
     seen = seen.assign(sector=seen["sector"].fillna("Unknown").replace("", "Unknown"))
+    seen = seen.assign(**{k: None for k in CHOICE if k not in seen})
     facts, old = seen[FACTS].set_index("id", drop=False).to_dict("index"), entries(home)
-    new, hold, lines = [], [], []
+    new, hold, lines, choice = [], [], [], []
     for name, (side, classes, _) in ACCOUNTS.items():
         past = old[old["account"] == name] if len(old) else old
         b = Book(name, past, facts, W, raw, as_of, L)
@@ -313,6 +373,7 @@ def night(home, W, seen: pd.DataFrame, as_of: str, stamp: str, late: bool, raw: 
         if not done:
             lines.append(b.line(t, now, start))
         new += b.new
+        choice += b.choice
         w = b.worth(t, now)
         for i, h in b.held.items():
             f, y = facts[i], now[i]
@@ -320,16 +381,10 @@ def night(home, W, seen: pd.DataFrame, as_of: str, stamp: str, late: bool, raw: 
             last = min(t, y["stale"] - 1) if y["stale"] >= 0 else t
             hold.append({"account": name, "id": i, "ticker": f["ticker"], "side": f["side"], "h": int(f["h"]), "plan": f["main"], "shares": h.shares, "basis": h.basis, "at": h.at, "price": float(W["last"][last, y["j"]]) * float(raw[last, y["j"]]), "value": w[i], "gain": w[i] - SIDE[f["side"]] * h.shares * h.basis + h.gain, "kind": kind, "known_on": as_of})
     tables = {"entries": pd.DataFrame(new, columns=ENTRY), "holdings": pd.DataFrame(hold, columns=["account", "id", "ticker", "side", "h", "plan", "shares", "basis", "at", "price", "value", "gain", "kind", "known_on"]), "equity": pd.DataFrame(lines)}
-    for n, x in tables.items():                                                             # the line in the log makes them final; files without one are what a broken run left behind
-        f = home / n / f"{as_of}.parquet"
-        f.parent.mkdir(parents=True, exist_ok=True)
-        x.to_parquet(str(f) + ".tmp", index=False)
-        Path(str(f) + ".tmp").replace(f)
-    path = home / "evenings.jsonl"
-    text = path.read_text().splitlines() if path.exists() else []
-    row = {"as_of": as_of, "recorded_at": stamp, "late": late, "sessions": t - begin + 1, "version": VERSION, "code": code, **{n: PT.fingerprint(pd.read_parquet(home / n / f"{as_of}.parquet")) for n in tables}, "before": hashlib.sha256(text[-1].encode()).hexdigest()[:16] if text else None}
-    with open(path, "a") as f:
-        f.write(json.dumps(row) + "\n")
+    tables["candidates"] = pd.DataFrame(choice, columns=CHOICE)
+    for k in ("order", "usable", "rank", "of"):
+        tables["candidates"][k] = pd.to_numeric(tables["candidates"][k], errors="coerce").astype(float)
+    C.write(home, as_of, tables, {"recorded_at": stamp, "late": late, "sessions": t - begin + 1, "version": VERSION, "code": code} | ({"set_aside": left} if left else {}))
     return True
 
 

@@ -251,7 +251,7 @@ def test_over_a_hundred_sessions_with_everything_that_goes_wrong(tmp_path):
         W = world(fixed if m > 75 else paths, m, doubt=[("T03", 50)] if m > 50 else [], lost=["T02"])
         go(tmp_path, W, seen[seen["first"] <= str(W.days[-1])])
         kept |= {f: f.read_bytes() for f in tmp_path.rglob(f"{W.days[-1]}.parquet")}
-    assert len(kept) == 3 * (T - 7) and all(f.read_bytes() == b for f, b in kept.items())
+    assert len(kept) == 4 * (T - 7) and all(f.read_bytes() == b for f, b in kept.items())
     whole(tmp_path)
     q, e, h = L.equity(tmp_path), L.entries(tmp_path), L.holdings(tmp_path)
     assert q.groupby("account")["session"].nunique().eq(T - 4).all()
